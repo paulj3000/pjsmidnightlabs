@@ -1,0 +1,12 @@
+version: 1
+frontend:
+  phases:
+    build:
+      commands:
+        - node -e 'const fs=require("fs"); const url=process.env.REPORTS_API_URL; if(!url || !url.startsWith("https://")) throw Error("Set REPORTS_API_URL"); fs.writeFileSync("site/config.js", "window.CONFIG = "+JSON.stringify({apiUrl:url,refreshMs:60000})+";");'
+  artifacts:
+    baseDirectory: site
+    files:
+      - '**/*'
+  cache:
+    paths: []

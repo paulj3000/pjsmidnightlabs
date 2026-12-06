@@ -1,0 +1,56 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Parameters:
+  LogBucket:
+    Type: String
+    Default: pjsmidnightlabs
+Resources:
+  ReportsApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins: ['*']
+        AllowMethods: [GET, OPTIONS]
+        AllowHeaders: [Content-Type]
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 30
+        ThrottlingRateLimit: 10
+  ReportsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.12
+      Handler: app.handler
+      CodeUri: backend/
+      Timeout: 30
+      MemorySize: 256
+      Environment:
+        Variables:
+          LOG_BUCKET: !Ref LogBucket
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action: s3:ListBucket
+              Resource: !Sub 'arn:${AWS::Partition}:s3:::${LogBucket}'
+              Condition:
+                StringLike:
+                  s3:prefix: 'agents/*'
+            - Effect: Allow
+              Action: s3:GetObject
+              Resource: !Sub 'arn:${AWS::Partition}:s3:::${LogBucket}/agents/*'
+      Events:
+        List:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ReportsApi
+            Path: /reports
+            Method: GET
+        Read:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ReportsApi
+            Path: /report
+            Method: GET
+Outputs:
+  ApiUrl:
+    Value: !Sub 'https://${ReportsApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}'
