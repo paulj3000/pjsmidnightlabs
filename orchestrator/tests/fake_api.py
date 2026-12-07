@@ -58,6 +58,8 @@ FACT_FIELDS = {
     "local_execution_enabled",
     "max_concurrent",
     "tags",
+    "resource_enforcement",
+    "isolation",
 }
 HEARTBEAT_FIELDS = FACT_FIELDS | {
     "cpu_percent",
@@ -74,7 +76,9 @@ OPERATING_SYSTEMS = ("linux", "wsl", "windows", "macos")
 ARCHITECTURES = ("x86_64", "arm64", "other")
 OPERATION_MODES = ("monitoring", "managed", "hybrid")
 WORKTREE_FIELDS = {"worktree_id", "repository_ref", "branch", "head_sha", "dirty", "stale", "job_id", "owner"}
-LEASE_FIELDS = {"lease_id", "fence", "status", "stage"}
+LEASE_FIELDS = {"lease_id", "fence", "status", "stage", "usage"}
+ENFORCEMENT_STATUSES = ("enforced", "unsupported", "unavailable", "not_configured")
+ISOLATION_MODES = ("systemd_scope", "rlimit", "none")
 EVENTS_FIELDS = {"lease_id", "fence", "attempt", "events"}
 EVENT_FIELDS = {"seq", "at", "stream", "level", "message", "stage", "data"}
 COMPLETE_FIELDS = {
@@ -201,6 +205,12 @@ def validate_facts(body: Any, *, heartbeat: bool) -> dict[str, Any]:
             raise _Invalid(f"providers[{idx}].capabilities", "must be an object")
     if len(body.get("tags") or []) > 20:
         raise _Invalid("tags", "too many")
+    # Additive v0.5.1 facts: unknown limit names / statuses are ignored by the server, wrong types are not.
+    enforcement = body.get("resource_enforcement")
+    if enforcement is not None and not isinstance(enforcement, dict):
+        raise _Invalid("resource_enforcement", "must be an object")
+    if "isolation" in body and body["isolation"] not in ISOLATION_MODES:
+        raise _Invalid("isolation", "must be one of: " + ", ".join(ISOLATION_MODES))
     if heartbeat:
         for idx, r in enumerate(body.get("running_jobs") or []):
             if not isinstance(r, dict) or not str(r.get("job_id", "")).startswith("job_"):
@@ -265,7 +275,12 @@ class FakeApi:
         self.fail_next: list[int] = []  # HTTP statuses to return for the next requests (any route)
         self.fail_routes: dict[str, list[int]] = {}  # route kind -> statuses
         self.stale_jobs: set[str] = set()
+        self.lease_cancel: dict[str, str] = {}  # job id -> cancel_reason sent as ``cancel: true`` on renewal
         self.claims = 0
+        # Simulated network outage: while set, requests are accepted but never answered (the client times out).
+        self.online = threading.Event()
+        self.online.set()
+        self.unanswered = 0
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
         self.server.daemon_threads = True
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
@@ -312,6 +327,18 @@ class FakeApi:
             self.queue.append(record)
             return record
 
+    def go_offline(self) -> None:
+        """Stop answering (connections hang until the client times out), like a host losing its network."""
+        self.online.clear()
+
+    def go_online(self) -> None:
+        self.online.set()
+
+    def revoke(self, credential: str) -> None:
+        """Credential revoked on the website: every later request with it gets 401 invalid_host_credential."""
+        with self.lock:
+            self.credentials.pop(credential, None)
+
     def cancel(self, job_id: str) -> None:
         with self.lock:
             self.jobs[job_id]["cancel_requested"] = True
@@ -349,6 +376,11 @@ class FakeApi:
                 self._dispatch("POST")
 
             def _dispatch(self, method: str) -> None:
+                if not api.online.is_set():
+                    api.unanswered += 1
+                    api.online.wait(30)  # never answered while offline: the client's timeout fires first
+                    self.close_connection = True
+                    return None
                 length = int(self.headers.get("Content-Length") or 0)
                 if length > MAX_EVENTS_BODY_BYTES:
                     return self._send(413, ("payload_too_large", "Request body is too large."))
@@ -581,10 +613,17 @@ class FakeApi:
                 rec["lease_statuses"].append(requested)
                 if rec["status"] == "claimed" or (rec["status"] == "starting" and requested == "running"):
                     rec["status"] = requested
+            if body.get("usage") is not None:
+                if not isinstance(body["usage"], dict):
+                    raise _Invalid("usage", "must be an object")
+                rec.setdefault("usage_reports", []).append(body["usage"])
             cancel = rec["cancel_requested"] or self.emergency_stop or rec["status"] == "cancelling"
-            if cancel:
+            reason = self.lease_cancel.get(job_id)
+            if cancel or reason:
                 rec["status"] = "cancelling"
             data = {"lease_expires_at": "2099-01-01T00:00:00.000Z", "cancel_requested": cancel, "status": rec["status"]}
+            if reason:
+                data.update({"cancel": True, "cancel_reason": reason})
             return 200, data, {}
         if kind == "events":
             accepted = duplicates = 0

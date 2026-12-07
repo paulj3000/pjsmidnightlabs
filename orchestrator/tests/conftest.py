@@ -14,7 +14,7 @@ for p in (ROOT / "src", Path(__file__).resolve().parent):
         sys.path.insert(0, str(p))
 
 from fake_api import FakeApi  # noqa: E402
-from pml_orchestrator import cli, safety, service  # noqa: E402
+from pml_orchestrator import safety  # noqa: E402
 from pml_orchestrator.api import OrchestratorClient  # noqa: E402
 from pml_orchestrator.config import parse_config  # noqa: E402
 from pml_orchestrator.state import StateStore  # noqa: E402
@@ -22,11 +22,22 @@ from pmlo_helpers import config_dict, run_git  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
-def non_root(monkeypatch):
-    """The test sandbox may run as root; execution refuses root, so pretend to be an unprivileged user."""
-    for mod in (safety, service, cli):
-        monkeypatch.setattr(mod, "effective_uid", lambda: 1000)
+def _isolated_config(monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", "/nonexistent-xdg-config")
+
+
+@pytest.fixture
+def requires_non_root():
+    """Tests that execute agent processes. The Orchestrator never executes jobs as root and there is no bypass,
+    so as root these tests cannot run: they are skipped with this reason, and fail instead when
+    ``PML_TESTS_REQUIRE_NON_ROOT=1`` (set in CI, whose runners are unprivileged) so coverage is never lost
+    silently. In a root-only sandbox run them as an unprivileged user: ``scripts/setup_sim_user.sh`` then
+    ``scripts/run_tests_unprivileged.sh orchestrator/tests``."""
+    if safety.effective_uid() == 0:
+        message = "executes agent jobs, which the Orchestrator refuses as root (run as an unprivileged user)"
+        if os.environ.get("PML_TESTS_REQUIRE_NON_ROOT") == "1":
+            pytest.fail(message + "; PML_TESTS_REQUIRE_NON_ROOT=1 forbids skipping")
+        pytest.skip(message)
 
 
 @pytest.fixture

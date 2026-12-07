@@ -58,3 +58,11 @@ the next start and become *Recovery Required* if they had started.
 * Install the AI CLIs inside WSL, not on Windows; the Orchestrator only starts programs found in the Linux `PATH` or
   given as absolute Linux paths.
 * Resource figures are those of the WSL VM (its memory limit in `.wslconfig`), not of Windows.
+* Per-job resource limits: with systemd enabled (3a) and cgroup v2 (the WSL 2 default kernel uses it), jobs run in
+  systemd user scopes like on Linux; without systemd (3b) only rlimits apply (`RLIMIT_AS`, `RLIMIT_NPROC`,
+  `RLIMIT_CPU`, `RLIMIT_FSIZE`). The host's Resources tab shows what is enforced. See
+  [runtime safety](runtime-safety.md).
+* Sleep, hibernation and network changes look like a disconnection. A job keeps running at most `max_offline_seconds`
+  (default 300 s) without a lease renewal, then the Orchestrator stops it locally and reports it `interrupted` when
+  WSL is back. While WSL itself is suspended nothing runs, including the watchdog; the job is stopped as soon as
+  the VM resumes and the bound is found exceeded.

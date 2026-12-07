@@ -2,6 +2,9 @@
 
 Only the documented fields are accepted; anything else (usernames, home paths, environment
 variables, file listings, IP addresses) is rejected with 422 rather than stored.
+
+``resource_enforcement`` (v0.5.1, additive) maps the known local limits to an enforcement status; limit names
+or statuses this server does not know are dropped (never 422), so newer hosts keep working.
 """
 
 from __future__ import annotations
@@ -28,6 +31,18 @@ MAX_CONFLICTS = 20
 MAX_ERRORS = 20
 CONFLICT_KINDS = ("tmux_session", "process")
 AGENT_STATES = ("idle", "busy", "unavailable")
+RESOURCE_LIMITS = (
+    "max_concurrent_jobs",
+    "cpu",
+    "memory",
+    "process_count",
+    "min_disk_free",
+    "max_duration",
+    "max_log_bytes",
+    "max_artifact_bytes",
+)
+ENFORCEMENT_STATUSES = ("enforced", "unsupported", "unavailable", "not_configured")
+ISOLATION_MODES = ("systemd_scope", "rlimit", "none")
 _SECRET_RES = (
     re.compile(r"(?i)bearer\s+[A-Za-z0-9._~+/=-]{8,}"),
     re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
@@ -53,6 +68,8 @@ FACT_FIELDS = {
     "local_execution_enabled",
     "max_concurrent",
     "tags",
+    "resource_enforcement",
+    "isolation",
 }
 HEARTBEAT_FIELDS = FACT_FIELDS | {
     "cpu_percent",
@@ -257,7 +274,29 @@ def _facts(payload: dict[str, Any], issues: Issues, *, required: bool) -> dict[s
     tags = qc.string_list(payload, "tags", issues, max_items=MAX_TAGS, max_length=64, pattern=TAG_RE)
     if tags is not None:
         out["reported_tags"] = tags
+    enforcement = _resource_enforcement(payload, issues)
+    if enforcement is not None:
+        out["resource_enforcement"] = enforcement
+    isolation = payload.get("isolation")
+    if isolation is not None:
+        # An isolation mode this server does not know yet is stored as "none" rather than rejected.
+        out["isolation"] = isolation if isolation in ISOLATION_MODES else "none"
     return out
+
+
+def _resource_enforcement(payload: dict[str, Any], issues: Issues) -> dict[str, str] | None:
+    """Known limits with a known status only; unknown keys/statuses are ignored, a non-object is a 422."""
+    value = payload.get("resource_enforcement")
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        issues.add("resource_enforcement", "must be an object of limit -> status")
+        return None
+    return {
+        name: value[name]
+        for name in RESOURCE_LIMITS
+        if isinstance(value.get(name), str) and value[name] in ENFORCEMENT_STATUSES
+    }
 
 
 def validate_registration(payload: Any) -> dict[str, Any]:

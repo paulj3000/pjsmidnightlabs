@@ -38,6 +38,28 @@ allowed_roots = ["/home/me/src", "/home/me/pml-worktrees"]
 # never passed, whatever these lists say.
 env_allowlist = ["GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"]
 
+# Disconnected-host safety (v0.5.1). A watchdog per running job stops the agent's process tree locally once it
+# ran max_offline_seconds without a successful lease renewal; the job is reported "interrupted" (Recovery
+# Required) when the website answers again and is never retried. The job assignment's limits.max_offline_seconds
+# applies when lower; this value can only make it stricter.
+[watchdog]
+connectivity_timeout_seconds = 60   # warn (and record an event) after this long without contact
+max_offline_seconds = 300           # 1-3600
+check_interval_seconds = 1
+
+# Resource limits per job (v0.5.1); never needs root. 0 = not configured. Each limit is reported to the website
+# as enforced / unavailable / unsupported / not_configured (host detail -> Resources).
+[resources]
+isolation = "auto"                  # auto | systemd_scope (cgroups only) | rlimit | none
+memory_max_mb = 0                   # systemd MemoryMax, else RLIMIT_AS (virtual memory, per process)
+cpu_quota_percent = 0               # systemd CPUQuota (100 = one CPU); needs a delegated cpu controller
+cpu_time_seconds = 0                # RLIMIT_CPU: CPU seconds per process
+max_processes = 0                   # systemd TasksMax, else RLIMIT_NPROC (counts ALL processes of this user)
+min_free_disk_mb = 256              # no job starts, and a running job stops, below this
+max_log_bytes = 20971520            # local per-job log file
+max_artifact_bytes = 0              # largest single file an agent may write (RLIMIT_FSIZE)
+required = []                       # e.g. ["memory", "process_count"]: refuse execution unless enforced
+
 # Repositories the website may refer to by name (a job's working_directory_ref). Jobs always run in a new
 # git worktree under worktree_root on their own branch; the checkout at `path` is never modified.
 [repositories.my-app]

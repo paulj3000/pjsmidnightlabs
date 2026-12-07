@@ -99,9 +99,16 @@ prompt delivery without executing anything or changing git state.
    and usage when the provider reports them, commits on the branch, worktree head/dirty state. The completion
    is persisted first and retried until acknowledged (`complete` is idempotent per attempt).
 
-Cancellation from the website, an account emergency stop, the duration limit and service shutdown stop the agent
-with SIGTERM, then SIGKILL after `cancel_grace_seconds`. If the lease is lost (`409 stale_lease`, or it cannot be
-renewed in time) the agent is stopped and nothing more is reported for that attempt. After a crash or reboot,
+Cancellation from the website (including `cancel: true` on lease renewal), an account emergency stop, the
+duration limit and service shutdown stop the agent's whole process tree with SIGTERM, then SIGKILL after
+`cancel_grace_seconds`. After `409 stale_lease` the agent is stopped and nothing more is reported for that attempt.
+
+**Disconnected hosts.** A watchdog thread per job stops the agent locally when it ran `max_offline_seconds`
+(assignment `limits.max_offline_seconds`, default 300 s; `[watchdog] max_offline_seconds` can only lower it)
+without a successful lease renewal, when the lease could not be renewed before expiry, or when the website rejects
+the host credential. Such jobs are recorded locally and reported `interrupted` with `side_effects_possible` as
+soon as the website answers again (no new claims meanwhile); they are never retried. Immediate remote
+cancellation cannot be guaranteed while a host is unreachable. Details: `docs/orchestrator/runtime-safety.md`. After a crash or reboot,
 jobs that were running are reported as `interrupted` with `side_effects_possible: true` (the website marks them
 *Recovery Required*); they are never restarted automatically. `pml-orchestrator recover` lists them.
 
@@ -152,8 +159,13 @@ deleted, nothing is reset, cleaned or force-pushed, and worktrees you created yo
   secret.
 * Exactly-once execution cannot be guaranteed across a network. Fencing tokens and leases prevent two hosts
   from running the same attempt; anything uncertain becomes *Recovery Required* for a person to reconcile.
-* Resource limits beyond duration and output size (CPU, memory) are not enforced by the Orchestrator; use
-  systemd resource controls (`MemoryMax=`, `CPUQuota=`) or the container runtime.
+* Resource limits (`[resources]`) are enforced per job through a systemd **user** scope (cgroup v2: `MemoryMax`,
+  `CPUQuota`, `TasksMax`, `RuntimeMaxSec`) when available, otherwise rlimits in the child (`RLIMIT_AS`,
+  `RLIMIT_NPROC` — per user, `RLIMIT_CPU`, `RLIMIT_FSIZE`); never with root. Each limit's status (`enforced`,
+  `unavailable`, `unsupported`, `not_configured`) is reported to the website; list limits in
+  `resources.required` to refuse execution when they cannot be enforced.
+* Never as root, with no bypass (simulated jobs included). In a root-only sandbox or container create an
+  unprivileged user (`scripts/setup_sim_user.sh`).
 
 ## Development
 
@@ -164,4 +176,7 @@ ruff check orchestrator && ruff format --check orchestrator
 ```
 
 Tests use an in-process fake of the host API (`tests/fake_api.py`), temporary git repositories and the
-simulated provider: no network, no real hosts and no AI credentials.
+simulated provider: no network, no real hosts and no AI credentials. Tests that execute agent processes are
+skipped as root (the Orchestrator refuses root, with no bypass) and fail instead when
+`PML_TESTS_REQUIRE_NON_ROOT=1` (CI). In a root-only sandbox: `scripts/setup_sim_user.sh` once, then
+`scripts/run_tests_unprivileged.sh orchestrator/tests backend/tests/test_orchestrator_e2e.py`.

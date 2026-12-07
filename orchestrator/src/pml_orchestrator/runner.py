@@ -3,8 +3,20 @@
 Coordination rules (contract §A, spec §22):
 * the lease is renewed every ``lease_seconds / 3``; ``409 stale_lease`` (or failing to renew before the lease
   expires) stops the agent immediately and nothing more is reported for that attempt — the server owns it;
-* ``cancel_requested`` (lease response / heartbeat) and emergency stop cancel gracefully (SIGTERM, then
-  SIGKILL after the grace period);
+* ``cancel_requested`` / ``cancel: true`` (lease response), ``cancel_job_ids`` (heartbeat) and emergency stop
+  cancel gracefully (SIGTERM, then SIGKILL after the grace period) and report ``cancelled``;
+* disconnected-host safety: a watchdog thread per running job stops the agent's whole process tree once it ran
+  ``max_offline_seconds`` without a successful lease renewal (assignment ``limits.max_offline_seconds``, which
+  the local ``[watchdog]`` configuration can only lower), when the lease could not be renewed before it expires,
+  or when the host credential is rejected (revoked / host disabled). Such a job is marked locally and reported
+  ``interrupted`` with ``side_effects_possible`` (→ ``recovery_required``) as soon as the website answers
+  again; it is never retried automatically;
+* local limits: maximum duration and job expiry (timer), provider-reported ``max_tokens`` / ``max_cost_usd``
+  (one usage path: every stdout line goes to the provider adapter's ``parse_event``; the cumulative
+  provider-reported usage it returns feeds :meth:`JobRunner.report_usage`, which enforces the limits locally and
+  is reported as ``usage`` on every lease renewal), required resource limits and minimum free disk space
+  (refused before start, stopped while running). Providers with a native spending cap also receive
+  ``limits.max_cost_usd`` through ``CommandContext.max_cost_usd``;
 * events carry a monotonic ``seq`` per attempt (persisted), are batched (≤200 per request) and retried;
 * the completion is persisted locally *before* it is sent and retried until the server acknowledges it
   (``complete`` is idempotent per job attempt).
@@ -22,13 +34,15 @@ import threading
 import time
 import uuid
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Any
 
 from pml_orchestrator.api import ApiError, DuplicateRequest, OrchestratorClient, StaleLease, utc_now_iso
-from pml_orchestrator.config import Config
+from pml_orchestrator.config import DEFAULT_MAX_OFFLINE_SECONDS, MAX_OFFLINE_SECONDS_LIMIT, Config
 from pml_orchestrator.executor import Execution, build_env, write_prompt_file
 from pml_orchestrator.providers import CommandContext, adapter_for_job
 from pml_orchestrator.redact import redact, redact_text
+from pml_orchestrator.resources import Enforcement, detect_enforcement, disk_free_mb
 from pml_orchestrator.safety import (
     COMMAND_TEMPLATES,
     ENV_NAME_RE,
@@ -81,6 +95,8 @@ def validate_assignment(job: dict[str, Any], config: Config) -> dict[str, Any]:
     if not isinstance(env_allow, list) or not all(isinstance(n, str) and ENV_NAME_RE.match(n) for n in env_allow):
         raise JobRejected("invalid env_allowlist")
     limits = job.get("limits") or {}
+    if not isinstance(limits, dict):
+        raise JobRejected("invalid limits")
     max_duration = limits.get("max_duration_seconds") or config.max_duration_seconds
     max_output = limits.get("max_output_bytes") or config.max_output_bytes
     if (
@@ -90,10 +106,68 @@ def validate_assignment(job: dict[str, Any], config: Config) -> dict[str, Any]:
         or max_output <= 0
     ):
         raise JobRejected("invalid limits")
+    max_offline = limits.get("max_offline_seconds")
+    if max_offline is None:
+        max_offline = DEFAULT_MAX_OFFLINE_SECONDS
+    if not _positive(max_offline):
+        raise JobRejected("invalid limits")
+    max_tokens, max_cost = limits.get("max_tokens"), limits.get("max_cost_usd")
+    if (max_tokens is not None and not _positive(max_tokens)) or (max_cost is not None and not _positive(max_cost)):
+        raise JobRejected("invalid limits")
+    effective_duration = min(float(max_duration), float(config.max_duration_seconds))
+    expires = _expiry(job.get("expires_at", limits.get("expires_at")))
+    if expires is not None:
+        remaining = (expires - datetime.now(UTC)).total_seconds()
+        if remaining <= 0:
+            raise JobRejected("the job expired before it could start")
+        effective_duration = min(effective_duration, remaining)
     return {
-        "max_duration_seconds": min(float(max_duration), float(config.max_duration_seconds)),
+        "max_duration_seconds": effective_duration,
         "max_output_bytes": min(int(max_output), int(config.max_output_bytes)),
+        # The website's bound applies; the local configuration can only make it stricter.
+        "max_offline_seconds": min(
+            float(max_offline), float(MAX_OFFLINE_SECONDS_LIMIT), float(config.watchdog.max_offline_seconds)
+        ),
+        "max_tokens": int(max_tokens) if max_tokens is not None else None,
+        "max_cost_usd": float(max_cost) if max_cost is not None else None,
     }
+
+
+def _command_context(worktree: str, prompt_path: str, max_cost_usd: float | None) -> CommandContext:
+    """``CommandContext`` with the job's cost cap (used by providers that have a native budget flag)."""
+    return CommandContext(worktree=worktree, prompt_path=prompt_path, max_cost_usd=max_cost_usd)
+
+
+COST_KINDS = ("provider_reported", "estimated", "subscription", "unknown")
+
+
+def _cost_kind(usage: dict[str, Any], limits: Any) -> str | None:
+    """Completion ``usage.cost_kind``: the assignment's ``limits.cost_enforcement`` when the website sent one,
+    else ``provider_reported`` when the provider reported a cost. The website decides how it settles either way."""
+    kind = limits.get("cost_enforcement") if isinstance(limits, dict) else None
+    if kind in COST_KINDS:
+        return str(kind)
+    reported = usage.get("provider_reported")
+    cost = reported.get("cost_usd") if isinstance(reported, dict) else None
+    if not isinstance(cost, bool) and isinstance(cost, int | float) and cost >= 0:
+        return "provider_reported"
+    return None
+
+
+def _positive(value: Any) -> bool:
+    return not isinstance(value, bool) and isinstance(value, int | float) and value > 0
+
+
+def _expiry(value: Any) -> datetime | None:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise JobRejected("invalid expires_at")
+    try:
+        at = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        raise JobRejected("invalid expires_at") from None
+    return at if at.tzinfo else at.replace(tzinfo=UTC)
 
 
 # ---------------------------------------------------------------- events
@@ -251,13 +325,16 @@ class EventBatcher:
 # ---------------------------------------------------------------- completion
 
 
-def send_completion(client: OrchestratorClient, state: StateStore, job_id: str, attempt: int) -> str:
+def send_completion(
+    client: OrchestratorClient, state: StateStore, job_id: str, attempt: int, *, max_retries: int | None = None
+) -> str:
     """Send a persisted completion. Returns the new local status (reported/abandoned/reporting)."""
     rec = state.get_job(job_id, attempt)
     if rec is None or rec.completion is None:
         return "missing"
     try:
-        client.complete(job_id, rec.completion, request_id=rec.completion_request_id)
+        kwargs = {} if max_retries is None else {"max_retries": max_retries}
+        client.complete(job_id, rec.completion, request_id=rec.completion_request_id, **kwargs)
     except (StaleLease, DuplicateRequest) as exc:
         if isinstance(exc, DuplicateRequest):
             state.update_job(job_id, attempt, status="reported")
@@ -293,6 +370,19 @@ def persist_completion(state: StateStore, job: dict[str, Any] | Any, body: dict[
 # ---------------------------------------------------------------- runner
 
 
+# Local stops that are not a user cancellation. ``stale`` is never reported (the server says the attempt is not
+# ours any more); every other kind is reported ``interrupted`` with side_effects_possible once possible.
+STOP_SUMMARIES = {
+    "lease_lost": "stopped locally: the lease could not be renewed before it would expire",
+    "offline": "stopped locally: no successful contact with the website for too long",
+    "revoked": "stopped locally: the website rejected this host's credential (revoked or host disabled)",
+    "disk": "stopped locally: free disk space fell below the configured minimum",
+    "shutdown": "orchestrator shut down during execution",
+}
+DISCONNECTED_STOPS = ("lease_lost", "offline", "revoked")
+USAGE_KEYS = ("cost_usd", "input_tokens", "output_tokens", "total_tokens")
+
+
 class JobRunner(threading.Thread):
     def __init__(
         self,
@@ -304,6 +394,7 @@ class JobRunner(threading.Thread):
         worktrees: WorktreeManager,
         on_done: Callable[[JobRunner], None] | None = None,
         event_flush_interval: float = 1.0,
+        enforcement: Enforcement | None = None,
     ) -> None:
         super().__init__(name=f"job-{job.get('job_id', '?')}", daemon=True)
         self.job = job
@@ -320,10 +411,17 @@ class JobRunner(threading.Thread):
         self.result_outcome: str | None = None
         self._execution: Execution | None = None
         self._cancel_reason: str | None = None
-        self._stop_kind: str | None = None  # "stale" | "lease_lost" | "shutdown"
+        self._stop_kind: str | None = None  # "stale" | one of STOP_SUMMARIES
+        self._stop_detail: str | None = None
         self._renew_stop = threading.Event()
         self._last_renewal = time.monotonic()
         self.lease_seconds = float(min(max(int(job.get("lease_seconds") or 300), 3), 3600))
+        self.enforcement = enforcement
+        self.limits: dict[str, Any] = {}
+        self.offline = False  # no successful renewal for longer than watchdog.connectivity_timeout_seconds
+        self._usage: dict[str, float] = {}
+        self._usage_lock = threading.Lock()
+        self._worktree: str | None = None
         self.events = EventBatcher(client, state, job, on_stale=self._on_stale, flush_interval=event_flush_interval)
 
     # ------------------------------------------------------------------ external control
@@ -348,12 +446,143 @@ class JobRunner(threading.Thread):
         if self._execution:
             self._execution.cancel()
 
-    def stop(self, kind: str) -> None:
-        """Stop without a user cancellation: ``stale`` / ``lease_lost`` (never reported) or ``shutdown``."""
+    def stop(self, kind: str, detail: str | None = None) -> None:
+        """Stop without a user cancellation: ``stale`` (never reported) or a local stop from STOP_SUMMARIES
+        (reported ``interrupted``)."""
         if self._stop_kind is None:
             self._stop_kind = kind
+            self._stop_detail = detail
+            log.warning("stopping job", extra={"fields": {"job_id": self.job_id, "kind": kind}})
         if self._execution:
             self._execution.interrupt()
+
+    # ------------------------------------------------------------------ usage (provider hook)
+
+    def report_usage(self, usage: dict[str, Any]) -> None:
+        """Usage callback for providers that report consumption while the agent runs (thread-safe).
+
+        ``usage`` is ``{"provider_reported": {"cost_usd"?, "input_tokens"?, "output_tokens"?, "total_tokens"?}}``
+        (a bare dict of those keys is accepted too) with cumulative values for this run. Values only grow. When the
+        assignment's ``limits.max_tokens`` / ``limits.max_cost_usd`` is reached the job is cancelled locally
+        (``cancelled``, side effects possible). Without such reports those limits cannot be enforced on the host.
+        """
+        if not isinstance(usage, dict):
+            return
+        reported = usage.get("provider_reported", usage)
+        if not isinstance(reported, dict):
+            return
+        with self._usage_lock:
+            for key in USAGE_KEYS:
+                value = reported.get(key)
+                if _positive(value) or value == 0:
+                    self._usage[key] = max(float(value), self._usage.get(key, 0.0))
+            tokens = self._usage.get("total_tokens") or (
+                self._usage.get("input_tokens", 0.0) + self._usage.get("output_tokens", 0.0)
+            )
+            cost = self._usage.get("cost_usd")
+        max_tokens, max_cost = self.limits.get("max_tokens"), self.limits.get("max_cost_usd")
+        if max_tokens and tokens >= max_tokens:
+            self.cancel(f"token limit reached locally: {int(tokens)} of {max_tokens} tokens (provider-reported)")
+        elif max_cost and cost is not None and cost >= max_cost:
+            self.cancel(f"cost limit reached locally: {cost:.4f} of {max_cost:.4f} USD (provider-reported)")
+
+    def usage_report(self) -> dict[str, Any] | None:
+        """``usage`` for lease renewals (additive contract field). Only sent once the provider reported usage
+        (the server knows the elapsed time itself), so hosts without usage reports send the v0.5 body."""
+        execution = self._execution
+        with self._usage_lock:
+            if execution is None or not execution._started or not self._usage:
+                return None
+            reported = {k: (round(v, 6) if k == "cost_usd" else int(v)) for k, v in self._usage.items()}
+        return {
+            "provider_reported": reported,
+            "elapsed_seconds": round(time.monotonic() - execution._started, 1),
+        }
+
+    def _on_output(self, adapter: Any, stream: str, text: str) -> None:
+        """Forward output; feed stdout lines to the provider adapter's ``parse_event``.
+
+        This is the only usage path: ``adapter.parse_event(line) -> {kind, usage?, ...}`` returns the cumulative
+        provider-reported usage (``usage.provider_reported`` shape), which goes to :meth:`report_usage` (local
+        limits) and from there into the next lease renewal's ``usage``. The adapter's ``usage_callback`` is not
+        used by the runner, so a change is never counted twice."""
+        self.events.add(stream, text, stage="agent")
+        if stream != "stdout":
+            return
+        try:
+            event = adapter.parse_event(text)
+        except Exception:  # a parser bug must never stop output handling
+            return
+        usage = event.get("usage") if isinstance(event, dict) else None
+        if isinstance(usage, dict) and usage:
+            self.report_usage(usage)
+
+    # ------------------------------------------------------------------ watchdog
+
+    @property
+    def max_offline_seconds(self) -> float:
+        return float(self.limits.get("max_offline_seconds") or self.config.watchdog.max_offline_seconds)
+
+    def watchdog_check(self, now: float | None = None) -> str | None:
+        """One watchdog pass over the running agent. Returns the stop kind it triggered, if any."""
+        execution = self._execution
+        if execution is None or self._stop_kind or self.final_status:
+            return None
+        now = time.monotonic() if now is None else now
+        execution.track_tree()
+        silent = now - self._last_renewal
+        if silent >= self.config.watchdog.connectivity_timeout_seconds and not self.offline:
+            self.offline = True
+            log.warning(
+                "no contact with the website", extra={"fields": {"job_id": self.job_id, "seconds": int(silent)}}
+            )
+            self.events.add(
+                "event",
+                f"no contact with the website for {int(silent)} s; the job is stopped after "
+                f"{int(self.max_offline_seconds)} s without contact",
+                level="warning",
+            )
+        if silent >= self.max_offline_seconds:
+            self.stop(
+                "offline",
+                f"stopped locally: no successful contact with the website for {int(silent)} s "
+                f"(max_offline_seconds {int(self.max_offline_seconds)})",
+            )
+            return "offline"
+        minimum = self.config.resources.min_free_disk_mb
+        if minimum > 0:
+            try:
+                free = disk_free_mb(self._worktree or self.config.state_dir)
+            except OSError:
+                free = None
+            if free is not None and free < minimum:
+                self.stop("disk", f"stopped locally: free disk space {free} MB is below the minimum of {minimum} MB")
+                return "disk"
+        return None
+
+    def _watchdog_loop(self) -> None:
+        interval = float(self.config.watchdog.check_interval_seconds)
+        while not self._renew_stop.wait(interval):
+            try:
+                self.watchdog_check()
+            except Exception:
+                log.exception("watchdog check failed", extra={"fields": {"job_id": self.job_id}})
+
+    def _check_resources(self) -> None:
+        """Refuse to start when a required limit cannot be enforced or the disk is (nearly) full."""
+        enforcement = self.enforcement
+        missing = enforcement.unenforceable_required() if enforcement else []
+        if missing:
+            raise JobRejected("required resource limits cannot be enforced on this host: " + ", ".join(missing))
+        minimum = self.config.resources.min_free_disk_mb
+        if minimum > 0:
+            repo = self.config.repositories.get(self.job.get("working_directory_ref") or "")
+            try:
+                free = disk_free_mb(repo.worktree_root if repo else self.config.state_dir)
+            except OSError:
+                raise JobRejected("free disk space could not be determined") from None
+            if free < minimum:
+                raise JobRejected(f"free disk space {free} MB is below the configured minimum of {minimum} MB")
 
     def _on_stale(self) -> None:
         log.warning("stale lease: stopping job", extra={"fields": {"job_id": self.job_id}})
@@ -361,30 +590,55 @@ class JobRunner(threading.Thread):
 
     # ------------------------------------------------------------------ lease
 
+    def _contact_ok(self) -> None:
+        self._last_renewal = time.monotonic()
+        if self.offline:
+            self.offline = False
+            log.info("contact with the website restored", extra={"fields": {"job_id": self.job_id}})
+            self.events.add("event", "contact with the website restored")
+
     def _renew(self) -> None:
         try:
             resp = self.client.renew_lease(
-                self.job_id, self.job["lease_id"], int(self.job["fence"]), status=self.lease_status, stage=self.stage
+                self.job_id,
+                self.job["lease_id"],
+                int(self.job["fence"]),
+                status=self.lease_status,
+                stage=self.stage,
+                usage=self.usage_report(),
             )
         except StaleLease:
             self._on_stale()
             return
         except DuplicateRequest:
-            self._last_renewal = time.monotonic()
+            self._contact_ok()
             return
         except ApiError as exc:
+            if exc.status in (401, 403):
+                # Credential revoked or host disabled: this host may no longer act for the job.
+                self.stop("revoked")
+                return
             if time.monotonic() - self._last_renewal > self.lease_seconds * 0.9:
                 log.error(
                     "lease could not be renewed in time", extra={"fields": {"job_id": self.job_id, "code": exc.code}}
                 )
                 self.stop("lease_lost")
             return
-        self._last_renewal = time.monotonic()
-        if isinstance(resp, dict) and resp.get("cancel_requested"):
+        self._contact_ok()
+        if not isinstance(resp, dict):
+            return
+        if resp.get("cancel"):
+            reason = str(resp.get("cancel_reason") or "cancelled")[:64]
+            self.cancel(f"cancelled by the website ({redact_text(reason)})")
+        elif resp.get("cancel_requested"):
             self.cancel("cancellation requested by the website")
 
+    def renew_interval(self) -> float:
+        # Renew often enough that a healthy connection never comes near the offline bound.
+        return max(0.5, min(self.lease_seconds, self.max_offline_seconds) / 3)
+
     def _renew_loop(self) -> None:
-        interval = max(0.5, self.lease_seconds / 3)
+        interval = self.renew_interval()
         while not self._renew_stop.wait(interval):
             self._renew()
 
@@ -392,12 +646,17 @@ class JobRunner(threading.Thread):
 
     def run(self) -> None:
         renewer = threading.Thread(target=self._renew_loop, name=f"lease-{self.job_id}", daemon=True)
+        watchdog = threading.Thread(target=self._watchdog_loop, name=f"watchdog-{self.job_id}", daemon=True)
         prompt_path: str | None = None
         try:
             self.events.start()
             try:
                 limits = validate_assignment(self.job, self.config)
+                self.limits = limits
                 refuse_root_execution()
+                if self.enforcement is None:
+                    self.enforcement = detect_enforcement(self.config)
+                self._check_resources()
             except (JobRejected, SafetyError) as exc:
                 self._finish("failed", summary=f"refused by the host: {exc}", side_effects=False)
                 return
@@ -413,12 +672,13 @@ class JobRunner(threading.Thread):
                 plan = self.worktrees.plan(self.job)
                 self.events.add("event", "creating worktree", stage="worktree", data={"branch": plan.branch})
                 worktree = self.worktrees.create(plan, self.job_id)
+                self._worktree = worktree
                 self.state.update_job(self.job_id, self.attempt, worktree=worktree, branch=plan.branch)
                 prompt_path = write_prompt_file(os.path.join(self.config.state_dir, "prompts"), self.job["prompt"])
                 spec = adapter.build_command(
                     self.job["command_template"],
                     self.job.get("parameters") or {},
-                    CommandContext(worktree=worktree, prompt_path=prompt_path),
+                    _command_context(worktree, prompt_path, limits.get("max_cost_usd")),
                 )
                 env = build_env(self.job.get("env_allowlist"), self.config.env_allowlist)
             except (SafetyError, GitError, OSError) as exc:
@@ -433,9 +693,12 @@ class JobRunner(threading.Thread):
                 prompt_path=prompt_path,
                 max_duration_seconds=limits["max_duration_seconds"],
                 max_output_bytes=limits["max_output_bytes"],
-                on_output=lambda stream, text: self.events.add(stream, text, stage="agent"),
+                on_output=lambda stream, text: self._on_output(adapter, stream, text),
                 grace_seconds=self.config.cancel_grace_seconds,
                 log_path=os.path.join(self.config.log_dir, "jobs", f"{self.job_id}-{self.attempt}.log"),
+                max_log_bytes=self.config.resources.max_log_bytes,
+                enforcement=self.enforcement,
+                scope_unit=f"pml-job-{self.job_id}-{self.attempt}",
             )
             # From here on the agent may change things: record that before starting it.
             self.state.update_job(
@@ -446,7 +709,14 @@ class JobRunner(threading.Thread):
             self._execution = execution
             pid = execution.start()
             self.state.update_job(self.job_id, self.attempt, pid=pid, pid_start=process_start_time(pid))
-            self.events.add("event", f"agent started ({self.job['provider']})", stage="agent")
+            watchdog.start()
+            isolation = self.enforcement.isolation if self.enforcement else "none"
+            self.events.add(
+                "event",
+                f"agent started ({self.job['provider']}); isolation: {isolation}; "
+                f"stops after {int(self.max_offline_seconds)} s without contact",
+                stage="agent",
+            )
             self._renew()
             if self._cancel_reason:
                 execution.cancel()
@@ -455,19 +725,28 @@ class JobRunner(threading.Thread):
             result = execution.wait()
             self.stage = "finishing"
             self.state.update_job(self.job_id, self.attempt, status="finishing", pid=None)
-            if self._stop_kind in ("stale", "lease_lost"):
-                self._abandon(f"execution stopped: {self._stop_kind.replace('_', ' ')}")
+            if self._stop_kind == "stale":
+                self._abandon("execution stopped: stale lease")
                 return
             parsed = adapter.parse_output(result.stdout_tail)
-            summary = parsed.get("summary") or result.reason or ""
-            if result.reason and parsed.get("summary"):
-                summary = f"{result.reason}. {parsed['summary']}"
+            reason = result.reason
+            if result.outcome == "interrupted" and self._stop_kind in STOP_SUMMARIES:
+                reason = self._stop_detail or STOP_SUMMARIES[self._stop_kind]
+            elif result.outcome == "cancelled" and self._cancel_reason:
+                reason = self._cancel_reason
+            summary = parsed.get("summary") or reason or ""
+            if reason and parsed.get("summary"):
+                summary = f"{reason}. {parsed['summary']}"
             extra: dict[str, Any] = {"branch": plan.branch, "exit_code": result.exit_code}
             usage: dict[str, Any] = {
                 "estimated": {"duration_seconds": result.duration_seconds, "output_bytes": result.output_bytes}
             }
             if parsed.get("usage"):
                 usage.update(parsed["usage"])
+            elif (report := self.usage_report()) is not None:
+                usage["provider_reported"] = report["provider_reported"]
+            if (kind := _cost_kind(usage, self.job.get("limits"))) is not None:
+                usage["cost_kind"] = kind
             extra["usage"] = usage
             with contextlib.suppress(GitError, OSError):
                 st = self.worktrees.status(worktree)
@@ -500,11 +779,17 @@ class JobRunner(threading.Thread):
                 self.on_done(self)
 
     def _stopped_before_execution(self) -> bool:
-        if self._stop_kind in ("stale", "lease_lost"):
+        if self._stop_kind == "stale":
             self._abandon("lease lost before execution")
             return True
         if self._stop_kind == "shutdown":
             self._finish("interrupted", summary="orchestrator shutting down before execution", side_effects=False)
+            return True
+        if self._stop_kind:
+            summary = (self._stop_detail or STOP_SUMMARIES.get(self._stop_kind, "stopped locally")) + (
+                " (before the agent started)"
+            )
+            self._finish("interrupted", summary=summary, side_effects=False)
             return True
         if self._cancel_reason:
             self._finish("cancelled", summary=self._cancel_reason, side_effects=False)
@@ -526,10 +811,13 @@ class JobRunner(threading.Thread):
             level="info" if outcome == "completed" else "warning",
             stage="finishing",
         )
-        self.events.close()
-        if self._stop_kind in ("stale", "lease_lost"):
+        disconnected = self._stop_kind in DISCONNECTED_STOPS
+        if self._stop_kind == "stale":
+            self.events.close(attempts=1)
             self._abandon("lease lost")
             return
+        if not disconnected:
+            self.events.close()
         body: dict[str, Any] = {
             "lease_id": self.job["lease_id"],
             "fence": int(self.job["fence"]),
@@ -542,7 +830,14 @@ class JobRunner(threading.Thread):
             if value is not None:
                 body[key] = redact(value)
         persist_completion(self.state, self.job, body)
-        self.final_status = send_completion(self.client, self.state, self.job_id, self.attempt)
+        if disconnected:
+            # Recorded locally first; the website may be unreachable for a while. One attempt now, then the
+            # service retries each poll cycle (reconciliation after reconnect). Never retried as a job.
+            self.state.update_job(self.job_id, self.attempt, note=f"stopped locally: {self._stop_kind}")
+            self.events.close(attempts=1)
+            self.final_status = send_completion(self.client, self.state, self.job_id, self.attempt, max_retries=0)
+        else:
+            self.final_status = send_completion(self.client, self.state, self.job_id, self.attempt)
         log.info(
             "job finished",
             extra={"fields": {"job_id": self.job_id, "outcome": outcome, "reported": self.final_status}},

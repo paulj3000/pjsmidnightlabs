@@ -3,8 +3,14 @@
 * argv list only (``shell=False``), built by a provider adapter from a fixed template;
 * ``cwd`` is the validated job worktree; the environment is a minimal base (PATH, HOME, LANG) plus names
   allowed by *both* the job and the local configuration, minus the deny list;
-* the process runs in its own process group so cancellation reaches its children (SIGTERM, then SIGKILL
-  after a grace period);
+* the process runs in its own process group (and, when available, its own systemd user scope = cgroup) so
+  termination reaches the whole managed tree: SIGTERM, then SIGKILL after a grace period, sent to the process
+  group, to every descendant seen while it ran (children that called ``setsid`` included), to every process
+  that still carries this execution's random marker variable (``PML_JOB_MARK``, inherited by descendants even
+  after their parent exited) and to the scope. Only processes started by this execution are ever signalled;
+* resource limits are applied to the child only (systemd scope properties, or rlimits lowered between fork
+  and exec); the Orchestrator itself is never limited and never needs root;
+* agents never run as root: :func:`~pml_orchestrator.safety.refuse_root_execution` is checked again here;
 * stdout/stderr are streamed line by line, redacted, size-limited and forwarded as events;
 * the prompt is passed on stdin or through a 0600 temporary file, never on the command line.
 """
@@ -19,15 +25,28 @@ import subprocess
 import tempfile
 import threading
 import time
+import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import IO
+from typing import IO, TYPE_CHECKING
 
 from pml_orchestrator.redact import redact_text
-from pml_orchestrator.safety import BASE_ENV, ENV_DENYLIST, ENV_NAME_RE, MAX_EVENT_MESSAGE, check_argv_safe
+from pml_orchestrator.safety import (
+    BASE_ENV,
+    ENV_DENYLIST,
+    ENV_NAME_RE,
+    MAX_EVENT_MESSAGE,
+    check_argv_safe,
+    refuse_root_execution,
+)
+from pml_orchestrator.state import process_start_time
+
+if TYPE_CHECKING:
+    from pml_orchestrator.resources import Enforcement
 
 MAX_LINE_BYTES = 256 * 1024
+MARK_ENV = "PML_JOB_MARK"
 TAIL_LINES = 64
 
 OutputSink = Callable[[str, str], None]  # (stream, redacted text)
@@ -93,6 +112,9 @@ class Execution:
         on_output: OutputSink,
         grace_seconds: float = 15.0,
         log_path: str | None = None,
+        max_log_bytes: int = 0,
+        enforcement: Enforcement | None = None,
+        scope_unit: str | None = None,
     ) -> None:
         check_argv_safe(spec.argv)
         self.spec = spec
@@ -114,28 +136,46 @@ class Execution:
         self._log: IO[str] | None = None
         self._threads: list[threading.Thread] = []
         self._started = 0.0
+        self.max_log_bytes = max_log_bytes
+        self._log_bytes = 0
+        self.enforcement = enforcement
+        self.scope_unit = scope_unit if enforcement is not None and enforcement.isolation == "systemd_scope" else None
+        self._tree: dict[int, str] = {}  # descendant pid -> kernel start time (managed processes only)
+        self._tree_lock = threading.Lock()
+        self._last_scan = 0.0
+        self.mark = uuid.uuid4().hex  # identifies this execution's descendants (environment inheritance)
 
     @property
     def pid(self) -> int | None:
         return self.proc.pid if self.proc else None
 
     def start(self) -> int:
+        refuse_root_execution()  # defence in depth: the runner checks first
         if self.log_path:
             Path(self.log_path).parent.mkdir(parents=True, exist_ok=True, mode=0o700)
             fd = os.open(self.log_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
             self._log = os.fdopen(fd, "a", encoding="utf-8")
         stdin = subprocess.PIPE if self.spec.prompt_via == "stdin" else subprocess.DEVNULL
         self._started = time.monotonic()
+        argv = list(self.spec.argv)
+        env = {**self.env, MARK_ENV: self.mark}
+        preexec = None
+        if self.enforcement is not None:
+            if self.scope_unit:
+                argv = self.enforcement.wrap_argv(argv, self.scope_unit, self.max_duration + self.grace + 60)
+                env = self.enforcement.scope_env(env)
+            preexec = self.enforcement.preexec()
         self.proc = subprocess.Popen(
-            self.spec.argv,
+            argv,
             cwd=self.cwd,
-            env=self.env,
+            env=env,
             stdin=stdin,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             shell=False,
             close_fds=True,
             start_new_session=True,  # own process group: cancellation reaches child processes
+            preexec_fn=preexec,  # only lowers rlimits in the child
         )
         if stdin == subprocess.PIPE:
             self._spawn(self._feed_prompt)
@@ -187,11 +227,22 @@ class Execution:
                 self._emit("event", notice)
                 return
             if self._log:
-                with contextlib.suppress(OSError):
-                    self._log.write(f"[{stream}] {text}\n")
-                    self._log.flush()
+                self._write_log(f"[{stream}] {text}\n")
         for i in range(0, len(text), MAX_EVENT_MESSAGE):
             self._emit(stream, text[i : i + MAX_EVENT_MESSAGE])
+
+    def _write_log(self, line: str) -> None:
+        assert self._log is not None
+        if self.max_log_bytes and self._log_bytes >= self.max_log_bytes:
+            return
+        size = len(line.encode("utf-8", errors="replace"))
+        if self.max_log_bytes and self._log_bytes + size > self.max_log_bytes:
+            line = f"[event] local log limit of {self.max_log_bytes} bytes reached; further output is not logged\n"
+            size = self.max_log_bytes  # nothing more is written
+        self._log_bytes += size
+        with contextlib.suppress(OSError):
+            self._log.write(line)
+            self._log.flush()
 
     def _emit(self, stream: str, text: str) -> None:
         # A broken sink must never kill the reader thread (the pipe would fill up and block the agent).
@@ -213,22 +264,84 @@ class Execution:
             self._stop_reason = reason
         self._stop_event.set()
 
+    # ------------------------------------------------------------------ process tree
+
+    def track_tree(self, *, force: bool = False) -> int:
+        """Record descendants of the agent (pid + start time) so they can be stopped even after they left the
+        process group or were re-parented. Cheap enough to call about once a second. Returns the tree size."""
+        if not self.proc:
+            return 0
+        now = time.monotonic()
+        if not force and now - self._last_scan < 0.5:
+            return len(self._tree)
+        self._last_scan = now
+        children = _children_map()
+        if children is None:
+            return len(self._tree)
+        marked = _marked_processes(self.mark) if force else []
+        with self._tree_lock:
+            for pid in marked:
+                if pid != self.proc.pid and pid not in self._tree:
+                    start = process_start_time(pid)
+                    if start is not None:
+                        self._tree[pid] = start
+            roots = [self.proc.pid, *self._tree]
+            seen = set()
+            while roots:
+                pid = roots.pop()
+                if pid in seen:
+                    continue
+                seen.add(pid)
+                for child in children.get(pid, ()):
+                    if child not in self._tree:
+                        start = process_start_time(child)
+                        if start is not None:
+                            self._tree[child] = start
+                    roots.append(child)
+            return len(self._tree)
+
     def _signal_group(self, sig: int) -> None:
+        """Signal every managed process: the group, every recorded descendant (verified by start time against
+        PID reuse) and the systemd scope. Never anything else."""
         if not self.proc:
             return
         with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(self.proc.pid, sig)
+        with self._tree_lock:
+            tree = list(self._tree.items())
+        for pid, start in tree:
+            if process_start_time(pid) != start:
+                continue  # exited (or the PID was reused by an unrelated process): never signal it
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.kill(pid, sig)
+        if self.scope_unit:
+            with contextlib.suppress(OSError, subprocess.SubprocessError):
+                subprocess.run(
+                    ["systemctl", "--user", "kill", f"--signal={int(sig)}", f"{self.scope_unit}.scope"],
+                    capture_output=True,
+                    timeout=5,
+                    check=False,
+                )
+
+    def tree_alive(self) -> list[int]:
+        """Recorded descendants that are still running (for tests and diagnostics)."""
+        with self._tree_lock:
+            tree = list(self._tree.items())
+        return [pid for pid, start in tree if _running(pid, start)]
 
     def _terminate(self) -> None:
         assert self.proc
+        self.track_tree(force=True)
         self._signal_group(signal.SIGTERM)
-        try:
+        deadline = time.monotonic() + self.grace
+        with contextlib.suppress(subprocess.TimeoutExpired):
             self.proc.wait(timeout=self.grace)
-        except subprocess.TimeoutExpired:
-            self._signal_group(signal.SIGKILL)
-            self.proc.wait()
-        # Make sure nothing in the group survives the leader.
+        while self.tree_alive() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        # Make sure nothing of the managed tree survives the grace period.
+        self.track_tree(force=True)
         self._signal_group(signal.SIGKILL)
+        self.proc.wait()
 
     def wait(self) -> ExecutionResult:
         assert self.proc, "start() first"
@@ -240,6 +353,7 @@ class Execution:
                 break
             except subprocess.TimeoutExpired:
                 pass
+            self.track_tree()
             if self._stop_event.is_set():
                 self._terminate()
                 break
@@ -247,6 +361,16 @@ class Execution:
                 timed_out = True
                 self._terminate()
                 break
+        exited_by_itself = not (self._stop_event.is_set() or timed_out)
+        if exited_by_itself:
+            # The agent exited by itself: stop anything it left behind in its tree (never other processes).
+            self.track_tree(force=True)
+            if self.tree_alive() or self.scope_unit:
+                self._signal_group(signal.SIGTERM)
+                end = time.monotonic() + min(self.grace, 5.0)
+                while self.tree_alive() and time.monotonic() < end:
+                    time.sleep(0.05)
+                self._signal_group(signal.SIGKILL)
         for t in self._threads:
             t.join(timeout=5)
         if self._log:
@@ -280,3 +404,52 @@ class Execution:
             reason=reason,
             stdout_tail=list(self._tail),
         )
+
+
+def _children_map() -> dict[int, list[int]] | None:
+    """parent pid -> child pids, from /proc (None where /proc is not available)."""
+    if not os.path.isdir("/proc"):
+        return None
+    out: dict[int, list[int]] = {}
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit():
+            continue
+        try:
+            with open(f"/proc/{entry}/stat", encoding="ascii", errors="replace") as fh:
+                fields = fh.read().rsplit(")", 1)[1].split()
+            out.setdefault(int(fields[1]), []).append(int(entry))
+        except (OSError, IndexError, ValueError):
+            continue
+    return out
+
+
+def _running(pid: int, start: str) -> bool:
+    if process_start_time(pid) != start:
+        return False
+    try:
+        with open(f"/proc/{pid}/stat", encoding="ascii", errors="replace") as fh:
+            return fh.read().rsplit(")", 1)[1].split()[0] != "Z"
+    except (OSError, IndexError):
+        return False
+
+
+def _marked_processes(mark: str) -> list[int]:
+    """Processes of this user whose environment carries ``PML_JOB_MARK=<mark>`` (descendants of one execution,
+    including ones re-parented after their parent exited). Other users' processes are never inspected."""
+    if not os.path.isdir("/proc") or not hasattr(os, "getuid"):
+        return []
+    needle = f"{MARK_ENV}={mark}".encode()
+    uid, own = os.getuid(), os.getpid()
+    found = []
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit() or int(entry) == own:
+            continue
+        try:
+            if os.stat(f"/proc/{entry}").st_uid != uid:
+                continue
+            with open(f"/proc/{entry}/environ", "rb") as fh:
+                if needle in fh.read(1 << 20).split(b"\0"):
+                    found.append(int(entry))
+        except OSError:
+            continue
+    return found

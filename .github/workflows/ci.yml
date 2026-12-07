@@ -29,7 +29,14 @@ jobs:
           ruff check .
           ruff format --check .
       - name: Pytest (mocked AWS via moto — no live AWS calls)
-        run: python -m pytest --cov=backend --cov-report=term-missing
+        # GitHub-hosted runners are unprivileged, so the tests that execute (simulated) agent jobs run here.
+        # The Orchestrator never executes jobs as root; PML_TESTS_REQUIRE_NON_ROOT turns their root skip into
+        # a failure so that coverage can never be lost silently.
+        run: |
+          test "$(id -u)" -ne 0 || { echo "CI must run as an unprivileged user (no root bypass exists)"; exit 1; }
+          python -m pytest --cov=backend --cov-report=term-missing
+        env:
+          PML_TESTS_REQUIRE_NON_ROOT: '1'
       - name: Python dependency audit
         run: pip-audit -r requirements-dev.txt --progress-spinner off
 
@@ -102,6 +109,8 @@ jobs:
       - run: npm install --no-audit --no-fund # npm ci rejects Amplify's bundled deps (see amplify.yml)
       - run: npx playwright install --with-deps chromium
         working-directory: frontend
+      # The simulated Orchestrator host runs as this unprivileged runner user. Started as root, the e2e helper
+      # would instead run it as the user from scripts/setup_sim_user.sh; the host itself is never root.
       - run: npm run test:e2e --workspace frontend
         env:
           CI: 'true'

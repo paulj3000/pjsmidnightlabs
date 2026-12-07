@@ -12,6 +12,9 @@ Type=simple
 ExecStart=%h/.local/share/pml-orchestrator/venv/bin/pml-orchestrator start --quiet
 # SIGTERM goes to the Orchestrator only; it stops running agents gracefully (SIGTERM, then SIGKILL after
 # cancel_grace_seconds) and reports them as interrupted. Anything left is killed when the timeout expires.
+# With [resources] limits and a systemd user manager, each agent runs in its own transient user scope
+# (pml-job-<job>-<attempt>.scope, MemoryMax/CPUQuota/TasksMax/RuntimeMaxSec); those scopes are separate units,
+# so RuntimeMaxSec still bounds them if this service is killed. Never runs as root (it is a user unit).
 KillSignal=SIGTERM
 KillMode=mixed
 TimeoutStopSec=90

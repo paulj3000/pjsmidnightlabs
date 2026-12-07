@@ -17,6 +17,11 @@ journalctl --user -u pml-orchestrator -f            # service output; structured
   *Recovery Required*. Nothing is restarted automatically.
 * `systemctl --user stop pml-orchestrator` sends SIGTERM: no new jobs are claimed, running agents get SIGTERM
   (SIGKILL after `cancel_grace_seconds`) and are reported as interrupted.
+* Per-job limits from `[resources]` run each agent in its own transient user scope (`pml-job-<job>-<attempt>`,
+  `systemctl --user list-units 'pml-job-*'`) with `MemoryMax`/`CPUQuota`/`TasksMax`/`RuntimeMaxSec` when the
+  user manager has the cgroup v2 controllers delegated; otherwise rlimits apply. Scopes are separate from this
+  service: `RuntimeMaxSec` bounds them even if the Orchestrator is killed. See
+  `docs/orchestrator/runtime-safety.md`.
 * `ProtectSystem=strict` makes the file system read-only except `ReadWritePaths`. Add every configured
   repository path (git writes worktree metadata into `<repo>/.git/worktrees`), every `worktree_root`, and the
   directories your AI CLIs write to. Some sandboxing options in user units need a recent systemd and

@@ -41,10 +41,16 @@ from pml_orchestrator.providers import PROVIDER_NAMES, CommandContext, adapter_f
 from pml_orchestrator.providers.base import version_tuple
 from pml_orchestrator.providers.claude_code import MAX_BUDGET_MIN_VERSION
 from pml_orchestrator.redact import redact_text
-from pml_orchestrator.resources import host_facts, is_wsl
+from pml_orchestrator.resources import detect_enforcement, host_facts, is_wsl
 from pml_orchestrator.runner import JobRejected, validate_assignment
 from pml_orchestrator.safety import SafetyError, effective_uid
-from pml_orchestrator.service import Orchestrator, local_execution_state, recover_interrupted, uncertain_jobs
+from pml_orchestrator.service import (
+    Orchestrator,
+    local_execution_state,
+    recover_interrupted,
+    strip_v051_facts,
+    uncertain_jobs,
+)
 from pml_orchestrator.state import StateStore
 from pml_orchestrator.worktree import GitError, WorktreeManager
 
@@ -116,7 +122,8 @@ def _running_pid(cfg: Config) -> int | None:
 
 
 def _registration_facts(cfg: Config) -> dict[str, Any]:
-    enabled, _ = local_execution_state(cfg)
+    enforcement = detect_enforcement(cfg)
+    enabled, _ = local_execution_state(cfg, enforcement)
     facts = host_facts(disk_path=cfg.state_dir, hostname=cfg.hostname, display_name=cfg.display_name)
     facts.update(
         {
@@ -128,7 +135,21 @@ def _registration_facts(cfg: Config) -> dict[str, Any]:
     )
     if cfg.tags:
         facts["tags"] = cfg.tags
+    facts.update(enforcement.facts())  # additive v0.5.1 facts (resource_enforcement, isolation)
     return facts
+
+
+def _register(client: OrchestratorClient, token: str, facts: dict[str, Any]) -> Any:
+    """Register; an older (v0.5.0) server answers 422 to the additive v0.5.1 facts, so retry once in the v0.5.0
+    shape. The server validates the facts before it consumes the single-use enrollment token."""
+    try:
+        return client.register(token, facts)
+    except ApiError as exc:
+        legacy = strip_v051_facts(facts)
+        if exc.status != 422 or exc.code != "validation_error" or legacy == facts:
+            raise
+    print("note: the server does not accept v0.5.1 host facts; registered with the v0.5.0 shape")
+    return client.register(token, legacy)
 
 
 # ---------------------------------------------------------------- commands
@@ -169,7 +190,7 @@ def cmd_register(args: argparse.Namespace) -> int:
         raise CliError("this host is already registered; run 'pml-orchestrator unregister' first")
     token = _read_token(args)
     client = _client(cfg)
-    data = client.register(token, _registration_facts(cfg))
+    data = _register(client, token, _registration_facts(cfg))
     if not isinstance(data, dict) or "host_id" not in data or "credential" not in data:
         raise CliError("unexpected registration response")
     save_credential(
@@ -310,8 +331,10 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         checks.append(_check("config", "fail", "; ".join(exc.errors)))
         _print_checks(args, checks)
         return 1
-    enabled, reason = local_execution_state(cfg)
+    enforcement = detect_enforcement(cfg)
+    enabled, reason = local_execution_state(cfg, enforcement)
     checks.append(_check("execution", "ok" if enabled else "info", reason))
+    checks += resource_checks(enforcement)
     if effective_uid() == 0:
         checks.append(_check("user", "warn", "running as root; job execution is refused"))
     cred = None
@@ -361,6 +384,19 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         )
     _print_checks(args, checks)
     return 1 if any(c["status"] == "fail" for c in checks) else 0
+
+
+def resource_checks(enforcement: Any) -> list[dict[str, str]]:
+    """Resource enforcement / isolation status (the same facts the heartbeat reports)."""
+    missing = enforcement.unenforceable_required()
+    isolation = enforcement.isolation
+    detail = f"{isolation}" + (f" ({enforcement.detail})" if enforcement.detail else "")
+    checks = [_check("isolation", "ok" if isolation != "none" else "info", detail)]
+    for line in enforcement.describe():
+        name = line.split(":", 1)[0]
+        status = "fail" if name in missing else "ok" if enforcement.status.get(name) == "enforced" else "info"
+        checks.append(_check(f"resource {name}", status, line.split(": ", 1)[1] if ": " in line else line))
+    return checks
 
 
 def version_compatibility_check(server_config: Any) -> dict[str, str]:

@@ -2,6 +2,7 @@ import { useEffect, useId, useState, type FormEvent, type KeyboardEvent, type Re
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { Field } from '../../../components/Form';
 import { ConfirmDialog } from '../../../components/infrastructure/ConfirmDialog';
+import { ResourceLimitsPanel } from '../../../components/infrastructure/ResourceLimitsPanel';
 import {
   Facts,
   HostStatusBadge,
@@ -144,7 +145,7 @@ export default function HostDetail() {
         {tab === 'agents' && <AgentsTab hostId={host.host_id} />}
         {tab === 'active' && <ActiveJobsTab hostId={host.host_id} />}
         {tab === 'history' && <HistoryTab hostId={host.host_id} />}
-        {tab === 'resources' && <ResourcesTab hostId={host.host_id} />}
+        {tab === 'resources' && <ResourcesTab host={host} />}
         {tab === 'logs' && <LogsTab host={host} />}
         {tab === 'configuration' && (
           <ConfigurationTab key={host.version} host={host} onSaved={state.refresh} />
@@ -418,7 +419,8 @@ function HistoryTab({ hostId }: { hostId: string }) {
 
 // ---------------------------------------------------------------- resources & logs
 
-function ResourcesTab({ hostId }: { hostId: string }) {
+function ResourcesTab({ host }: { host: Host }) {
+  const hostId = host.host_id;
   const api = useApi();
   const state = useAutoRefresh(
     (signal) => api.orchestrator.listHeartbeats(hostId, { limit: 288 }, signal),
@@ -427,46 +429,49 @@ function ResourcesTab({ hostId }: { hostId: string }) {
   );
   const samples = [...(state.data ?? [])].sort((a, b) => a.at.localeCompare(b.at));
   return (
-    <Card title="Resources over time">
-      {state.loading && <Loading />}
-      {state.error && !state.data && <ErrorState message={errorMessage(state.error)} />}
-      {state.data &&
-        (samples.length === 0 ? (
-          <EmptyState title="No heartbeat samples yet" />
-        ) : (
-          <>
-            <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <Sparkline label="CPU %" values={samples.map((s) => s.cpu_percent)} />
-              <Sparkline label="Memory %" values={samples.map((s) => s.memory_percent)} />
-              <Sparkline label="Disk %" values={samples.map((s) => s.disk_percent)} />
-            </div>
-            <div className="max-h-[480px] overflow-auto">
-              <table className="table" aria-label="Heartbeat samples">
-                <thead>
-                  <tr>
-                    <th scope="col">Time</th>
-                    <th scope="col">CPU</th>
-                    <th scope="col">Memory</th>
-                    <th scope="col">Disk</th>
-                    <th scope="col">Running jobs</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {[...samples].reverse().map((s) => (
-                    <tr key={s.at}>
-                      <td>{formatDateTime(s.at)}</td>
-                      <td>{pct(s.cpu_percent)}</td>
-                      <td>{pct(s.memory_percent)}</td>
-                      <td>{pct(s.disk_percent)}</td>
-                      <td>{s.running_jobs}</td>
+    <div className="flex min-w-0 flex-col gap-4">
+      <ResourceLimitsPanel host={host} />
+      <Card title="Resources over time">
+        {state.loading && <Loading />}
+        {state.error && !state.data && <ErrorState message={errorMessage(state.error)} />}
+        {state.data &&
+          (samples.length === 0 ? (
+            <EmptyState title="No heartbeat samples yet" />
+          ) : (
+            <>
+              <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <Sparkline label="CPU %" values={samples.map((s) => s.cpu_percent)} />
+                <Sparkline label="Memory %" values={samples.map((s) => s.memory_percent)} />
+                <Sparkline label="Disk %" values={samples.map((s) => s.disk_percent)} />
+              </div>
+              <div className="max-h-[480px] overflow-auto">
+                <table className="table" aria-label="Heartbeat samples">
+                  <thead>
+                    <tr>
+                      <th scope="col">Time</th>
+                      <th scope="col">CPU</th>
+                      <th scope="col">Memory</th>
+                      <th scope="col">Disk</th>
+                      <th scope="col">Running jobs</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </>
-        ))}
-    </Card>
+                  </thead>
+                  <tbody>
+                    {[...samples].reverse().map((s) => (
+                      <tr key={s.at}>
+                        <td>{formatDateTime(s.at)}</td>
+                        <td>{pct(s.cpu_percent)}</td>
+                        <td>{pct(s.memory_percent)}</td>
+                        <td>{pct(s.disk_percent)}</td>
+                        <td>{s.running_jobs}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          ))}
+      </Card>
+    </div>
   );
 }
 

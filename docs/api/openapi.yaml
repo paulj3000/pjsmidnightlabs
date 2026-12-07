@@ -6626,6 +6626,32 @@ components:
           type: array
           items:
             type: string
+        resource_enforcement:
+          type: object
+          description: 'v0.5.1, additive. Local limit -> enforcement status. Limit names and statuses the server does not know are ignored (not 422).'
+          properties:
+            max_concurrent_jobs: { $ref: '#/components/schemas/LimitEnforcement' }
+            cpu: { $ref: '#/components/schemas/LimitEnforcement' }
+            memory: { $ref: '#/components/schemas/LimitEnforcement' }
+            process_count: { $ref: '#/components/schemas/LimitEnforcement' }
+            min_disk_free: { $ref: '#/components/schemas/LimitEnforcement' }
+            max_duration: { $ref: '#/components/schemas/LimitEnforcement' }
+            max_log_bytes: { $ref: '#/components/schemas/LimitEnforcement' }
+            max_artifact_bytes: { $ref: '#/components/schemas/LimitEnforcement' }
+        isolation:
+          type: string
+          description: 'v0.5.1, additive. How agent processes are confined (unknown values are stored as none).'
+          enum:
+          - systemd_scope
+          - rlimit
+          - none
+    LimitEnforcement:
+      type: string
+      enum:
+      - enforced
+      - unsupported
+      - unavailable
+      - not_configured
     Heartbeat:
       allOf:
       - $ref: '#/components/schemas/HostFacts'

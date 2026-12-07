@@ -47,7 +47,7 @@ from orch_helpers import (  # noqa: E402
     enable_execution,
     enable_project,
 )
-from pml_orchestrator import cli, safety, service  # noqa: E402
+from pml_orchestrator import cli, safety  # noqa: E402
 from pml_orchestrator.api import OrchestratorClient  # noqa: E402
 from pml_orchestrator.config import parse_config  # noqa: E402
 from pml_orchestrator.credentials import load_credential  # noqa: E402
@@ -202,12 +202,21 @@ class LambdaTransport:
 
 
 @pytest.fixture(autouse=True)
-def non_root(monkeypatch):
-    """The sandbox may run as root; the Orchestrator refuses to execute as root, so pretend otherwise."""
-    for mod in (safety, service, cli):
-        monkeypatch.setattr(mod, "effective_uid", lambda: 1000)
+def _host_environment(monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", "/nonexistent-xdg-config")
     monkeypatch.setenv("LANG", os.environ.get("LANG", "C.UTF-8"))
+
+
+@pytest.fixture
+def requires_non_root():
+    """These scenarios execute (simulated) agent jobs. The Orchestrator never executes jobs as root and there is no
+    bypass, so as root they are skipped with this reason; ``PML_TESTS_REQUIRE_NON_ROOT=1`` (CI, unprivileged
+    runners) turns the skip into a failure. Root-only sandboxes: ``scripts/run_tests_unprivileged.sh``."""
+    if safety.effective_uid() == 0:
+        message = "executes agent jobs, which the Orchestrator refuses as root (run as an unprivileged user)"
+        if os.environ.get("PML_TESTS_REQUIRE_NON_ROOT") == "1":
+            pytest.fail(message + "; PML_TESTS_REQUIRE_NON_ROOT=1 forbids skipping")
+        pytest.skip(message)
 
 
 @pytest.fixture
@@ -242,11 +251,13 @@ def make_client(transport: LambdaTransport, credential: str | None) -> Orchestra
 class Host:
     """One enrolled host: its config file, credential, API client, local state and Orchestrator."""
 
-    def __init__(self, tmp_path: Path, transport: LambdaTransport, git_repo: dict[str, Any], monkeypatch) -> None:
+    def __init__(
+        self, tmp_path: Path, transport: LambdaTransport, git_repo: dict[str, Any], monkeypatch, **overrides: Any
+    ) -> None:
         self.transport = transport
         self.config_file = tmp_path / "config.toml"
-        write_toml(self.config_file, config_dict(tmp_path, API_URL, git_repo))
-        self.config = parse_config(config_dict(tmp_path, API_URL, git_repo))
+        write_toml(self.config_file, config_dict(tmp_path, API_URL, git_repo, **overrides))
+        self.config = parse_config(config_dict(tmp_path, API_URL, git_repo, **overrides))
         monkeypatch.setattr(
             cli, "_client", lambda cfg, cred=None: make_client(transport, cred.credential if cred else None)
         )
@@ -365,6 +376,7 @@ def start_slow_job(host: Host, env: dict[str, Any]):
 # ---------------------------------------------------------------- tests
 
 
+@pytest.mark.usefixtures("requires_non_root")
 def test_enroll_enable_dispatch_claim_run_complete(aws, host, git_repo):
     account_id = account_id_for(SUB)
     project_id = create_project(SUB)
@@ -378,7 +390,8 @@ def test_enroll_enable_dispatch_claim_run_complete(aws, host, git_repo):
     assert "x-pml-timestamp" in reg["header_names"]
     facts = reg["body"]
     simulated = next(p for p in facts["providers"] if p["provider"] == "simulated")
-    assert simulated["version"] == "0.5.0"  # "simulated 0.5.0" from the CLI reduced to the version token
+    # "simulated <orchestrator version>" from the CLI reduced to the version token (0.5.1 since the v0.5.1 bump).
+    assert simulated["version"] == "0.5.1"
     assert git_repo["root"] not in json.dumps(facts) and "username" not in facts
 
     # Execution stays blocked until account, project and host are all enabled (host needs the confirmation).
@@ -491,6 +504,7 @@ def test_enroll_enable_dispatch_claim_run_complete(aws, host, git_repo):
     assert exc.value.status == 401
 
 
+@pytest.mark.usefixtures("requires_non_root")
 def test_emergency_stop_mid_run_cancels_on_the_host(aws, host):
     env = enrolled_executable_host(host, template="simulated_slow")
     job, orch, runner = start_slow_job(host, env)
@@ -509,6 +523,7 @@ def test_emergency_stop_mid_run_cancels_on_the_host(aws, host):
     assert orch.can_claim() == (False, "emergency stop is active")
 
 
+@pytest.mark.usefixtures("requires_non_root")
 def test_lease_expiry_while_running_requires_recovery_and_stops_the_host(aws, host, clock):
     from execution import maintenance
 
@@ -534,6 +549,7 @@ def test_lease_expiry_while_running_requires_recovery_and_stops_the_host(aws, ho
     assert done["status"] == "recovery_required" and done["error"]["code"] == "lease_expired"
 
 
+@pytest.mark.usefixtures("requires_non_root")
 def test_stale_lease_renewal_stops_the_agent(aws, host, clock):
     from execution import maintenance
 
@@ -550,6 +566,7 @@ def test_stale_lease_renewal_stops_the_agent(aws, host, clock):
     assert server_job(job["job_id"])["status"] == "recovery_required"
 
 
+@pytest.mark.usefixtures("requires_non_root")
 def test_host_refuses_a_prompt_that_does_not_match_its_hash(aws, host, git_repo):
     env = enrolled_executable_host(host)
     job = queued_job(env, host.host_id)
@@ -573,6 +590,7 @@ def test_host_refuses_a_prompt_that_does_not_match_its_hash(aws, host, git_repo)
     assert not any("agent started" in m or "working" in m for m in messages)
 
 
+@pytest.mark.usefixtures("requires_non_root")
 def test_fake_api_mirrors_the_real_host_config_and_errors(aws, host, transport):
     """orchestrator/tests/fake_api.py must keep the real server's shapes (it backs the host package's tests)."""
     import fake_api
@@ -613,3 +631,77 @@ def test_fake_api_mirrors_the_real_host_config_and_errors(aws, host, transport):
         host.client.claim(1)
     assert (exc.value.status, exc.value.code) == (403, "host_disabled")
     host.client.heartbeat({})
+
+
+# ---------------------------------------------------------------- v0.5.1: disconnected host, revocation
+
+
+@pytest.fixture
+def offline_host(tmp_path, transport, git_repo, monkeypatch):
+    """A host whose local watchdog stops a job after 2 s without a successful lease renewal."""
+    h = Host(
+        tmp_path,
+        transport,
+        git_repo,
+        monkeypatch,
+        watchdog={"max_offline_seconds": 2, "connectivity_timeout_seconds": 1, "check_interval_seconds": 0.2},
+    )
+    yield h
+    transport.unavailable.clear()
+    h.close()
+
+
+@pytest.mark.usefixtures("requires_non_root")
+def test_network_interruption_stops_the_job_locally_and_reports_after_reconnect(aws, offline_host):
+    host = offline_host
+    env = enrolled_executable_host(host, template="simulated_slow")
+    job, orch, runner = start_slow_job(host, env)
+    pid = host.state.get_job(job["job_id"], 1).pid
+
+    # The network goes away: nothing reaches the API any more (no word from the website can stop the job).
+    host.transport.unavailable |= {"/lease", "/events", "/complete", "/heartbeat"}
+    runner.join(timeout=30)
+    assert not runner.is_alive()
+    from pml_orchestrator.state import process_alive
+
+    assert not process_alive(pid, None)  # stopped locally once max_offline_seconds passed
+    local = host.state.get_job(job["job_id"], 1)
+    assert local.status == "reporting" and local.outcome == "interrupted" and local.side_effects_possible
+    assert server_job(job["job_id"])["status"] == "running"  # the website has not heard anything yet
+    assert orch.can_claim() == (False, "unreported job results are pending")
+
+    # Reconnect: the recorded result is reported (reconciliation); the job is never re-run automatically.
+    host.transport.unavailable.clear()
+    assert orch.heartbeat() is not None
+    orch.flush_pending_completions()
+    assert host.state.get_job(job["job_id"], 1).status == "reported"
+    done = server_job(job["job_id"])
+    assert done["status"] == "recovery_required", done
+    body = host.transport.responses("/complete")[-1]["body"]
+    assert body["outcome"] == "interrupted" and body["side_effects_possible"] is True
+    assert "no successful contact" in body["summary"]
+    assert orch.maybe_claim() == []  # nothing queued again: no automatic retry
+
+
+@pytest.mark.usefixtures("requires_non_root")
+def test_credential_revocation_mid_run_stops_the_job_on_the_host(aws, host, clock):
+    from execution import maintenance
+    from pml_orchestrator.state import process_alive
+
+    env = enrolled_executable_host(host, template="simulated_slow")
+    job, orch, runner = start_slow_job(host, env)
+    pid = host.state.get_job(job["job_id"], 1).pid
+    status, data = dash("POST /v1/hosts/{hostId}/revoke-credentials", SUB, path_params={"hostId": host.host_id})
+    assert status == 200, data
+
+    assert orch.heartbeat() is None  # 401: the host stops every managed job and stops claiming
+    runner.join(timeout=30)
+    assert not runner.is_alive() and not process_alive(pid, None)
+    local = host.state.get_job(job["job_id"], 1)
+    assert local.outcome == "interrupted" and local.side_effects_possible
+    assert local.status == "abandoned"  # the website refuses reports signed with a revoked credential
+    assert orch.can_claim()[0] is False
+    # The website side resolves the attempt when its lease expires: a human decides what happens next.
+    clock.advance(301)
+    maintenance.evaluate_leases()
+    assert server_job(job["job_id"])["status"] == "recovery_required"

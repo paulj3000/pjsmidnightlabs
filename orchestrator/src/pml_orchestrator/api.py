@@ -84,6 +84,7 @@ class OrchestratorClient:
         self._rng = rng
         handlers: list[Any] = [] if use_env_proxy else [request.ProxyHandler({})]
         self._opener = request.build_opener(*handlers)
+        self.lease_usage_supported = True  # cleared when the server rejects the additive lease ``usage`` field
 
     def __repr__(self) -> str:
         return f"OrchestratorClient({self.api_url!r})"
@@ -227,14 +228,31 @@ class OrchestratorClient:
         return [j for j in jobs if isinstance(j, dict)] if isinstance(jobs, list) else []
 
     def renew_lease(
-        self, job_id: str, lease_id: str, fence: int, status: str | None = None, stage: str | None = None
+        self,
+        job_id: str,
+        lease_id: str,
+        fence: int,
+        status: str | None = None,
+        stage: str | None = None,
+        usage: dict[str, Any] | None = None,
+        *,
+        max_retries: int = 2,
     ) -> dict[str, Any]:
         body: dict[str, Any] = {"lease_id": lease_id, "fence": fence}
         if status:
             body["status"] = status
         if stage:
             body["stage"] = stage
-        return self.request("POST", f"/v1/orchestrator/jobs/{quote(job_id, safe='')}/lease", body, max_retries=2)
+        path = f"/v1/orchestrator/jobs/{quote(job_id, safe='')}/lease"
+        if usage and self.lease_usage_supported:
+            try:
+                return self.request("POST", path, {**body, "usage": usage}, max_retries=max_retries)
+            except ApiError as exc:
+                # A server without the additive ``usage`` field answers 422: renew without it from now on.
+                if exc.status != 422:
+                    raise
+                self.lease_usage_supported = False
+        return self.request("POST", path, body, max_retries=max_retries)
 
     def send_events(
         self, job_id: str, lease_id: str, fence: int, attempt: int, events: list[dict[str, Any]]
@@ -245,13 +263,15 @@ class OrchestratorClient:
         except DuplicateRequest:
             return {"accepted": 0, "duplicates": len(events)}
 
-    def complete(self, job_id: str, body: dict[str, Any], *, request_id: str | None = None) -> dict[str, Any]:
+    def complete(
+        self, job_id: str, body: dict[str, Any], *, request_id: str | None = None, max_retries: int = 6
+    ) -> dict[str, Any]:
         # Idempotent per job attempt on the server, so retries are always safe.
         return self.request(
             "POST",
             f"/v1/orchestrator/jobs/{quote(job_id, safe='')}/complete",
             body,
-            max_retries=6,
+            max_retries=max_retries,
             request_id=request_id,
         )
 
