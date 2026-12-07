@@ -337,6 +337,67 @@ The owner's three decisions are recorded verbatim in
 * **Deployment findings:** the production site sends no security headers, and SPA deep links answer HTTP 404. Both
   are documented with fixes that were proposed but not applied ([deployment verification](../deployment/verification-v0.5.1.md)).
 
+## v0.5.2: modular infrastructure and the AI foundation
+
+v0.5.2 adds the `ai` nested stack, a Cognito group and guardrails. No paid AI call exists in this release.
+Decisions: [ADR-0036](../architecture/adr/0036-ai-infrastructure-foundation.md) (AI),
+[ADR-0032](../architecture/adr/0032-shared-resources-and-cross-stack-references.md) (ownership),
+[ADR-0035](../architecture/adr/0035-stateful-resource-protection.md) (stateful protection).
+
+### AI API authentication and tenant isolation
+* The AI API uses a JWT authorizer on the **same** Cognito user pool and app client as the core API; the frontend
+  sends the same access token. The AI function re-checks the claims (access token, client id, issuer, expiry) and
+  resolves the account from the token's `sub` exactly like the core API (read-only `GetItem` on `pml-accounts`; it
+  never provisions or changes accounts, and suspended accounts get 403).
+* `GET /v1/ai/health` has no authorizer by design: it returns only `status` and version, reads nothing and is
+  safe to expose.
+* Every AI read and write uses the caller's partition `ACCT#<account_id>#AIUSAGE`; the account id never comes from the
+  request body or from a queued message without validation (the worker validates the envelope format and writes only
+  under the message's account).
+* CORS is the core API's policy (same function in the code), and errors use the same envelope with the request id.
+
+### AI IAM boundary
+* **Least privilege per role:** AI API function — `dynamodb:GetItem`/`Query` on `pml-platform`, `GetItem` on
+  `pml-accounts`; AI worker — `PutItem` on `pml-platform` and consumption of its own queue. No access to the other
+  tables, the QA evidence bucket, the GitHub App secret or integration secrets.
+* **Permissions boundary** (`AiPermissionsBoundary`) on both AI roles caps them to: those table actions, the AI
+  queues, `secretsmanager:GetSecretValue` under `pjsmidnightlabs/<env>/ai/*`, their own log groups,
+  `cloudwatch:PutMetricData` in namespace `PML/AI`, and Bedrock invoke only if enabled. A policy attached later
+  cannot exceed it.
+* **Credential namespace:** future provider credentials live under `pjsmidnightlabs/<env>/ai/*`, separate from
+  `pjsmidnightlabs/<env>/integrations/*` (each prefix readable only by its own roles) and per environment. v0.5.2
+  grants no secret read at all because no code needs one.
+* **Bedrock** permissions exist only with `PML_AI_BEDROCK_ENABLED=true` (default off): `InvokeModel` and
+  `InvokeModelWithResponseStream` on foundation models and inference profiles of the deployment region, no management
+  actions, no IAM user keys.
+* **Runtimes vs providers:** local agent runtimes (Claude Code, Codex, OpenCode, Copilot CLI, custom) never receive
+  platform provider credentials, and the AI infrastructure never needs theirs.
+
+### Platform operators
+* Cognito group `platform-operators` (created empty). Members see an infrastructure section on the readiness page:
+  synthesized capacity, queue health, AI configuration and deployment status. The backend reads the `cognito:groups`
+  claim from the verified token; missing or malformed claims never grant the view.
+* Even operators get no ARNs, AWS account ids, queue URLs or secret names; the backend filters names and drops
+  anything that looks like an ARN, a URL or a 12-digit account id. Ordinary users get no infrastructure key at all.
+* Membership is managed only in the Cognito console or with an admin API call by the owner
+  ([how to add a user](../deployment/amplify.md#platform-operators)). There is no self-service path.
+
+### No secrets in outputs
+* `amplify_outputs.json` (bundled into the public website) contains only public URLs, Cognito ids and the region:
+  `custom.pml` (unchanged) and `custom.services`. Queue URLs, ARNs and the AI secret prefix are CloudFormation outputs
+  of the `ai` stack, visible only in the AWS console. Tests check the keys of the website configuration and assert
+  that the readiness capacity copy contains no ARNs, AWS URLs or account ids.
+
+### Infrastructure guardrails
+* The template diff guard fails CI on any deletion, type change or replacement of a stateful resource (tables,
+  buckets, user pools, clients, groups, queues, secrets, log groups, APIs, stages, nested stacks) and on weakened
+  retention. Exceptions need the owner's authorization in `infra/diff-allowlist.json`.
+
+### Content Security Policy
+* Still **report-only**, which blocks nothing. The validation and enforcement procedure is in the
+  [CSP enforcement plan](../operations/csp-enforcement.md); until then `X-Frame-Options: DENY` is the effective framing
+  protection. The AI API is covered by the existing `connect-src` entry for `execute-api` in `us-west-1`.
+
 ## Known limitations / recommendations
 * Configure SES for Cognito; consider MFA (TOTP) and advanced security features for production.
 * Consider AWS WAF on the API (IP rate rules) if abuse appears.

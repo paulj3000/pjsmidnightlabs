@@ -5,7 +5,8 @@ everything.** There is no separate backend deployment and no environment variabl
 
 What happens on every push (`amplify.yml`):
 
-1. **Backend phase** — `npx ampx pipeline-deploy` deploys `amplify/` for that branch: Cognito (`amplify/auth`), and the
+1. **Backend phase** — `npx ampx pipeline-deploy` deploys `amplify/` for that branch: Cognito (`amplify/auth`), the
+   AI Engine foundation (`amplify/ai`, v0.5.2, [below](#v052-modular-infrastructure-and-the-ai-stack)) and the
    reporting platform (`amplify/pml/resources.ts`: HTTP API + Cognito JWT authorizer, two SQS queues + DLQs, five
    DynamoDB tables, the GitHub App secret, an EventBridge schedule, the Python Lambdas from `backend/`, CloudWatch
    alarms + SNS). It then writes `frontend/amplify_outputs.json` (Cognito ids, region, API URLs, GitHub webhook URL).
@@ -156,6 +157,95 @@ verified against AWS by this change**.
 | Hosting headers | `customHttp.yml` (repository root) replaces the manual paste of `deploy/amplify-custom-headers.yml` (now a pointer) |
 
 The `pml` stack has about 462 CloudFormation resources (471 with email configured); the CloudFormation limit is
-500 per stack, so the next large batch of routes should move to a nested stack or a separate API.
+500 per stack, so the next large batch of routes should move to a nested stack or a separate API. *(v0.5.2 measures
+this exactly from the synthesized template — 461, or 470 with e-mail — and adds new resources in the `ai` stack; see
+below.)*
 
 Costs: [cost-estimate.md](cost-estimate.md).
+
+## v0.5.2: modular infrastructure and the `ai` stack
+
+Deployed by the normal Amplify build, like every earlier version; there is no new pipeline and nothing to deploy by
+hand ([ADR-0033](../architecture/adr/0033-deployment-strategy.md)). Verified with synthesized templates and automated
+tests only — **not deployed or verified against AWS by this change**. Run the
+[v0.5.2 owner QA](../qa/v0.5.2-owner-qa.md) after the deployment.
+
+### What the build changes
+
+| Stack | Change (synthesized, production) |
+| --- | --- |
+| root | Adds the `ai` nested stack; `amplify_outputs.json` gains `custom.services` |
+| `auth` | Adds the Cognito group `platform-operators` (no members) |
+| `pml` | Lambda code updates and 5 new outputs referenced by `ai`; **no resource created, replaced or deleted**; every name, URL and table unchanged |
+| `ai` (new) | AI HTTP API (`GET /v1/ai/health`, `GET /v1/ai/status`), functions `pjsmidnightlabs-prod-ai-api` and `pjsmidnightlabs-prod-ai-worker`, queues `pjsmidnightlabs-ai-requests` and `pjsmidnightlabs-ai-requests-dlq`, a permissions boundary, log groups `/aws/lambda/pjsmidnightlabs-prod-ai-{api,worker}` and `/aws/apigateway/pjsmidnightlabs-prod-ai-access` (retained in production), and four alarms when `PML_ALARM_EMAIL` is set — 26 resources |
+
+Full list, counts and diagrams: [infrastructure inventory](../architecture/infrastructure-inventory.md),
+[modular infrastructure](../architecture/modular-infrastructure.md). The synthesized diff is committed in
+`infra/capacity/diff-v0.5.2.md`.
+
+### New environment variables (optional, none are secrets)
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `PML_AI_ENABLED` | `false` | Enables the AI worker's SQS event source. Off: nothing polls the AI queue. **Even when `true`, v0.5.2 makes no paid AI call**: no provider is integrated, and the worker refuses every request. Leave it off. |
+| `PML_AI_BEDROCK_ENABLED` | `false` | Grants the AI worker `bedrock:InvokeModel` / `InvokeModelWithResponseStream` on foundation models and inference profiles in the deployment region. No code uses it in v0.5.2. Leave it off. |
+| `PML_AI_API_THROTTLE_RATE_LIMIT` / `PML_AI_API_THROTTLE_BURST_LIMIT` | 10 / 20 | AI API stage throttling |
+| `PML_AI_WORKER_MAX_CONCURRENCY` | 2 | Maximum concurrent AI worker invocations (2–50) |
+
+CORS origins of the AI API are the same as the core API's (`PML_ALLOWED_ORIGINS` and the built-in site origins).
+Provider credentials for later releases go into Secrets Manager under `pjsmidnightlabs/<env>/ai/*` — never into
+Amplify environment variables.
+
+### Website configuration (`amplify_outputs.json`)
+
+`custom.pml` keeps exactly its v0.5.1 keys and values. v0.5.2 adds `custom.services` with one URL per service:
+
+| Key | Value |
+| --- | --- |
+| `core_api_url` | the core HTTP API (same as `custom.pml.api_url`) |
+| `reporting_url` | `…/v1/report` |
+| `integrations_webhook_url` | `…/v1/github/webhook` |
+| `qa_report_url` | `…/v1/qa/reports` |
+| `orchestrator_api_url` | the core API (the Orchestrator host API lives there today) |
+| `realtime_url` | the WebSocket URL |
+| `ai_api_url` | the new AI HTTP API |
+
+Only public URLs are published. Queue URLs, ARNs and the AI secret prefix are outputs of the `ai` nested stack in the
+CloudFormation console, not of the website configuration. The frontend reads these values through
+`frontend/src/config/services.ts`; a build without `ai_api_url` still works and shows AI as "not configured".
+
+### Platform operators
+
+The readiness page shows infrastructure details (synthesized capacity, queue health, AI configuration, deployment
+status) only to members of the Cognito group **`platform-operators`**. Nobody is a member after the deployment. To add
+a user (yourself, for example):
+
+1. AWS console → **Amazon Cognito** → **User pools** → the pool `us-west-1_GZZZEbQkX` (region us-west-1).
+2. **Groups** tab → **platform-operators** → **Add user to group**.
+3. Select the user (the *User name* column; search by e-mail) → **Add**.
+4. The user signs out of the website and signs in again. Group membership is part of the access token, so an existing
+   session shows the change only after its token is refreshed (at most 60 minutes).
+
+To remove a user, use **Remove user from group** on the same page. Grant membership only to people who operate the
+platform; it reveals infrastructure capacity, not other tenants' data. CLI equivalent (a write; run it yourself):
+`aws cognito-idp admin-add-user-to-group --region us-west-1 --user-pool-id us-west-1_GZZZEbQkX --username <user name> --group-name platform-operators`.
+
+### CI checks before merging to `main`
+
+The *infrastructure* job runs the CDK synth tests, the **capacity gate** (`npm run infra:capacity`) and the **template
+diff guard** (`npm run infra:diff -- --base <previous main>`). Merge only when it is green
+([ADR-0034](../architecture/adr/0034-capacity-management.md), [ADR-0035](../architecture/adr/0035-stateful-resource-protection.md)).
+
+### Rollback
+
+Revert the v0.5.2 commit(s) on `main` and push. Amplify deletes the `ai` nested stack and the `platform-operators`
+group and restores the previous Lambda code in `pml`; no table, bucket, secret or URL changes, and no data is lost (AI
+usage records are in `pml-platform`; the AI queues hold only transient messages). Before re-deploying v0.5.2 later,
+delete the three retained AI log groups (`/aws/lambda/pjsmidnightlabs-prod-ai-api`,
+`/aws/lambda/pjsmidnightlabs-prod-ai-worker`, `/aws/apigateway/pjsmidnightlabs-prod-ai-access`), or the deployment
+fails because they already exist. The template diff guard flags the deletions in the revert commit; add them to
+`infra/diff-allowlist.json` with the owner's authorization as the reason. Details:
+[ADR-0033](../architecture/adr/0033-deployment-strategy.md#rollback). Practise this on a non-production branch first
+([QA-V052-08](../qa/v0.5.2-owner-qa.md)).
+
+Costs: [cost estimate](cost-estimate.md#v052-ai-stack).

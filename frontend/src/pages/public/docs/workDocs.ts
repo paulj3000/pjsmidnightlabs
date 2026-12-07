@@ -457,6 +457,115 @@ export const PLATFORM_DOCS: MarkdownHelpDoc[] = [
     description: 'Read-only, tenant-scoped snapshots and the rules a future AI subsystem must follow.',
     load: () => import('../../../../../docs/architecture/ai-context-interfaces.md?raw'),
   },
+  {
+    path: 'operations/owner-qa-v0.5.2',
+    file: 'qa/v0.5.2-owner-qa.md',
+    label: 'Owner QA (v0.5.2)',
+    title: 'Owner QA checklist — v0.5.2 Modular Infrastructure and Scalability',
+    description:
+      'QA-V052-01 … QA-V052-11: ai stack deployment, no pml replacements, AI API, operators, capacity, rollback drill; importable.',
+    load: () => import('../../../../../docs/qa/v0.5.2-owner-qa.md?raw'),
+  },
+  {
+    path: 'operations/csp-enforcement',
+    file: 'operations/csp-enforcement.md',
+    label: 'CSP enforcement plan',
+    title: 'Content Security Policy: from report-only to enforcement',
+    description:
+      'Report-only blocks nothing: how to validate the policy in the browser and when to switch to enforcement.',
+    load: () => import('../../../../../docs/operations/csp-enforcement.md?raw'),
+  },
+  {
+    path: 'architecture/modular-infrastructure',
+    file: 'architecture/modular-infrastructure.md',
+    label: 'Modular infrastructure',
+    title: 'Modular infrastructure (v0.5.2)',
+    description:
+      'Nested stacks per domain, the ai stack and AI API, stack dependencies and diagrams of the current and proposed architecture.',
+    load: () => import('../../../../../docs/architecture/modular-infrastructure.md?raw'),
+  },
+  {
+    path: 'architecture/infrastructure-inventory',
+    file: 'architecture/infrastructure-inventory.md',
+    label: 'Infrastructure inventory',
+    title: 'Infrastructure inventory (production design at v0.5.1, before v0.5.2)',
+    description:
+      'Synthesized stacks, logical IDs, functions, tables, queues, APIs, alarms, ownership and dependencies; how to export the deployed inventory.',
+    load: () => import('../../../../../docs/architecture/infrastructure-inventory.md?raw'),
+  },
+  {
+    path: 'architecture/v0.6-v0.7-infrastructure',
+    file: 'architecture/v0.6-v0.7-infrastructure.md',
+    label: 'v0.6/v0.7 infrastructure',
+    title: 'Infrastructure requirements for v0.6 and v0.7',
+    description:
+      'AI endpoints on the AI API, AI resources outside pml, provider IAM, spend controls, tenant isolation and runtimes vs providers.',
+    load: () => import('../../../../../docs/architecture/v0.6-v0.7-infrastructure.md?raw'),
+  },
+  {
+    path: 'architecture/adr-0030',
+    file: 'architecture/adr/0030-modular-infrastructure.md',
+    label: 'ADR-0030 Modular infrastructure',
+    title: 'ADR-0030: Modular infrastructure with Amplify-managed nested stacks',
+    description:
+      'Amplify stays the only deployer, pml is frozen for identity, new domains get new nested stacks.',
+    load: () => import('../../../../../docs/architecture/adr/0030-modular-infrastructure.md?raw'),
+  },
+  {
+    path: 'architecture/adr-0031',
+    file: 'architecture/adr/0031-domain-specific-apis.md',
+    label: 'ADR-0031 Domain APIs',
+    title: 'ADR-0031: Domain-specific APIs, starting with the AI API',
+    description:
+      'Existing URLs preserved, new domains get their own API, criteria for splitting, no catch-all routes.',
+    load: () => import('../../../../../docs/architecture/adr/0031-domain-specific-apis.md?raw'),
+  },
+  {
+    path: 'architecture/adr-0032',
+    file: 'architecture/adr/0032-shared-resources-and-cross-stack-references.md',
+    label: 'ADR-0032 Shared resources',
+    title: 'ADR-0032: Shared resource ownership and cross-stack references',
+    description:
+      'One owner per stateful resource; CDK references become nested-stack parameters; dependencies point down only.',
+    load: () =>
+      import('../../../../../docs/architecture/adr/0032-shared-resources-and-cross-stack-references.md?raw'),
+  },
+  {
+    path: 'architecture/adr-0033',
+    file: 'architecture/adr/0033-deployment-strategy.md',
+    label: 'ADR-0033 Deployment strategy',
+    title: 'ADR-0033: Deployment strategy — Amplify is the single deployer',
+    description:
+      'No competing workflow, environment isolation, sequencing and rollback by reverting on main.',
+    load: () => import('../../../../../docs/architecture/adr/0033-deployment-strategy.md?raw'),
+  },
+  {
+    path: 'architecture/adr-0034',
+    file: 'architecture/adr/0034-capacity-management.md',
+    label: 'ADR-0034 Capacity management',
+    title: 'ADR-0034: Capacity management — thresholds, baseline exceptions and CI enforcement',
+    description:
+      'Warn 70, high 80, block 90; fixed vs adjustable quotas; temporary baseline exceptions; the CI gate.',
+    load: () => import('../../../../../docs/architecture/adr/0034-capacity-management.md?raw'),
+  },
+  {
+    path: 'architecture/adr-0035',
+    file: 'architecture/adr/0035-stateful-resource-protection.md',
+    label: 'ADR-0035 Stateful protection',
+    title: 'ADR-0035: Stateful resource protection and future migrations',
+    description:
+      'The template diff guard, no moves by construct ownership, and import or refactoring procedures for later.',
+    load: () => import('../../../../../docs/architecture/adr/0035-stateful-resource-protection.md?raw'),
+  },
+  {
+    path: 'architecture/adr-0036',
+    file: 'architecture/adr/0036-ai-infrastructure-foundation.md',
+    label: 'ADR-0036 AI infrastructure',
+    title: 'ADR-0036: AI infrastructure foundation — AI API, workers, credentials, budgets and storage',
+    description:
+      'AI stack, credential namespace, permissions boundary, Bedrock flag, usage records and the storage decision.',
+    load: () => import('../../../../../docs/architecture/adr/0036-ai-infrastructure-foundation.md?raw'),
+  },
 ];
 
 function routes(docs: MarkdownHelpDoc[], prefix = ''): Record<string, string> {
@@ -498,9 +607,30 @@ const ARCHITECTURE_DOC_LINKS: Record<string, string> = Object.fromEntries(
   ]),
 );
 
-/** Links inside the v0.5.1 operations and architecture pages (one or two directory levels below docs/). */
+/**
+ * Links from the ADR pages (docs/architecture/adr/*.md, v0.5.2): sibling ADRs by file name and the architecture pages
+ * one level up (`../modular-infrastructure.md`).
+ */
+const ADR_DOC_LINKS: Record<string, string> = Object.fromEntries(
+  PLATFORM_DOCS.filter((d) => d.file.startsWith('architecture/')).map((d) => {
+    const rel = d.file.slice('architecture/'.length);
+    return [rel.startsWith('adr/') ? rel.slice('adr/'.length) : `../${rel}`, `/docs/${d.path}`];
+  }),
+);
+
+/** Same-directory links between the operations and QA pages (for example `v0.5.1-owner-qa.md` from docs/qa/). */
+const SIBLING_DOC_LINKS: Record<string, string> = Object.fromEntries(
+  PLATFORM_DOCS.filter((d) => /^(operations|qa)\//.test(d.file)).map((d) => [
+    d.file.slice(d.file.indexOf('/') + 1),
+    `/docs/${d.path}`,
+  ]),
+);
+
+/** Links inside the operations, QA and architecture pages (v0.5.1+; one to three directory levels below docs/). */
 export const PLATFORM_DOC_LINKS: Record<string, string> = {
   ...ARCHITECTURE_DOC_LINKS,
+  ...ADR_DOC_LINKS,
+  ...SIBLING_DOC_LINKS,
   ...Object.fromEntries(
     ['../', '../../'].flatMap((up) =>
       Object.entries({

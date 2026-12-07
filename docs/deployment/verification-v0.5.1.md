@@ -253,9 +253,9 @@ object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'
 * **Enforcing** the CSP is an owner decision after one signed-in session (dashboard, live updates, avatar, a QA
   evidence upload) shows no report-only violations: rename the key to `Content-Security-Policy` in `customHttp.yml`.
 * If the app is ever deployed outside `us-west-1`, the region in `connect-src` must change with it.
-* `scripts/verify_deployment.sh web` looks for an enforced `content-security-policy:` header, so until the CSP is
-  enforced it reports that one header as missing (the report-only header is present instead); all other header
-  checks should pass.
+* `scripts/verify_deployment.sh web` accepts either header: it reports *CSP present in report-only mode* while the
+  CSP is report-only and *CSP enforced* afterwards. A passing check therefore does **not** mean anything is blocked.
+  The enforcement procedure is in [CSP enforcement plan](../operations/csp-enforcement.md).
 
 Owner checks after the first build that contains `customHttp.yml`:
 
@@ -279,10 +279,10 @@ been applied or verified.
 | H3 | Choose one canonical host and redirect the other with **301**, e.g. `https://www.pjsmidnightlabs.com/<*>` → `https://pjsmidnightlabs.com/<*>` (or the reverse). Both origins stay in the API's CORS list either way. | Same page, or *Domain management* → redirect `www` to the apex |
 | H4 | Optional: publish `frontend/public/robots.txt` (currently 404 → index.html) | repository |
 | H5 | Optional, later: HSTS `preload` once every subdomain is HTTPS-only | `customHttp.yml` |
-| H6 | Optional, later: enforce the CSP (see 3.1) | `customHttp.yml` |
+| H6 | Optional, later: enforce the CSP ([CSP enforcement plan](../operations/csp-enforcement.md)) | `customHttp.yml` |
 
-After H2/H3 and a build with `customHttp.yml`, rerun `scripts/verify_deployment.sh web` (expected: only the enforced
-CSP check fails while the CSP is report-only).
+After H2/H3 and a build with `customHttp.yml`, rerun `scripts/verify_deployment.sh web` (expected: no failures; the CSP
+check passes with a note while the CSP is report-only).
 
 ## 4. Owner verification steps
 
@@ -447,7 +447,7 @@ node scripts/verify_deployment.mjs https://pjsmidnightlabs.com ./deploy-screensh
 
 Expected result on the v0.5 deployment (before `customHttp.yml`, H2 and H3): 13 failures (6 missing headers, 6 deep
 links answering 404, asset caching); all API, CORS and version-marker checks pass. After a build with `customHttp.yml`
-and H2: 1 failure (the enforced CSP header, while the CSP is report-only).
+and H2: no failures expected (the CSP check passes in report-only mode with a note; report-only blocks nothing).
 
 ## 5. Evidence timestamps (UTC, 2026-12-07)
 

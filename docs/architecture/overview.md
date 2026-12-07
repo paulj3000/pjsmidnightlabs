@@ -103,6 +103,30 @@ v0.5.1 adds no new table and no new subsystem. It hardens v0.5:
 * Findings and technical debt: [architecture review v0.5.1](review-v0.5.1.md). Production deployment findings:
   [verification v0.5.1](../deployment/verification-v0.5.1.md).
 
+## v0.5.2: modular infrastructure and scalability
+
+v0.5.2 changes infrastructure only and keeps every existing resource, URL and contract
+([modular infrastructure](modular-infrastructure.md), [inventory](infrastructure-inventory.md)):
+
+* **Nested stacks per domain** ([ADR-0030](adr/0030-modular-infrastructure.md)): Amplify stays the only deployer
+  ([ADR-0033](adr/0033-deployment-strategy.md)); `pml` is frozen for identity (no moved, renamed or replaced
+  resources); new capabilities go into new Amplify-managed nested stacks.
+* **`ai` stack and AI API** ([ADR-0031](adr/0031-domain-specific-apis.md), [ADR-0036](adr/0036-ai-infrastructure-foundation.md)):
+  its own HTTP API (`GET /v1/ai/health`, `GET /v1/ai/status`) on the shared Cognito pool, an AI request queue + DLQ,
+  an AI worker whose event source is disabled unless `PML_AI_ENABLED=true`, a permissions boundary, the credential
+  namespace `pjsmidnightlabs/<env>/ai/*` and optional, region-scoped Bedrock invoke permissions (off by default). No
+  provider is called; idle cost is about zero.
+* **Shared resources stay where they are** ([ADR-0032](adr/0032-shared-resources-and-cross-stack-references.md)):
+  `ai` references `auth` (user pool) and `pml` (platform and accounts tables, alarm topic) through CDK nested-stack
+  parameters; `pml` never references `ai`. AI usage records go to `pml-platform` under `ACCT#<a>#AIUSAGE`.
+* **Guardrails** ([ADR-0034](adr/0034-capacity-management.md), [ADR-0035](adr/0035-stateful-resource-protection.md)):
+  a capacity gate (warn 70 %, high 80 %, block 90 %, temporary baseline exceptions for `pml`) and a template diff guard
+  that fails on any deletion or replacement of a stateful resource, both in CI.
+* **Frontend service configuration:** `custom.services` in `amplify_outputs.json` and
+  `frontend/src/config/services.ts`; all APIs share one Cognito session.
+* **Operators:** the Cognito group `platform-operators` unlocks the readiness page's infrastructure section.
+* What v0.6/v0.7 must follow: [v0.6/v0.7 infrastructure requirements](v0.6-v0.7-infrastructure.md).
+
 Decisions are recorded in [adr/](adr/). Database design: [database.md](database.md) (v0.2 entities:
 [entities.md](entities.md)). Module and status design:
 [designs.md](designs.md).
@@ -125,5 +149,8 @@ Decisions are recorded in [adr/](adr/). Database design: [database.md](database.
 | `frontend/` | React SPA; `src/modules/registry.tsx` defines navigation and routes |
 | `sdk/python/` | `pjsmidnightlabs` reporting SDK |
 | `scripts/` | local API server (with offline fake GitHub), legacy S3 migration |
-| `amplify/` | Amplify Gen 2 backend: `auth/` (Cognito), `pml/resources.ts` (CDK), `pml/settings.ts` (build settings) |
+| `amplify/` | Amplify Gen 2 backend: `auth/` (Cognito), `pml/resources.ts` (CDK), `pml/settings.ts` (build settings), `ai/` (v0.5.2 AI stack), `capacity/` (capacity and diff-guard tests) |
+| `backend/ai_api/` | v0.5.2 AI API handler (`/v1/ai/*`) and AI worker (no provider calls) |
+| `infra/` | v0.5.2 capacity limits, thresholds, baseline exceptions, reports, diff allowlist and their TypeScript library |
+| `scripts/infra_capacity.ts`, `scripts/infra_diff.ts` | Capacity gate and template diff guard (`npm run infra:capacity`, `npm run infra:diff`) |
 | `amplify.yml` | Amplify build: backend deploy, then frontend build |

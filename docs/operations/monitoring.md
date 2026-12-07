@@ -65,3 +65,24 @@ account (`USAGE#` items, shown on the Settings page).
 
 GitHub: GitHub queue `ApproximateAgeOfOldestMessage`, repositories with `sync_status` `error`/`rate_limited` (GitHub
 page), and the processor `outcome` mix (many `ignored:repository not tracked` is normal; many `rate_limited` is not).
+
+## v0.5.2: AI stack
+
+Created only when `PML_ALARM_EMAIL` is set; they publish to the same alarm topic (owned by the `pml` stack).
+
+| Alarm (`pjsmidnightlabs-<env>-…`) | Condition | Meaning / first action |
+| --- | --- | --- |
+| `ai-dlq-not-empty` | AI DLQ visible messages > 0 (5 min maximum) | Malformed AI request envelopes (or repeated storage failures) were dead-lettered after 3 receives. In v0.5.2 nothing produces AI messages, so any message is unexpected: inspect it in the SQS console (the payload is never logged) and find its producer |
+| `ai-api-5xx` | > 5 AI API 5xx in 5 min | AI API function failing or a dependency (DynamoDB) unavailable; check the function's log group by request id |
+| `ai-api-errors` | AI API Lambda errors > 0 | Unhandled exception in `ai_api.handler` |
+| `ai-worker-errors` | AI worker Lambda errors > 0 | Unhandled exception in `ai_api.worker` (per-message failures are batch item failures, not Lambda errors) |
+
+Log groups (production names, retained, `PML_LOG_RETENTION_DAYS`): `/aws/lambda/pjsmidnightlabs-prod-ai-api`,
+`/aws/lambda/pjsmidnightlabs-prod-ai-worker`, `/aws/apigateway/pjsmidnightlabs-prod-ai-access` (same access-log
+format as the core API: request id, route, status, latency; no headers, query strings or bodies). The worker logs a
+refusal with request id, kind and reason only, never the payload.
+
+Operators also see capacity, queue health and AI configuration on the readiness page
+([readiness](readiness.md#v052-infrastructure-section-platform-operators-only)); those capacity numbers are
+synthesized, not CloudWatch metrics.
+

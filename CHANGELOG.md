@@ -2,6 +2,78 @@
 
 All notable changes to this project are documented here. Versions follow the product release names.
 
+## v0.5.2 — Modular Infrastructure and Scalability
+
+Infrastructure only. Every existing resource, URL, webhook, output key and API contract is preserved.
+
+> **Verification level.** Synthesized CloudFormation templates and automated tests only (CDK assertions, the capacity
+> gate, the template diff guard, pytest with moto, Vitest, Playwright against the local API). All resource and route
+> counts below are **synthesized** from `amplify/backend.ts`, not read from AWS. The available AWS credentials are
+> denied on the production account, so the Amplify deployment, the deployed stacks and the live endpoints are
+> **unverified**. The owner QA items are all *Not run* ([v0.5.2 owner QA](docs/qa/v0.5.2-owner-qa.md)).
+
+### Added
+- **`ai` nested stack** (Amplify-managed, `amplify/ai/`): its own **AI HTTP API** with `GET /v1/ai/health`
+  (data-free) and `GET /v1/ai/status` (Cognito JWT on the shared user pool, account-scoped, reports AI disabled and no
+  providers), AI API and worker functions (`backend/ai_api/`), an AI request queue and DLQ (SSE, TLS only), a worker
+  event source mapping created **disabled** unless `PML_AI_ENABLED=true`, a **permissions boundary** for both AI roles,
+  the credential namespace `pjsmidnightlabs/<env>/ai/*`, optional region-scoped Bedrock invoke permissions
+  (`PML_AI_BEDROCK_ENABLED`, off by default) and four alarms when an alarm e-mail is set. 26 resources (synthesized).
+  **No AI provider is integrated and no paid AI call can be made.** The worker refuses valid requests with an
+  idempotent `ACCT#<a>#AIUSAGE` record and dead-letters malformed ones
+  ([ADR-0036](docs/architecture/adr/0036-ai-infrastructure-foundation.md)).
+- **Cognito group `platform-operators`** (created empty). Members see an infrastructure section on the readiness page:
+  synthesized stack and API capacity, queue health, AI configuration and deployment status (`unverified`). Nobody,
+  operators included, gets ARNs, account ids or queue URLs
+  ([how to add a user](docs/deployment/amplify.md#platform-operators)).
+- **`custom.services`** in `amplify_outputs.json` (core, reporting, GitHub webhook, QA upload, Orchestrator, realtime,
+  AI URLs) next to the unchanged `custom.pml`; the frontend reads all URLs through `frontend/src/config/services.ts`
+  and shares one Cognito session across APIs. The AI API URL is optional.
+- **Capacity gate** (`npm run infra:capacity`): synthesizes every stack and checks resources, outputs, parameters,
+  mappings, template size, routes, integrations, authorizers and Lambda environment size against documented AWS
+  limits (fixed vs adjustable, with sources) and thresholds warn 70 / high 80 / block 90, with temporary baseline
+  exceptions for `pml` (max 470 resources, 271 routes; expire at v0.6). Machine- and human-readable reports in
+  `infra/capacity/` and a copy for the readiness page ([ADR-0034](docs/architecture/adr/0034-capacity-management.md)).
+- **Template diff guard** (`npm run infra:diff`): lists every create, update, replace-risk and delete per stack against
+  the base commit and fails on any deletion, type change or replacement-triggering change of a stateful resource, or
+  weakened retention ([ADR-0035](docs/architecture/adr/0035-stateful-resource-protection.md)). Both run in CI.
+- **Documentation:** [infrastructure inventory](docs/architecture/infrastructure-inventory.md) of the v0.5.1
+  production design (synthesized) with read-only export commands for the deployed inventory;
+  [modular infrastructure](docs/architecture/modular-infrastructure.md) with current/proposed architecture, stack
+  dependency and AI request-flow diagrams; ADR-0030 to ADR-0036; [v0.6/v0.7 infrastructure
+  requirements](docs/architecture/v0.6-v0.7-infrastructure.md); [CSP enforcement plan](docs/operations/csp-enforcement.md);
+  [v0.5.2 owner QA](docs/qa/v0.5.2-owner-qa.md) with 14 importable cases (`docs/qa/v0.5.2-owner-qa-plans.json`,
+  validated with the QA Manager importer against moto). All registered in the docs center.
+
+### Changed
+- `pml` stack: Lambda code updates and five additive outputs referenced by `ai`. Synthesized diff: **0 creates,
+  0 replacements, 0 deletions**; every logical ID, name and URL unchanged (`infra/capacity/diff-v0.5.2.md`). The core
+  HTTP API stays at 271 routes; no catch-all route was introduced.
+- The core and AI APIs share one CORS definition (`httpApiCorsPreflight`), access-log format and Lambda packaging.
+- Deployment and operations docs: new environment variables (`PML_AI_ENABLED`, `PML_AI_BEDROCK_ENABLED`,
+  `PML_AI_API_THROTTLE_*`, `PML_AI_WORKER_MAX_CONCURRENCY`), operator group, rollback of the `ai` stack, AI alarms,
+  AI stack costs (idle ≈ $0, ≈ $0.40/month for the four alarms), security of the AI boundary.
+
+### Fixed (documentation)
+- The readiness doc no longer describes the v0.5.1 email-detection gap that was fixed in v0.5.1, and the deployment
+  verification doc reflects that the deploy check accepts the report-only CSP (which still blocks nothing).
+
+### Capacity (synthesized, production scenario)
+| Stack | v0.5.1 | v0.5.2 |
+| --- | ---: | ---: |
+| root | 9 | 10 |
+| `auth` | 6 | 7 |
+| `pml` | 461 (470 with SES) | 461 (470 with SES) |
+| `ai` | — | 26 |
+| Core HTTP API routes | 271 | 271 |
+| Realtime API routes | 3 | 3 |
+| AI API routes | — | 2 |
+
+### Rollback
+Revert the v0.5.2 commit(s) on `main`. Amplify deletes the `ai` stack and the operator group; no table, bucket, secret
+or URL changes and no data is lost. Delete the three retained AI log groups before re-deploying v0.5.2
+([ADR-0033](docs/architecture/adr/0033-deployment-strategy.md#rollback)).
+
 ## v0.5.1 — Security, Reliability and Production Readiness
 
 ### Owner decisions ([ADR-0029](docs/architecture/adr/0029-v051-owner-decisions.md))

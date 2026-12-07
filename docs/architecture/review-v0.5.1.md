@@ -154,7 +154,9 @@ results, defects, release readiness, budget information and workflow recommendat
 explainability, authorization of recommendations and no inherited execution permissions. Nothing is missing from
 that list. Before v0.6 starts, three items from this review apply:
 
-1. Resolve D1 and D2 before adding AI routes, because the AI subsystem will need new API surface.
+1. Resolve D1 and D2 before adding AI routes, because the AI subsystem will need new API surface. *(v0.5.2: resolved
+   without a catch-all route — AI routes go on the new AI API in the new `ai` stack, and `pml` may not grow; see
+   [modular infrastructure](modular-infrastructure.md) and [v0.6/v0.7 infrastructure](v0.6-v0.7-infrastructure.md).)*
 2. Any route that exposes snapshots must sit behind the existing Cognito authorizer and pass the account id from the
    principal, never from a request body or model output (rule 2 of the interfaces document).
 3. AI recommendations must be stored through the existing recommendation path (`rules.store`) so that they inherit

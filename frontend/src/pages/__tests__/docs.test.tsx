@@ -353,3 +353,59 @@ describe('Operations and releases documentation (v0.5.1)', () => {
     expect(TASK_DOC_LINKS['../notifications/email.md']).toBe('/docs/operations/email');
   });
 });
+
+describe('Modular infrastructure documentation (v0.5.2)', () => {
+  it('registers the v0.5.2 architecture, ADR, operations and owner QA pages', () => {
+    const paths = PLATFORM_DOCS.map((d) => d.path);
+    for (const path of [
+      'architecture/modular-infrastructure',
+      'architecture/infrastructure-inventory',
+      'architecture/v0.6-v0.7-infrastructure',
+      'architecture/adr-0030',
+      'architecture/adr-0031',
+      'architecture/adr-0032',
+      'architecture/adr-0033',
+      'architecture/adr-0034',
+      'architecture/adr-0035',
+      'architecture/adr-0036',
+      'operations/csp-enforcement',
+      'operations/owner-qa-v0.5.2',
+    ]) {
+      expect(paths).toContain(path);
+    }
+  });
+
+  it('renders the owner QA checklist with every item not run', async () => {
+    renderApp('/docs/operations/owner-qa-v0.5.2', { auth: createMockAuth() });
+    expect(
+      await screen.findByRole('heading', {
+        level: 2,
+        name: 'QA-V052-02 No replacement or deletion in the pml stack',
+      }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Status: Passed/)).toBeNull();
+    expect(screen.getAllByText(/Not run/).length).toBeGreaterThan(10);
+  });
+
+  it('states plainly that the report-only CSP blocks nothing', async () => {
+    renderApp('/docs/operations/csp-enforcement', { auth: createMockAuth() });
+    await screen.findByRole('heading', {
+      level: 1,
+      name: 'Content Security Policy: from report-only to enforcement',
+    });
+    expect(screen.getAllByText(/Report-only blocks nothing/).length).toBeGreaterThan(0);
+  });
+
+  it('maps links between ADRs, architecture pages and the owner QA', () => {
+    expect(PLATFORM_DOC_LINKS['0033-deployment-strategy.md']).toBe('/docs/architecture/adr-0033');
+    expect(PLATFORM_DOC_LINKS['../infrastructure-inventory.md']).toBe(
+      '/docs/architecture/infrastructure-inventory',
+    );
+    expect(PLATFORM_DOC_LINKS['adr/0036-ai-infrastructure-foundation.md']).toBe(
+      '/docs/architecture/adr-0036',
+    );
+    expect(PLATFORM_DOC_LINKS['../../qa/v0.5.2-owner-qa.md']).toBe('/docs/operations/owner-qa-v0.5.2');
+    expect(PLATFORM_DOC_LINKS['../operations/csp-enforcement.md']).toBe('/docs/operations/csp-enforcement');
+    expect(PLATFORM_DOC_LINKS['v0.5.1-owner-qa.md']).toBe('/docs/operations/owner-qa-v0.5.1');
+  });
+});
