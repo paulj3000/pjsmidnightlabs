@@ -7,6 +7,7 @@ import { createMockAuth } from '../auth/mockAuth';
 import type { AuthService } from '../auth/types';
 import { AppRoutes } from '../App';
 import type { PmlApi } from '../services/api';
+import { fakeQaApi } from './qaFixtures';
 import type { Account, Agent, DashboardSummary, Message } from '../types/api';
 import {
   page,
@@ -140,6 +141,7 @@ export const sampleAccount = (overrides: Partial<Account> = {}): Account => ({
 export function fakeApi(overrides: Partial<PmlApi> = {}): PmlApi {
   const notImplemented = () => vi.fn().mockRejectedValue(new Error('not mocked'));
   return {
+    qa: fakeQaApi(),
     getAccount: vi.fn().mockResolvedValue(sampleAccount()),
     updateAccount: notImplemented(),
     getDashboard: vi.fn().mockResolvedValue(sampleDashboard()),

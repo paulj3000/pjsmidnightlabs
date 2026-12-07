@@ -48,6 +48,12 @@ def secrets_client():
     return boto3.client("secretsmanager", config=_BOTO_CONFIG)
 
 
+@lru_cache(maxsize=1)
+def s3_client():
+    # SigV4 is required for pre-signed URLs on KMS/SSE buckets and newer regions.
+    return boto3.client("s3", config=_BOTO_CONFIG.merge(Config(signature_version="s3v4")))
+
+
 def platform_table():
     return dynamodb().Table(get_settings().platform_table)
 
@@ -58,3 +64,4 @@ def reset_clients() -> None:
     dynamodb_client.cache_clear()
     sqs_client.cache_clear()
     secrets_client.cache_clear()
+    s3_client.cache_clear()
