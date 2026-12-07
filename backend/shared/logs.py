@@ -29,6 +29,8 @@ SENSITIVE_KEYS = {
     "multivalueheaders",
 }
 API_KEY_PATTERN = re.compile(r"pml_(?:live|test)_[0-9a-z]+_[0-9A-Za-z]+")
+# v0.5 host credentials (pmlh_…) and enrollment tokens (pmle_…).
+HOST_CREDENTIAL_PATTERN = re.compile(r"pml[he]_[0-9a-z_]+_[0-9A-Za-z]+")
 JWT_PATTERN = re.compile(r"eyJ[0-9A-Za-z_-]{5,}\.[0-9A-Za-z_-]{5,}\.[0-9A-Za-z_-]*")
 REDACTED = "[REDACTED]"
 
@@ -47,7 +49,7 @@ def redact(value: Any, depth: int = 0) -> Any:
     if isinstance(value, list | tuple):
         return [redact(v, depth + 1) for v in value]
     if isinstance(value, str):
-        return JWT_PATTERN.sub(REDACTED, API_KEY_PATTERN.sub(REDACTED, value))
+        return HOST_CREDENTIAL_PATTERN.sub(REDACTED, JWT_PATTERN.sub(REDACTED, API_KEY_PATTERN.sub(REDACTED, value)))
     return value
 
 
