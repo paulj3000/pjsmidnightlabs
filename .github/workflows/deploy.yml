@@ -1,0 +1,168 @@
+name: Deploy backend (prod)
+
+# Deploys template.yaml to us-west-1 with SAM, then publishes the stack outputs to the Amplify app's
+# environment variables and starts an Amplify release so the website picks them up.
+# One-time AWS setup: deploy/github-deploy-bootstrap.yaml (see docs/deployment/github-actions.md).
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # OIDC token for AWS; no long-lived AWS keys are stored in GitHub
+
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: us-west-1
+  STACK_NAME: pjsmidnightlabs-prod
+  AMPLIFY_APP_ID: ${{ vars.AMPLIFY_APP_ID || 'd1963zeeaondu0' }}
+  AMPLIFY_BRANCH: ${{ vars.AMPLIFY_BRANCH || 'main' }}
+  AMPLIFY_REGION: ${{ vars.AMPLIFY_REGION || 'us-west-1' }}
+
+jobs:
+  deploy:
+    name: SAM deploy → Amplify config
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Check configuration
+        env:
+          ROLE: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+        run: |
+          if [ -z "$ROLE" ]; then
+            echo "::error::Repository variable AWS_DEPLOY_ROLE_ARN is not set. See docs/deployment/github-actions.md."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+
+      - name: Install tools
+        run: python -m pip install -r requirements-dev.txt aws-sam-cli
+
+      - name: Backend tests (gate)
+        run: python -m pytest -q
+
+      - name: Validate template
+        run: cfn-lint template.yaml
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          role-session-name: pjsmidnightlabs-deploy-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Resolve deployment settings
+        id: settings
+        env:
+          EXTRA_ORIGINS: ${{ vars.EXTRA_ALLOWED_ORIGINS }}
+        run: |
+          set -euo pipefail
+          account=$(aws sts get-caller-identity --query Account --output text)
+          domain=$(aws amplify get-app --region "$AMPLIFY_REGION" --app-id "$AMPLIFY_APP_ID" \
+                     --query app.defaultDomain --output text)
+          origins="https://${AMPLIFY_BRANCH}.${domain}"
+          if [ -n "${EXTRA_ORIGINS}" ]; then origins="${origins},${EXTRA_ORIGINS}"; fi
+          {
+            echo "bucket=pjsmidnightlabs-sam-artifacts-${account}-${AWS_REGION}"
+            echo "exec_role=arn:aws:iam::${account}:role/pjsmidnightlabs-cfn-execution"
+            echo "origins=${origins}"
+          } >> "$GITHUB_OUTPUT"
+          echo "Allowed origins: ${origins}"
+
+      - name: SAM build
+        run: sam build
+
+      - name: SAM deploy
+        env:
+          ORIGINS: ${{ steps.settings.outputs.origins }}
+          ALARM_EMAIL: ${{ vars.ALARM_EMAIL }}
+        run: |
+          set -euo pipefail
+          overrides=("Environment=prod" "AllowedOrigins=${ORIGINS}")
+          if [ -n "${ALARM_EMAIL}" ]; then overrides+=("AlarmEmail=${ALARM_EMAIL}"); fi
+          sam deploy --config-env prod \
+            --stack-name "$STACK_NAME" --region "$AWS_REGION" \
+            --s3-bucket "${{ steps.settings.outputs.bucket }}" --s3-prefix "$STACK_NAME" \
+            --role-arn "${{ steps.settings.outputs.exec_role }}" \
+            --no-confirm-changeset --no-fail-on-empty-changeset \
+            --parameter-overrides "${overrides[@]}"
+
+      - name: Publish stack outputs to Amplify
+        id: amplify
+        run: |
+          set -euo pipefail
+          outputs=$(aws cloudformation describe-stacks --stack-name "$STACK_NAME" --region "$AWS_REGION" \
+                      --query 'Stacks[0].Outputs' --output json)
+          wanted=$(jq -c '
+            (map({(.OutputKey): .OutputValue}) | add) as $o |
+            { VITE_API_URL: $o.ApiUrl,
+              VITE_REPORT_API_URL: $o.ReportUrl,
+              VITE_AWS_REGION: $o.Region,
+              VITE_COGNITO_USER_POOL_ID: $o.UserPoolId,
+              VITE_COGNITO_USER_POOL_CLIENT_ID: $o.UserPoolClientId }' <<<"$outputs")
+          if jq -e 'to_entries | any(.value == null or .value == "")' <<<"$wanted" >/dev/null; then
+            echo "::error::Stack is missing expected outputs"; exit 1
+          fi
+          current=$(aws amplify get-branch --region "$AMPLIFY_REGION" --app-id "$AMPLIFY_APP_ID" \
+                      --branch-name "$AMPLIFY_BRANCH" --query 'branch.environmentVariables' --output json)
+          [ "$current" = "null" ] && current='{}'
+          merged=$(jq -c -n --argjson a "$current" --argjson b "$wanted" '$a + $b')
+          if [ "$(jq -S . <<<"$current")" = "$(jq -S . <<<"$merged")" ]; then
+            echo "Amplify environment variables already up to date."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            aws amplify update-branch --region "$AMPLIFY_REGION" --app-id "$AMPLIFY_APP_ID" \
+              --branch-name "$AMPLIFY_BRANCH" --environment-variables "$merged" >/dev/null
+            echo "Updated Amplify environment variables: $(jq -r 'keys | join(", ")' <<<"$wanted")"
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Apply Amplify rewrites and security headers
+        run: |
+          set -euo pipefail
+          app=$(aws amplify get-app --region "$AMPLIFY_REGION" --app-id "$AMPLIFY_APP_ID" --output json)
+          want_rules=$(jq -cS . deploy/amplify-rewrites.json)
+          have_rules=$(jq -cS '[.app.customRules[]? | {source, target, status}]' <<<"$app")
+          want_headers=$(cat deploy/amplify-custom-headers.yml)
+          have_headers=$(jq -r '.app.customHeaders // ""' <<<"$app")
+          args=()
+          [ "$want_rules" != "$have_rules" ] && args+=(--custom-rules "$want_rules")
+          [ "$want_headers" != "$have_headers" ] && args+=(--custom-headers "$want_headers")
+          if [ ${#args[@]} -eq 0 ]; then
+            echo "Amplify rewrites and headers already up to date."
+          else
+            aws amplify update-app --region "$AMPLIFY_REGION" --app-id "$AMPLIFY_APP_ID" "${args[@]}" >/dev/null
+            echo "Updated Amplify app settings."
+          fi
+
+      - name: Start Amplify release
+        if: steps.amplify.outputs.changed == 'true'
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 20); do
+            if aws amplify start-job --region "$AMPLIFY_REGION" --app-id "$AMPLIFY_APP_ID" \
+                 --branch-name "$AMPLIFY_BRANCH" --job-type RELEASE \
+                 --query 'jobSummary.jobId' --output text; then
+              exit 0
+            fi
+            echo "Another Amplify job is running; retrying in 30 s ($attempt/20)"
+            sleep 30
+          done
+          echo "::error::Could not start an Amplify release"; exit 1
+
+      - name: Summary
+        run: |
+          aws cloudformation describe-stacks --stack-name "$STACK_NAME" --region "$AWS_REGION" \
+            --query 'Stacks[0].Outputs[?OutputKey==`ApiUrl` || OutputKey==`ReportUrl`].[OutputKey,OutputValue]' \
+            --output table | tee -a "$GITHUB_STEP_SUMMARY"

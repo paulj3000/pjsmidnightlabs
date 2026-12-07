@@ -33,7 +33,7 @@ make test-e2e       # Playwright
 | Python SDK | [docs/sdk/python.md](docs/sdk/python.md) |
 | Orchestrator integration | [docs/orchestrator/integration-guide.md](docs/orchestrator/integration-guide.md) |
 | Local development | [docs/engineering/local-development.md](docs/engineering/local-development.md) |
-| Deployment (SAM, Amplify, costs) | [docs/deployment/aws.md](docs/deployment/aws.md), [amplify.md](docs/deployment/amplify.md), [cost-estimate.md](docs/deployment/cost-estimate.md) |
+| Deployment (GitHub Actions, SAM, Amplify, costs) | [docs/deployment/github-actions.md](docs/deployment/github-actions.md), [aws.md](docs/deployment/aws.md), [amplify.md](docs/deployment/amplify.md), [cost-estimate.md](docs/deployment/cost-estimate.md) |
 | Security | [docs/security/security.md](docs/security/security.md) |
 | Operations | [monitoring](docs/operations/monitoring.md), [troubleshooting](docs/operations/troubleshooting.md) |
 | Legacy S3 reports | [docs/migration/legacy-s3.md](docs/migration/legacy-s3.md) |
@@ -55,6 +55,6 @@ template.yaml AWS SAM template      amplify.yml  Amplify build
 
 ## Status
 
-Implemented and verified locally (unit, integration-with-moto and browser tests). **Not yet deployed to AWS** —
-deployment needs the owner's authorization ([docs/deployment/aws.md](docs/deployment/aws.md)). Existing S3 reports are
+Implemented and verified locally (unit, integration-with-moto and browser tests). Pushes to `main` deploy the backend to `us-west-1` automatically once the one-time setup in
+[docs/deployment/github-actions.md](docs/deployment/github-actions.md) is done. Existing S3 reports are
 preserved and untouched.

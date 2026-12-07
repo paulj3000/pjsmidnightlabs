@@ -3,6 +3,9 @@
 > **Nothing has been deployed by the implementation work.** Deployment creates billable resources and requires the
 > owner's explicit authorization. The legacy `pjsmidnightlabs` S3 bucket is not referenced or modified by this stack.
 
+> **Recommended:** automatic deployments from GitHub — see [github-actions.md](github-actions.md). The manual steps
+> below are an alternative.
+
 ## Prerequisites
 AWS CLI v2 with credentials for the target account, SAM CLI ≥ 1.120, Python 3.13 (or `sam build --use-container`).
 
@@ -12,7 +15,7 @@ AWS CLI v2 with credentials for the target account, SAM CLI ≥ 1.120, Python 3.
 
 ```bash
 make check && make sam-build
-sam deploy --config-env prod \
+sam deploy --config-env prod --resolve-s3 \
   --parameter-overrides Environment=prod AllowedOrigins=https://<branch>.<app-id>.amplifyapp.com AlarmEmail=<you@example.com>
 ```
 
