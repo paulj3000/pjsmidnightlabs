@@ -103,6 +103,38 @@ the "not configured" path is exercised there. No AI provider is ever called. Sta
 dev users members of the `platform-operators` group and see the readiness page's infrastructure section (capacity
 reads `backend/readiness/infra_capacity.json`; without that file capacity is shown as unverified).
 
+### Infrastructure capacity and the template diff guard
+
+Both synthesize the real `amplify/backend.ts` (every stack: root, `auth`, `pml`, `ai`) without AWS credentials or AWS
+calls, the same way `ampx pipeline-deploy` does.
+
+```bash
+npm run infra:capacity                 # gate: fails on an AWS limit breach, growth past a baseline, or stale reports
+npm run infra:capacity -- --write      # regenerate infra/capacity/report.{json,md} and backend/readiness/infra_capacity.json
+npm run infra:diff -- --base origin/main                                   # create/update/replace-risk/delete per stack
+npm run infra:diff -- --base origin/main --out infra/capacity/diff.md      # also write the Markdown report
+```
+
+* Regenerate the capacity reports whenever you change anything under `amplify/` (or the Python code bundled into the
+  Lambdas) and commit them; the infrastructure tests fail on a stale report. The readiness page's operator section
+  reads `backend/readiness/infra_capacity.json`.
+* The diff guard checks out the base ref in a temporary `git worktree` and needs the full history (`git fetch` first).
+  It fails on the deletion, type change or replacement of a stateful resource; `infra/diff-allowlist.json` stays
+  empty unless the owner authorized a specific change ([ADR-0035](../architecture/adr/0035-stateful-resource-protection.md)).
+* Limits, thresholds and baseline exceptions are configuration (`infra/capacity/limits.json`, `thresholds.json`,
+  `baseline.json`), never edited to make a check pass ([ADR-0034](../architecture/adr/0034-capacity-management.md)).
+* A new stack follows `amplify/ai/` (construct, settings, synth tests) and is created in `amplify/backend.ts` with
+  `backend.createStack(...)`; never add resources or routes to `amplify/pml/resources.ts`
+  ([ADR-0030](../architecture/adr/0030-modular-infrastructure.md)).
+* The personal cloud sandbox (`npm run sandbox`) now also deploys the `ai` stack (AI off by default).
+
+### AI worker locally
+
+`scripts/local_api.py` serves only the AI API routes; nothing feeds the AI queue locally. The worker
+(`backend/ai_api/worker.py`) is covered by `python3 -m pytest backend/tests/test_ai_api.py` (envelope validation,
+refusal records, idempotent redelivery, malformed messages reported as batch item failures so SQS moves them to
+the DLQ, all against moto). No test or local mode calls an AI provider.
+
 ## Quality gates
 
 | Command | What it runs |
@@ -111,10 +143,11 @@ reads `backend/readiness/infra_capacity.json`; without that file capacity is sho
 | `make test` | pytest (backend, SDK, migration) + Vitest + infrastructure (CDK synth) tests |
 | `make test-backend` | `python3 -m pytest` (moto + fake GitHub; no AWS or GitHub calls) |
 | `make test-frontend` | `npm run test --workspace frontend` (Vitest + React Testing Library) |
-| `make test-infra` | `npm run test:infra` (`vitest run --root amplify`: `amplify/pml/resources.test.ts`) |
+| `make test-infra` | `npm run test:infra` (`vitest run --root amplify`: `pml`, `ai` and capacity/diff-guard tests, including a synthesis of the whole backend) |
+| `npm run infra:capacity` / `npm run infra:diff -- --base <ref>` | Capacity gate and template diff guard (see above); both run in CI's infrastructure job |
 | `make test-e2e` | `npm run test:e2e --workspace frontend` — Playwright (desktop + Pixel 7 mobile) against `local_api.py` + Vite in e2e mode; starts both servers itself (reuses running ones outside CI) |
 | `make check` | lint + test (incl. CDK synth tests of `amplify/`) + production build with placeholder config |
-| `make infra-check` | Typecheck `amplify/` and run the CDK synth tests |
+| `make infra-check` | Typecheck `amplify/` (and `infra/`) and run the CDK synth tests |
 | `make sandbox` | Optional personal Amplify cloud sandbox (real AWS, billable) |
 
 CI (`.github/workflows/ci.yml`) runs the same on pushes to `main` and feature branches (see its `on:` block) and on pull requests
