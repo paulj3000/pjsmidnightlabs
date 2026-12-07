@@ -10,7 +10,10 @@ Keys (pml-platform), one partition per account::
     sk = N#<ulid>               stored notification (TTL 90 days)
     sk = NTFKEY#<sha256>        dedupe guard: one notification per key per 1-hour window (TTL)
     sk = NTFRATE#<YYYYMMDDHH>   flood counter: at most FLOOD_CAP stored per account per hour (TTL)
+    sk = NTFIDEM#<sha256>       idempotency guard (TTL 90 days): written in one transaction with the
+                                notification, so a retried producer gets the same notification back
     sk = PREFS                  NotificationPreferences
+    sk = EMAIL*                 optional email delivery (settings, queue, history: see ``email``)
 
 Safeguards:
 
@@ -19,7 +22,11 @@ Safeguards:
 * Duplicate suppression: a ``dedupe_key`` is hashed into an ``NTFKEY#`` guard written with a
   conditional put; a second notification with the same key inside the window is dropped.
 * Flood control: an atomic, conditional per-hour counter; above the cap new notifications are dropped.
+* Idempotency: producers that may run more than once for the same fact (workflow-rule retries) pass an
+  ``idempotency_key``; the notification and its guard are written in one transaction.
 * All reads are bounded (``MAX_LOADED`` newest items); nothing scans.
+* Email: when the owner configured Amazon SES and the account enabled email, the email queue entry is
+  written in the same transaction as the notification (see ``email``); nothing is sent from here.
 
 :func:`notify` is fail-safe: it never raises into the caller (a notification must never break the
 write that triggered it) and returns the created notification or ``None`` when suppressed.
@@ -33,9 +40,11 @@ import re
 from typing import Any
 
 from boto3.dynamodb.conditions import Key
+from boto3.dynamodb.types import TypeSerializer
 from botocore.exceptions import BotoCoreError, ClientError
 
 from shared import db
+from shared.config import get_settings
 from shared.errors import conflict, not_found, validation_error
 from shared.ids import ulid
 from shared.logs import get_logger, log
@@ -45,7 +54,9 @@ from shared.timeutil import now, now_iso
 logger = get_logger("notifications")
 
 # Contract types (docs/orchestrator/api-contract.md, "Notifications v2") plus ``rule.notify``, the type
-# used by a workflow rule's ``notify`` action when no more specific type applies.
+# used by a workflow rule's ``notify`` action when no more specific type applies. v0.5.1 adds
+# ``agent.failed``, ``budget.threshold``/``budget.exhausted`` (emitted by the budget workstream) and
+# ``rule.failed`` (a workflow-rule execution was dead-lettered).
 NOTIFICATION_TYPES = (
     "job.started",
     "job.completed",
@@ -63,6 +74,10 @@ NOTIFICATION_TYPES = (
     "sync.failed",
     "milestone.at_risk",
     "rule.notify",
+    "agent.failed",
+    "budget.threshold",
+    "budget.exhausted",
+    "rule.failed",
 )
 SEVERITIES = ("info", "warning", "critical")
 SEVERITY_RANK = {"info": 0, "warning": 1, "critical": 2}
@@ -162,7 +177,7 @@ def update_preferences(account_id: str, payload: Any, actor: str) -> dict[str, A
     if not isinstance(email, bool):
         issues.append({"field": "email", "issue": "must be a boolean"})
     elif email:
-        issues.append({"field": "email", "issue": "email notifications are not available"})
+        issues.append({"field": "email", "issue": "email is configured separately: PUT /v1/notifications/email"})
     expected = payload.get("expected_version")
     if expected is not None and (isinstance(expected, bool) or not isinstance(expected, int) or expected < 0):
         issues.append({"field": "expected_version", "issue": "must be a non-negative integer"})
@@ -254,8 +269,12 @@ def create_notification(
     dedupe_key: str | None = None,
     *,
     origin: str | None = None,
+    idempotency_key: str | None = None,
 ) -> dict[str, Any] | None:
-    """Store one notification. Raises ``ValueError`` on bad input; returns None when suppressed."""
+    """Store one notification. Raises ``ValueError`` on bad input; returns None when suppressed.
+
+    With ``idempotency_key`` a repeated call returns the notification the first call stored.
+    """
     if not account_id:
         raise ValueError("account_id required")
     if type not in NOTIFICATION_TYPES:
@@ -271,6 +290,10 @@ def create_notification(
     prefs = get_preferences(account_id)
     if not allowed_by_preferences(prefs, type, level):
         return None
+    if idempotency_key:
+        existing = _idempotent_existing(account_id, idempotency_key)
+        if existing is not None:
+            return existing
     at = now()
     at_epoch = int(at.timestamp())
     if dedupe_key and not _claim_dedupe(account_id, f"{type}|{dedupe_key}", at_epoch):
@@ -300,9 +323,73 @@ def create_notification(
         "origin": origin if origin in ("rule", "system") else None,
     }
     item.update({k: v for k, v in optional.items() if v is not None})
-    db.platform_table().put_item(Item=item, ConditionExpression="attribute_not_exists(sk)")
+    extra: list[dict[str, Any]] = []
+    if idempotency_key:
+        extra.append(
+            {
+                "pk": partition(account_id),
+                "sk": IDEM_PREFIX + _hash(idempotency_key),
+                "account_id": account_id,
+                "notification_sk": item["sk"],
+                "expires_at": at_epoch + TTL_DAYS * 86400,
+            }
+        )
+    extra.extend(_email_items(account_id, item))
+    if not extra:
+        db.platform_table().put_item(Item=item, ConditionExpression="attribute_not_exists(sk)")
+    else:
+        try:
+            _transact_put([*extra, item])
+        except ClientError as exc:
+            if idempotency_key and exc.response.get("Error", {}).get("Code") == "TransactionCanceledException":
+                existing = _idempotent_existing(account_id, idempotency_key)
+                if existing is not None:
+                    return existing  # a concurrent producer with the same key won
+            raise
     _publish(account_id)
     return public_notification(item)
+
+
+IDEM_PREFIX = "NTFIDEM#"
+_ser = TypeSerializer()
+
+
+def _transact_put(items: list[dict[str, Any]]) -> None:
+    table = get_settings().platform_table
+    db.dynamodb_client().transact_write_items(TransactItems=[{"Put": _put(table, item)} for item in items])
+
+
+def _put(table: str, item: dict[str, Any]) -> dict[str, Any]:
+    always = item.get("_put_always")
+    put: dict[str, Any] = {
+        "TableName": table,
+        "Item": {k: _ser.serialize(v) for k, v in item.items() if v is not None and k != "_put_always"},
+    }
+    if not always:
+        put["ConditionExpression"] = "attribute_not_exists(sk)"
+    return put
+
+
+def _idempotent_existing(account_id: str, idempotency_key: str) -> dict[str, Any] | None:
+    table = db.platform_table()
+    guard = table.get_item(
+        Key={"pk": partition(account_id), "sk": IDEM_PREFIX + _hash(idempotency_key)}, ConsistentRead=True
+    ).get("Item")
+    if not guard or guard.get("account_id") != account_id:
+        return None
+    item = table.get_item(Key={"pk": partition(account_id), "sk": guard["notification_sk"]}).get("Item")
+    return public_notification(item) if item else {"notification_id": None, "duplicate": True}
+
+
+def _email_items(account_id: str, item: dict[str, Any]) -> list[dict[str, Any]]:
+    """Email queue/summary entries for this notification (empty unless SES is configured and enabled)."""
+    try:
+        from . import email
+
+        return email.plan_delivery(account_id, item)
+    except Exception:  # email is optional: never block the in-app notification
+        logger.warning("email planning failed", exc_info=True)
+        return []
 
 
 def notify(
@@ -328,6 +415,7 @@ def notify(
             link=link,
             dedupe_key=dedupe_key,
             origin=kwargs.get("origin"),
+            idempotency_key=kwargs.get("idempotency_key"),
         )
     except ValueError as exc:
         log(logger, logging.WARNING, "notification rejected", reason=str(exc)[:200])

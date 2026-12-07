@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router';
 import { OrchestratorNav } from '../../../components/orchestrator/OrchestratorNav';
+import { RuleExecutionsTable } from '../../../components/orchestrator/RuleExecutionsTable';
 import { RuleModeField } from '../../../components/orchestrator/RuleModeField';
 import { plainJson } from '../../../components/orchestrator/constants';
 import { useRuleCatalogue } from '../../../components/orchestrator/useRuleCatalogue';
@@ -13,7 +14,7 @@ import { useApi } from '../../../services/ApiContext';
 import { ApiError, errorMessage } from '../../../services/apiClient';
 import type { WorkflowRule } from '../../../types/orchestrator';
 import { formatDateTime, labelize } from '../../../utils/format';
-import { ActionError, STACKED_TABLE, useLoader } from '../qa/pageKit';
+import { ActionError, useLoader } from '../qa/pageKit';
 
 export default function RuleDetail() {
   const { ruleId = '' } = useParams();
@@ -242,6 +243,11 @@ function Executions({ rule: r }: { rule: WorkflowRule }) {
   return (
     <section className="card" aria-labelledby="rule-executions">
       <h2 id="rule-executions">Executions</h2>
+      <p className="text-[0.85rem] text-muted">
+        Each matching event is recorded durably and processed at least once; actions are idempotent, so a
+        retry never sends a notification twice. Failed executions are retried automatically with backoff;
+        after {items[0]?.max_attempts ?? 5} attempts they are dead-lettered and you are notified.
+      </p>
       {state.loading && <Loading label="Loading executions…" />}
       {state.error && !state.data && <ErrorState message={errorMessage(state.error)} />}
       {state.data &&
@@ -249,28 +255,7 @@ function Executions({ rule: r }: { rule: WorkflowRule }) {
           <p className="text-muted">This rule has not run yet.</p>
         ) : (
           <>
-            <div className="overflow-x-auto">
-              <table className={STACKED_TABLE}>
-                <thead>
-                  <tr>
-                    <th>When</th>
-                    <th>Event</th>
-                    <th>Outcome</th>
-                    <th>Details</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {items.map((x) => (
-                    <tr key={x.execution_id} data-testid="rule-execution">
-                      <td>{formatDateTime(x.at)}</td>
-                      <td className="wrap-anywhere">{x.event_type ?? x.event_id}</td>
-                      <td>{labelize(x.outcome)}</td>
-                      <td className="wrap-anywhere">{x.details ?? '—'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <RuleExecutionsTable items={items} onRetried={() => state.reload()} />
             <Pager
               page={pager.page}
               hasNext={!!state.data.pagination?.next_cursor}

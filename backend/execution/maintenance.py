@@ -205,10 +205,22 @@ def auto_dispatch(limit: int = 50) -> dict[str, Any]:
     return {"dispatched": dispatched, "skipped": skipped}
 
 
+def _rules_due() -> dict[str, Any]:
+    """Workflow-rule outbox replay, retries and lease reconciliation (``rules.runner.run_due``)."""
+    from rules import runner
+
+    return runner.run_due()
+
+
 def run(event: Any = None, context: Any = None) -> dict[str, Any]:
     """Scheduled entry point (EventBridge, every minute)."""
     result: dict[str, Any] = {}
-    for name, step in (("leases", evaluate_leases), ("expired", expire_waiting), ("auto_dispatch", auto_dispatch)):
+    for name, step in (
+        ("leases", evaluate_leases),
+        ("expired", expire_waiting),
+        ("auto_dispatch", auto_dispatch),
+        ("rules", _rules_due),
+    ):
         try:
             result[name] = step()
         except Exception as exc:  # each step is independent

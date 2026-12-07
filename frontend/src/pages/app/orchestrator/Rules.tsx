@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { OrchestratorNav } from '../../../components/orchestrator/OrchestratorNav';
+import { EXECUTION_STATE_LABELS } from '../../../components/orchestrator/constants';
+import { RuleExecutionsTable } from '../../../components/orchestrator/RuleExecutionsTable';
 import { RuleModeField } from '../../../components/orchestrator/RuleModeField';
 import { useOrchestratorOptions } from '../../../components/orchestrator/useOrchestratorOptions';
 import { useRuleCatalogue, type RuleCatalogueView } from '../../../components/orchestrator/useRuleCatalogue';
@@ -10,6 +12,7 @@ import { useDocumentTitle } from '../../../hooks/useDocumentTitle';
 import { useQueryParams } from '../../../hooks/useQueryParams';
 import { useApi } from '../../../services/ApiContext';
 import { errorMessage } from '../../../services/apiClient';
+import type { RuleExecutionState } from '../../../types/orchestrator';
 import { labelize } from '../../../utils/format';
 import { ActionError, STACKED_TABLE, useLoader } from '../qa/pageKit';
 
@@ -107,7 +110,60 @@ export default function Rules() {
             </div>
           ))}
       </section>
+      <ExecutionHealth />
     </div>
+  );
+}
+
+/** Failed and dead-lettered executions across all rules, with per-state counts and Retry. */
+function ExecutionHealth() {
+  const api = useApi();
+  const [state, setState] = useState<'' | RuleExecutionState>('');
+  const list = useLoader(
+    (signal) => api.orchestrator.listAllRuleExecutions({ limit: 25, state: state || undefined }, signal),
+    `rule-executions:${state}`,
+  );
+  const counts = list.data?.data.counts ?? {};
+  const items = list.data?.data.items ?? [];
+  return (
+    <section className="card" aria-labelledby="rule-execution-health">
+      <h2 id="rule-execution-health">Rule executions</h2>
+      <p className="text-[0.85rem] text-muted">
+        Processing is at-least-once with idempotent actions: failed executions are retried with backoff, then
+        dead-lettered with a notification. Retry a failed or dead-lettered execution once its cause is fixed.
+      </p>
+      <div className={FILTER_ROW} role="search">
+        <select
+          aria-label="Filter by execution state"
+          value={state}
+          onChange={(e) => setState(e.target.value as '' | RuleExecutionState)}
+        >
+          <option value="">All states</option>
+          {Object.entries(EXECUTION_STATE_LABELS).map(([v, l]) => (
+            <option key={v} value={v}>
+              {l}
+              {counts[v] ? ` (${counts[v]})` : ''}
+            </option>
+          ))}
+        </select>
+        {list.data && (
+          <span className="text-[0.85rem] text-muted" data-testid="execution-counts">
+            {Object.entries(EXECUTION_STATE_LABELS)
+              .filter(([v]) => counts[v])
+              .map(([v, l]) => `${l}: ${counts[v]}`)
+              .join(' · ') || 'No executions yet'}
+          </span>
+        )}
+      </div>
+      {list.loading && <Loading label="Loading executions…" />}
+      {list.error && !list.data && <ErrorState message={errorMessage(list.error)} />}
+      {list.data &&
+        (items.length === 0 ? (
+          <p className="text-muted">No executions{state ? ' in this state' : ''}.</p>
+        ) : (
+          <RuleExecutionsTable items={items} showRule onRetried={() => list.reload()} />
+        ))}
+    </section>
   );
 }
 

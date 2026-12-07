@@ -172,11 +172,14 @@ Keys: `backend/execution/keys.py`, `backend/execution/jobstore.py`, `backend/rul
 | `ACCT#<a>#ORCH` | `AGENTP#<id>` / `EXECP#<id>` | Agent profile / execution profile | none |
 | `ACCT#<a>#ORCH` | `PROMPT#<template_id>` / `PROMPTV#<template_id>#<version:06d>` | Prompt template head / immutable version | none |
 | `ACCT#<a>#ORCH` | `RULE#<rule_id>` | Workflow rule | none |
-| `ACCT#<a>#ORCH` | `RULEEXEC#<rule_id>#<ulid>` / `RULEKEY#<sha256>` / `REC#<recommendation_id>` | Rule execution / idempotency guard / recommendation | 90 days |
+| `ACCT#<a>#ORCH` | `RULEEXEC#<rule_id>#<event_id>` / `RULEKEY#<sha256>` / `REC#<recommendation_id>` | Durable rule execution (v0.5.1 state machine; the deterministic key is the idempotency guard; `gsi1pk = RULEDUE#<shard>` while pending/failed/processing) / v0.5 guard (no longer written) / recommendation | 90 days |
+| `ACCT#<a>#ORCH` | `RULEOBX#<event_id>` / `RULECOUNT` | Rule outbox entry written in the activity transaction (`gsi1pk = RULEDUE#<shard>`) / atomic rule counter | 90 days / none |
 | `ACCT#<a>#JOBS` | `JOB#<job_id>` / `JOBHIST#<job_id>#<ulid>` / `APPROVAL#<job_id>#<ulid>` / `ATTEMPT#<job_id>#<n:04d>` | Job / history / approval / attempt | none |
 | `ACCT#<a>#JOBS` | `SLOT#HOST#<host_id>` / `SLOT#AGENT#<agent_profile_id>` | Leased-job id sets (capacity) | none |
 | `ACCT#<a>#JOBLOG#<job_id>` | `EV#<attempt:04d>#<seq:08d>` / `ART#<attempt:04d>#<artifact_id>` | Log event / artifact pointer | `log_retention_days` (default 30) |
 | `ACCT#<a>#NTF` | `N#<ulid>` / `NTFKEY#<sha256>` / `NTFRATE#<YYYYMMDDHH>` / `PREFS` | Stored notification / dedupe guard / hourly counter / preferences | 90 days / 1 hour / ~2 hours / none |
+| `ACCT#<a>#NTF` | `NTFIDEM#<sha256>` | Notification idempotency guard (v0.5.1) | 90 days |
+| `ACCT#<a>#NTF` | `EMAILCFG` / `EMAILQ#<ulid>` / `EMAILSUMITEM#<day>#<ulid>` / `EMAILSUMDAY#<day>` / `EMAILKEY#<sha256>` / `EMAILRATE#H\|D#<period>` / `EMAILLOG#<ulid>` | Email settings / immediate queue (`gsi1pk = EMAILDUE#<shard>`) / daily-summary entry / summary marker (`gsi1pk = EMAILSUM#<shard>`) / duplicate window / rate counters / delivery history | none / 7 days / 7 days / 7 days / 6 hours / 2 h–2 days / `PML_EMAIL_HISTORY_DAYS` |
 | `HOSTKEY#<key_id>` | `LOOKUP` | Host credential hash, account, host, status, grace | none |
 | `ENROLLKEY#<token_id>` | `LOOKUP` | Enrollment token hash, account, expiry, used | after expiry |
 | `HOSTREQ#<host_id>#<request_id>` | `SEEN` | Replay guard | 1 day |

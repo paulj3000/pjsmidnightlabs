@@ -106,6 +106,10 @@ export const NOTIFICATION_TYPES = [
   'sync.failed',
   'milestone.at_risk',
   'rule.notify',
+  'agent.failed',
+  'budget.threshold',
+  'budget.exhausted',
+  'rule.failed',
 ] as const;
 
 export const NOTIFICATION_SEVERITIES = { info: 'Info', warning: 'Warning', critical: 'Critical' } as const;
@@ -217,3 +221,12 @@ export function plainJson(value: unknown): string {
     return String(value);
   }
 }
+
+/** Durable workflow-rule execution states (backend/rules/runner.py). */
+export const EXECUTION_STATE_LABELS = {
+  pending: 'Pending',
+  processing: 'Processing',
+  completed: 'Completed',
+  failed: 'Failed (will retry)',
+  dead_letter: 'Dead-lettered',
+} as const;

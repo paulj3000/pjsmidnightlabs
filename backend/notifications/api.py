@@ -10,6 +10,7 @@ from activity.service import record_audit
 from shared.responses import ok
 
 from . import store
+from .email_api import ROUTES as EMAIL_ROUTES
 
 
 def read_route(ctx):
@@ -43,4 +44,5 @@ ROUTES: dict = {
     "POST /v1/notifications/read-all": read_all_route,
     "GET /v1/notifications/preferences": get_preferences_route,
     "PUT /v1/notifications/preferences": put_preferences_route,
+    **EMAIL_ROUTES,
 }

@@ -9,7 +9,7 @@ from notifications.api import ROUTES as NOTIFICATION_ROUTES
 from shared.pagination import parse_limit
 from shared.responses import ok
 
-from . import catalogue, engine, store
+from . import catalogue, engine, runner, store
 
 RULE_BODY_BYTES = 8192
 
@@ -44,6 +44,20 @@ def executions_route(ctx):
     return ok({"items": items}, pagination={"limit": limit, "next_cursor": next_cursor})
 
 
+def all_executions_route(ctx):
+    limit = parse_limit(ctx.params.get("limit"), default=25, maximum=100)
+    data = store.list_all_executions(ctx.account_id, ctx.params, limit)
+    return ok(
+        {"items": data["items"], "counts": data["counts"]},
+        pagination={"limit": limit, "next_cursor": data["next_cursor"]},
+    )
+
+
+def retry_execution_route(ctx):
+    ctx.require_active()
+    return ok(runner.retry_execution(ctx.account_id, ctx.path("ruleId"), ctx.path("executionId"), ctx.actor))
+
+
 def catalogue_route(ctx):
     return ok(catalogue.describe())
 
@@ -71,6 +85,8 @@ ROUTES: dict = {
     "PATCH /v1/rules/{ruleId}": update_rule_route,
     "POST /v1/rules/{ruleId}/dry-run": dry_run_route,
     "GET /v1/rules/{ruleId}/executions": executions_route,
+    "GET /v1/rules/executions": all_executions_route,
+    "POST /v1/rules/{ruleId}/executions/{executionId}/retry": retry_execution_route,
     "GET /v1/recommendations": list_recommendations_route,
     "POST /v1/recommendations/{recommendationId}/apply": apply_recommendation_route,
     "POST /v1/recommendations/{recommendationId}/dismiss": dismiss_recommendation_route,

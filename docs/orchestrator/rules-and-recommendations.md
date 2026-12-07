@@ -56,16 +56,71 @@ a defect.
 
 ## Safety properties
 
-* **Idempotent:** a conditional `RULEKEY#<sha256(rule_id|event_id)>` guard means a redelivered event never runs a rule
-  twice.
+* **Durable and idempotent (v0.5.1):** every (rule, event) pair has one durable execution record
+  `RULEEXEC#<rule_id>#<event_id>` created with a conditional put, so a redelivered event never runs a rule twice.
+  See [Reliability](#reliability-v051) below.
 * **Loop prevention:** events caused by a rule carry `origin: rule` and never trigger rules; anything recorded while a
-  rule runs is ignored (depth 1).
-* **Fail-safe:** rules run from `record_activity` and can never block or fail the original request.
-* **Bounded:** at most 50 rules per account; one bounded query per event; most events match no trigger and cost
-  nothing.
+  rule runs is ignored (depth 1). Neither writes a rule outbox entry.
+* **Fail-safe:** rules can never block or fail the original request; if evaluation fails after the event was
+  committed, the outbox entry stays and the scheduled processor replays it.
+* **Bounded:** at most 50 rules per account, enforced **atomically** (below); one bounded query per event; most
+  events match no trigger and cost nothing (no outbox write either: the cheap catalogue pre-check and a one-item
+  "has rules" query run first).
 * **Scoped:** a rule is account-wide or limited to one `project_id`.
-* **Audited:** rule changes are audited; every evaluation is written to the rule's execution history (`RULEEXEC#`,
-  90 days) with the outcome (`performed`, `recommended`, `skipped`, `failed`).
+* **Audited:** rule changes and user retries (`rule.execution_retried`) are audited; every execution is kept in the
+  rule's execution history (90 days) with its state and outcome (`applied`, `recommended`, `skipped`, `failed`).
+
+## Reliability (v0.5.1)
+
+**Guarantee: at-least-once processing with idempotent actions.** Nothing here is exactly-once across systems; instead
+every side effect a rule can cause is safe to repeat.
+
+1. **Transactional outbox.** When an activity event can fire a rule, `record_activity` writes the event *and* a
+   `RULEOBX#<event_id>` outbox entry in **one DynamoDB transaction**. The event can never exist without its pending
+   rule work.
+2. **Fan-out.** Right after the commit, the same request matches the account's rules and creates one execution record
+   per matching rule (`pending`), then deletes the outbox entry. A crash before or during this step leaves the outbox
+   entry; the processor replays it after a 60-second grace period (only rules that existed when the event was
+   recorded are considered).
+3. **Execution state machine.**
+
+   | State | Meaning |
+   | --- | --- |
+   | `pending` | Recorded, waiting to be claimed (immediately, or by the processor). |
+   | `processing` | Claimed with a conditional write and a 120-second lease. |
+   | `completed` | Finished; `outcome` is `applied`, `recommended` or `skipped`. |
+   | `failed` | The last attempt failed; retried automatically at `next_attempt_at` (backoff 30 s, 60 s, 120 s, … max 15 min). |
+   | `dead_letter` | 5 attempts failed (or a permanent error such as "approval required"); a `rule.failed` notification is sent and a `system.rule_execution_dead_lettered` activity (origin `rule`) is recorded. Never retried automatically. |
+
+4. **Processor and reconciliation.** The existing every-minute maintenance schedule (`execution.maintenance.run`,
+   step `rules`) reads the sparse index `gsi1pk = RULEDUE#<shard>` (sorted by due time) and: replays stale outbox
+   entries, runs due `pending`/`failed` executions, and **reclaims `processing` executions whose lease expired** (the
+   worker died mid-action). A worker that keeps dying is dead-lettered after the last allowed attempt.
+5. **Idempotent actions.**
+   * `notify`: written with an idempotency key derived from the execution, in one transaction with a permanent
+     `NTFIDEM#` guard: a repeat returns the existing notification.
+   * Recommendations: the recommendation id is reserved on the execution record (conditioned on the lease) before the
+     recommendation is written with `attribute_not_exists`: a repeat finds the same recommendation.
+   * `flag_jobs`: setting the flag is idempotent; its activity and notification carry dedupe/idempotency keys.
+   * `reevaluate_blocked`: read-only apart from notifications with per-execution idempotency keys.
+   * Task transitions are only made by a user applying a recommendation; a task already in the target status counts
+     as done. **External writes are never made by a rule** (`recommend_external_update` only links to the
+     integration actions page), so they can never be repeated.
+6. **User retry.** `POST /v1/rules/{ruleId}/executions/{executionId}/retry` puts a `failed` or `dead_letter`
+   execution back to `pending` with a fresh attempt budget and runs it; the retry is audited. The Rules page lists
+   executions of every rule with per-state counts (`GET /v1/rules/executions?state=&rule_id=`).
+7. **Dry run is untouched:** it never writes an execution, outbox entry or idempotency key.
+
+Error details stored on an execution are the error *code* for API errors and only the exception class otherwise
+(never a message that could carry data from another system).
+
+### Rule limit
+
+The 50-rule limit is enforced atomically: a per-account counter item (`RULECOUNT`, attribute `n`) is incremented with
+the condition `n < 50` **in the same transaction** as the rule put. Concurrent creates at the limit cannot exceed it.
+Accounts created before v0.5.1 get the counter initialised once from their stored rules (conditional put). Rules
+cannot be deleted today (disable them instead); if a delete route is added it must decrement the counter in the same
+transaction.
 
 ## Dry run
 

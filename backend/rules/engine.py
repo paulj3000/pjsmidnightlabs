@@ -1,18 +1,20 @@
-"""Deterministic workflow rules engine.
+"""Deterministic workflow rules engine: matching, planning, performing, dry-run and recommendations.
 
-Flow for one activity event (``on_activity``, called fail-safe from ``activity.service.record_activity``):
+Flow for one activity event (``on_activity``, called fail-safe from ``activity.service.record_activity`` after
+the event and its rule outbox entry were committed in one transaction):
 
 1. Skip events caused by a rule (``origin == "rule"``) and anything recorded while a rule is running
    (loop prevention, depth 1).
 2. Map the event onto catalogue triggers (``catalogue.match_triggers``); most event types map to none
    and cost nothing.
-3. Load the account's enabled rules (one bounded query, at most 50 rules) and keep those whose trigger,
-   project scope and exact-match conditions match.
-4. Per rule: conditional put of the ``rule_id + event_id`` idempotency key (a redelivered event never
-   runs a rule twice), build the action *plan* (reads only), then either
-   * ``mode: automatic`` and a safe action (``notify``, ``reevaluate_blocked``, ``flag_jobs``) -> perform it, or
+3. ``runner.dispatch``: load the account's enabled rules (one bounded query, at most 50 rules), keep those
+   whose trigger, project scope and exact-match conditions match, and create one durable execution record
+   per rule (``RULEEXEC#<rule_id>#<event_id>``, conditional put: a redelivered event never runs a rule twice).
+4. Per execution (claimed with a lease): build the action *plan* (reads only), then either
+   * ``mode: automatic`` and a safe action (``notify``, ``reevaluate_blocked``, ``flag_jobs``) -> perform it
+     with idempotency keys, or
    * otherwise -> store a ``REC#`` recommendation that a user applies or dismisses.
-   The outcome is written to the rule's execution history (``RULEEXEC#``, TTL 90 days).
+   Failures are retried with backoff and finally dead-lettered (see ``runner``).
 
 ``dry_run`` runs steps 2-4 for one rule and one supplied event without any write.
 Applying a recommendation performs the action through the owning service with the *user* as actor.
@@ -21,13 +23,12 @@ Applying a recommendation performs the action through the owning service with th
 from __future__ import annotations
 
 import contextvars
-import logging
 from typing import Any
 
 from activity.service import record_activity, record_audit
 from notifications import store as notifications
 from shared.errors import ApiError
-from shared.logs import get_logger, log
+from shared.logs import get_logger
 from shared.timeutil import now, now_iso, parse_iso
 
 from . import adapters, catalogue, store
@@ -59,12 +60,9 @@ def on_activity(account_id: str, item: dict[str, Any]) -> None:
         event = catalogue.normalize_event(item)
         if not event["event_id"]:
             return
-        token = _IN_RULE.set(True)
-        try:
-            evaluate(account_id, event)
-        finally:
-            _IN_RULE.reset(token)
+        evaluate(account_id, event)
     except Exception:
+        # The outbox entry written with the event (if any) stays: the scheduled processor replays it.
         logger.exception("rules evaluation failed")
 
 
@@ -85,50 +83,12 @@ def matching(rules: list[dict[str, Any]], event: dict[str, Any]) -> list[tuple[d
 
 
 def evaluate(account_id: str, event: dict[str, Any]) -> list[dict[str, Any]]:
-    triggers = catalogue.match_triggers(event)
-    if not triggers:
+    """Fan out one normalized event to durable executions and process them inline (see ``runner``)."""
+    if not catalogue.match_triggers(event):
         return []
-    rules = [store.public_rule(r) for r in store.load_rules(account_id)]
-    results = []
-    for rule, trigger, facts in matching(rules, event):
-        try:
-            result = run_rule(account_id, rule, event, trigger, facts)
-        except Exception as exc:
-            log(logger, logging.WARNING, "rule failed", rule_id=rule.get("rule_id"), error=type(exc).__name__)
-            continue
-        if result:
-            results.append(result)
-    return results
+    from . import runner
 
-
-def run_rule(
-    account_id: str, rule: dict[str, Any], event: dict[str, Any], trigger: str, facts: dict[str, Any]
-) -> dict[str, Any] | None:
-    if not store.claim_execution(account_id, rule["rule_id"], event["event_id"]):
-        return None  # idempotent: this rule already handled this event
-    store.touch_rule(account_id, rule["rule_id"])
-    try:
-        plan = plan_action(account_id, rule, event, trigger, facts)
-    except Exception as exc:
-        return store.record_execution(account_id, rule, event, trigger, "failed", _failure(exc))
-    if plan.get("skip"):
-        return store.record_execution(account_id, rule, event, trigger, "skipped", plan["skip"])
-    if plan["automatic"]:
-        try:
-            result = perform(account_id, plan, actor=f"rule:{rule['rule_id']}", by_user=False)
-        except Exception as exc:
-            return store.record_execution(account_id, rule, event, trigger, "failed", _failure(exc))
-        return store.record_execution(account_id, rule, event, trigger, "applied", plan["title"], result=result)
-    rec = store.create_recommendation(account_id, plan, event)
-    return store.record_execution(
-        account_id, rule, event, trigger, "recommended", plan["title"], recommendation_id=rec["recommendation_id"]
-    )
-
-
-def _failure(exc: Exception) -> str:
-    if isinstance(exc, ApiError):
-        return f"{exc.code}: {exc.message}"[:300]
-    return f"error: {type(exc).__name__}"
+    return runner.dispatch(account_id, event)
 
 
 # ---------------------------------------------------------------- planning (reads only)
@@ -298,7 +258,7 @@ def perform(account_id: str, plan: dict[str, Any], *, actor: str, by_user: bool)
             body=plan.get("description"),
             project_id=plan.get("project_id"),
             link=plan.get("link"),
-            dedupe_key=f"rule:{plan['rule_id']}:{plan.get('event_id')}",
+            idempotency_key=_idem(plan, "notify"),
             origin="rule",
         )
         return {"notification_id": created["notification_id"] if created else None, "suppressed": created is None}
@@ -308,6 +268,13 @@ def perform(account_id: str, plan: dict[str, Any], *, actor: str, by_user: bool)
         return _flag_jobs(account_id, plan, actor)
     target = plan.get("target") or {}
     if action == "recommend_transition":
+        try:
+            current = adapters.get_task(account_id, target["project_id"], target["id"])
+        except ApiError:
+            current = None  # the transition below reports the real error
+        if (current or {}).get("status") == params["to_status"]:
+            # Idempotent: a repeated apply (or a task moved meanwhile) changes nothing.
+            return {"task_id": target["id"], "status": params["to_status"], "already": True}
         task = adapters.transition_task(
             account_id,
             target["project_id"],
@@ -341,6 +308,12 @@ def perform(account_id: str, plan: dict[str, Any], *, actor: str, by_user: bool)
     raise ApiError(409, "not_available", "This action is not available.")
 
 
+def _idem(plan: dict[str, Any], step: str) -> str:
+    """Idempotency key of one side effect of one execution (or of one applied recommendation)."""
+    base = plan.get("idempotency_key") or f"rule:{plan.get('rule_id')}:{plan.get('event_id')}"
+    return f"{base}:{step}"
+
+
 def _reevaluate_blocked(account_id: str, plan: dict[str, Any]) -> dict[str, Any]:
     project_id = plan["project_id"]
     tasks = adapters.load_tasks(account_id, project_id)
@@ -358,6 +331,7 @@ def _reevaluate_blocked(account_id: str, plan: dict[str, Any]) -> dict[str, Any]
                 project_id=project_id,
                 link=_task_link(project_id, task["task_id"]),
                 dedupe_key=f"unblockable:{task['task_id']}",
+                idempotency_key=_idem(plan, f"unblockable:{task['task_id']}"),
                 origin="rule",
             )
     return {"checked": len(blocked), "unblockable_task_ids": ready}
@@ -377,6 +351,7 @@ def _flag_jobs(account_id: str, plan: dict[str, Any], actor: str) -> dict[str, A
             severity="warning",
             actor=actor,
             details={"host_id": host_id, "job_ids": flagged[:50]},
+            dedupe_key=_idem(plan, "flag-activity"),
             origin="rule",
         )
         notifications.notify(
@@ -386,6 +361,7 @@ def _flag_jobs(account_id: str, plan: dict[str, Any], actor: str) -> dict[str, A
             f"{len(flagged)} active job(s) on an offline host need investigation",
             link=f"/infrastructure/hosts/{host_id}",
             dedupe_key=f"flag:{host_id}:{plan.get('event_id')}",
+            idempotency_key=_idem(plan, "flag-notify"),
             origin="rule",
         )
     return {"host_id": host_id, "flagged_job_ids": flagged}
@@ -486,6 +462,7 @@ def apply_recommendation(account_id: str, rec_id: str, actor: str) -> dict[str, 
         "parameters": item.get("parameters") or {},
         "link": item.get("link"),
         "event_id": item.get("event_id"),
+        "idempotency_key": f"rec:{rec_id}",
     }
     try:
         result = perform(account_id, plan, actor=actor, by_user=True)

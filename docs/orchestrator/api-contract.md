@@ -163,6 +163,13 @@ flag_jobs, recommend_external_update`. `mode: "recommend"` (default) or `"automa
 only for `notify`, `reevaluate_blocked`, `flag_jobs`. Idempotency key `rule_id + event_id`; events caused by a rule
 carry `origin: rule` and never trigger rules (loop prevention). Rules are evaluated from `record_activity`
 (fail-safe; never blocks the original request). Rules are project-specific (`project_id`) or account-wide.
+v0.5.1: transactional outbox (`RULEOBX#`, committed with the activity event) and durable executions
+`RULEEXEC#<rule_id>#<event_id>` with `state: pending|processing|completed|failed|dead_letter`, `attempts`,
+`max_attempts`, `next_attempt_at`, `last_error`, `retryable`; at-least-once processing with idempotent actions,
+retries with backoff, dead letter + `rule.failed` notification, lease reconciliation by the every-minute maintenance
+schedule. `GET /v1/rules/executions?state=&rule_id=` (all rules, with `counts`) and
+`POST /v1/rules/{ruleId}/executions/{executionId}/retry` (audited). The 50-rule limit is enforced atomically
+(`RULECOUNT` counter in the same transaction). See [rules](rules-and-recommendations.md#reliability-v051).
 
 Notifications v2 (`notifications/*`, backward compatible with v0.3 computed notifications + dismiss):
 `GET /v1/notifications` adds stored notifications, `unread` flags, filters `project_id`, `severity`, `status`
@@ -171,7 +178,12 @@ Notifications v2 (`notifications/*`, backward compatible with v0.3 computed noti
 Stored: `ACCT#<a>#NTF` / `N#<ulid>` with `dedupe_key` (`NTFKEY#<hash>` conditional put, 1-hour window), TTL 90 days.
 Types: `job.started, job.completed, job.failed, agent.heartbeat_lost, host.offline, job.awaiting_approval,
 job.recovery_required, task.blocked, task.ready_for_qa, qa.failed, defect.critical, github.check_failed,
-github.merge_conflict, sync.failed, milestone.at_risk`. Flood control: at most 100 stored per account per hour.
+github.merge_conflict, sync.failed, milestone.at_risk, rule.notify` + v0.5.1 `agent.failed, budget.threshold,
+budget.exhausted, rule.failed`. Flood control: at most 100 stored per account per hour. v0.5.1: optional
+`idempotency_key` (`NTFIDEM#` guard in the same transaction); optional email through Amazon SES
+(`GET|PUT /v1/notifications/email`, `PUT|DELETE /v1/notifications/email/projects/{projectId}`,
+`GET /v1/notifications/email/deliveries`, `POST /v1/notifications/email/test`), disabled by default and
+`not_configured` until the owner configures SES: see [email notifications](../notifications/email.md).
 
 Project command center (`execution/command_center.py`): `GET /v1/projects/{projectId}/command-center` →
 requirements summary, backlog/active tasks, agents and hosts, active jobs, repositories/branches/PRs, builds,
