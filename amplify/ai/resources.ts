@@ -49,6 +49,20 @@ export const AI_ROUTES: ReadonlyArray<[apigwv2.HttpMethod, string, 'jwt' | 'none
   [apigwv2.HttpMethod.GET, '/v1/ai/projects/{projectId}/knowledge/{docId}', 'jwt'],
   [apigwv2.HttpMethod.PUT, '/v1/ai/projects/{projectId}/knowledge/{docId}', 'jwt'],
   [apigwv2.HttpMethod.DELETE, '/v1/ai/projects/{projectId}/knowledge/{docId}', 'jwt'],
+  // v0.6 PML03 (backend/ai_api/coord_routes.py): Recommendation Center, operating policy, Command Center.
+  [apigwv2.HttpMethod.GET, '/v1/ai/recommendations', 'jwt'],
+  [apigwv2.HttpMethod.GET, '/v1/ai/recommendations/{recommendationId}', 'jwt'],
+  [apigwv2.HttpMethod.POST, '/v1/ai/recommendations/{recommendationId}/approve', 'jwt'],
+  [apigwv2.HttpMethod.POST, '/v1/ai/recommendations/{recommendationId}/reject', 'jwt'],
+  [apigwv2.HttpMethod.POST, '/v1/ai/recommendations/{recommendationId}/apply', 'jwt'],
+  [apigwv2.HttpMethod.POST, '/v1/ai/recommendations/{recommendationId}/dismiss', 'jwt'],
+  [apigwv2.HttpMethod.POST, '/v1/ai/recommendations/{recommendationId}/expire', 'jwt'],
+  [apigwv2.HttpMethod.GET, '/v1/ai/policy', 'jwt'],
+  [apigwv2.HttpMethod.PUT, '/v1/ai/policy', 'jwt'],
+  [apigwv2.HttpMethod.POST, '/v1/ai/command', 'jwt'],
+  [apigwv2.HttpMethod.GET, '/v1/ai/conversations', 'jwt'],
+  [apigwv2.HttpMethod.GET, '/v1/ai/conversations/{conversationId}', 'jwt'],
+  [apigwv2.HttpMethod.DELETE, '/v1/ai/conversations/{conversationId}', 'jwt'],
 ];
 
 /**
@@ -77,6 +91,11 @@ export const AI_WORKER_PLATFORM_ACTIONS = [
 ];
 /** Agents table: read-only, worker only (the context service's agent snapshot, keyed by the run's account). */
 export const AI_WORKER_AGENTS_ACTIONS = ['dynamodb:GetItem'];
+/**
+ * Agents table for the API function (v0.6 Recommendation Center): GetItem only, to validate the reporting agent of an
+ * approved agent-assignment recommendation through the Task Manager's existing check (keyed by the caller's account).
+ */
+export const AI_API_AGENTS_ACTIONS = ['dynamodb:GetItem'];
 /** Secrets Manager under the AI prefix: the API writes/rotates/revokes credentials and never reads a value. */
 export const AI_API_SECRET_ACTIONS = [
   'secretsmanager:CreateSecret',
@@ -217,6 +236,7 @@ export class AiResources extends Construct {
       timeout: 15,
       env: {
         ACCOUNTS_TABLE: accountsTable.tableName,
+        AGENTS_TABLE: agentsTable.tableName,
         COGNITO_CLIENT_ID: userPoolClient.userPoolClientId,
         COGNITO_ISSUER: issuer,
         PML_AI_QUEUE_URL: this.queue.queueUrl,
@@ -236,6 +256,7 @@ export class AiResources extends Construct {
     // ------------------------------------------------------------------ IAM (least privilege + credential boundary)
     platformTable.grant(this.apiFunction, ...AI_API_PLATFORM_ACTIONS);
     accountsTable.grant(this.apiFunction, 'dynamodb:GetItem'); // Cognito sub -> account (read-only)
+    agentsTable.grant(this.apiFunction, ...AI_API_AGENTS_ACTIONS); // assignment check of approved recommendations
     platformTable.grant(this.workerFunction, ...AI_WORKER_PLATFORM_ACTIONS);
     agentsTable.grant(this.workerFunction, ...AI_WORKER_AGENTS_ACTIONS);
     // The API enqueues runs; the worker's consume permissions come with its event source below. Failed messages reach
@@ -283,7 +304,7 @@ export class AiResources extends Construct {
       }),
       new iam.PolicyStatement({
         sid: 'AgentsTableRead',
-        actions: AI_WORKER_AGENTS_ACTIONS,
+        actions: [...new Set([...AI_WORKER_AGENTS_ACTIONS, ...AI_API_AGENTS_ACTIONS])],
         resources: [agentsTable.tableArn],
       }),
       new iam.PolicyStatement({

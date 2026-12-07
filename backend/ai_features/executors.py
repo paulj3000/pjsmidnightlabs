@@ -288,7 +288,6 @@ PLAN_FIELDS = (
     "feature",
     "acceptance_criteria",
     "prerequisites",
-    "case_ids",
     "target_release",
 )
 DEFECT_FIELDS = (
@@ -305,24 +304,42 @@ DEFECT_FIELDS = (
 )
 
 
-def _create_plan(account_id: str, item: dict[str, Any], actor: str) -> dict[str, Any]:
+def _suggested_cases(params: dict[str, Any], description: Any) -> str | None:
+    """Suggested case ids are written into the draft plan's description, not linked: linking cases uses DynamoDB
+    BatchWriteItem, which the AI API role deliberately does not have (v0.6). The owner adds them in the QA Manager."""
+    cases = [str(c)[:64] for c in params.get("case_ids") or [] if isinstance(c, str)][:50]
+    text = str(description or "")
+    if cases:
+        text = (
+            (text + "\n\n" if text else "") + "Suggested test cases (add them in the QA Manager): " + ", ".join(cases)
+        )
+    return text[:5000] or None
+
+
+def _plan(account_id: str, item: dict[str, Any], actor: str, payload: dict[str, Any]) -> dict[str, Any]:
     from qa.plans import create_plan
 
-    payload = _pick(_params(item), PLAN_FIELDS)
+    params = _params(item)
+    payload["description"] = _suggested_cases(params, payload.get("description"))
+    if payload["description"] is None:
+        payload.pop("description")
     payload["status"] = "draft"
     plan = create_plan(account_id, item["project_id"], payload, actor)
-    return _created("qa_plan", plan.get("plan_id"), status=plan.get("status"))
+    out = _created("qa_plan", plan.get("plan_id"), status=plan.get("status"))
+    if params.get("case_ids"):
+        out["note"] = "Draft plan created; the suggested test cases are listed in its description for you to add."
+    return out
+
+
+def _create_plan(account_id: str, item: dict[str, Any], actor: str) -> dict[str, Any]:
+    return _plan(account_id, item, actor, _pick(_params(item), PLAN_FIELDS))
 
 
 def _create_regression_plan(account_id: str, item: dict[str, Any], actor: str) -> dict[str, Any]:
-    from qa.plans import create_plan
-
-    payload = _pick(_params(item), ("name", "description", "case_ids", "priority", "target_release"))
+    payload = _pick(_params(item), ("name", "description", "priority", "target_release"))
     name = str(payload.get("name") or item.get("title") or "Regression tests")
     payload["name"] = (name if name.lower().startswith("regression") else f"Regression: {name}")[:200]
-    payload["status"] = "draft"
-    plan = create_plan(account_id, item["project_id"], payload, actor)
-    return _created("qa_plan", plan.get("plan_id"), status=plan.get("status"), case_count=plan.get("case_count"))
+    return _plan(account_id, item, actor, payload)
 
 
 def _create_defect(account_id: str, item: dict[str, Any], actor: str) -> dict[str, Any]:
@@ -469,6 +486,11 @@ CHECKS: dict[tuple[str, str], Callable[[dict[str, Any]], None]] = {
     ("project_status", "set_status"): _check_project_status,
     ("execution_job", "create_job"): _check_job,
 }
+# Read-only checks of current state, run before the recommendation moves to ``executing``: a refusal here leaves it
+# approved (nothing changed) instead of failed.
+PRECHECKS: dict[tuple[str, str], Callable[[str, dict[str, Any]], Any]] = {
+    ("agent_assignment", "assign_agent"): _resolve_agent,
+}
 WHAT_CHANGES: dict[tuple[str, str], str] = {
     ("task", "create_task"): "A new task '{title}' is created in Backlog (draft).",
     ("requirement", "create_requirement"): "A new draft requirement '{title}' is created.",
@@ -525,6 +547,9 @@ def preflight(account_id: str, item: dict[str, Any]) -> ApiError | None:
         return _external_sync_refusal(account_id, item)
     try:
         check_supported(item)
+        precheck = PRECHECKS.get((str(item.get("kind")), str((item.get("action") or {}).get("type"))))
+        if precheck:
+            precheck(account_id, item)
     except ApiError as err:
         return err
     return None

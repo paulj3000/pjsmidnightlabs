@@ -29,6 +29,7 @@ from boto3.dynamodb.conditions import Key
 from botocore.exceptions import BotoCoreError, ClientError
 
 from accounts.service import find_account_id_for_user, get_account
+from ai_api import coord_routes
 from ai_api import routes as engine_routes
 from ai_api.config import SUPPORTED_PROVIDERS, AiSettings, get_ai_settings, usage_partition
 from shared import db
@@ -179,6 +180,8 @@ ROUTES: dict[str, Route] = {
     "GET /v1/ai/health": Route(health_route, authenticated=False),
     "GET /v1/ai/status": Route(status_route),
     **{key: Route(fn) for key, fn in engine_routes.ROUTES.items()},
+    # v0.6 PML03: Recommendation Center, AI operating policy, Command Center (ai_api/coord_routes.py)
+    **{key: Route(fn) for key, fn in coord_routes.ROUTES.items()},
 }
 
 
