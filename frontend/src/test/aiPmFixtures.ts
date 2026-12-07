@@ -1,5 +1,7 @@
 import { vi } from 'vitest';
 import type { AiApi } from '../services/aiApi';
+// Function-level use only, so the circular import with aiFixtures is safe.
+import { fakeAiApi as baseFakeAiApi } from './aiFixtures';
 import type { AiPmApi } from '../services/aiPmApi';
 import type { AiStatus } from '../types/ai';
 import type {
@@ -288,6 +290,7 @@ export function fakeAiApi(
   configured = true,
 ): AiApi {
   return {
+    ...baseFakeAiApi(),
     configured,
     getAiStatus: vi.fn().mockResolvedValue(sampleAiStatus(status)),
     pm: fakePmApi(pm),

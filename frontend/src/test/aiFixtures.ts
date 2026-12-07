@@ -1,5 +1,6 @@
 import { vi } from 'vitest';
 import type { AiApi } from '../services/aiApi';
+import { fakePmApi } from './aiPmFixtures';
 import type { AiStatus } from '../types/ai';
 import type {
   AiPolicy,
@@ -259,6 +260,7 @@ export function fakeAiApi(overrides: Partial<AiApi> = {}): AiApi {
   const notImplemented = () => vi.fn().mockRejectedValue(new Error('not mocked'));
   return {
     configured: true,
+    pm: fakePmApi(),
     getAiStatus: vi.fn().mockResolvedValue(sampleAiStatus()),
     listRecommendations: vi.fn().mockResolvedValue({
       data: { items: [sampleRecommendation()], mode: 'assisted' },
