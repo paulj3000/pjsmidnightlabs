@@ -30,6 +30,77 @@ Least-privilege IAM per function (no `Scan`, no wildcard tables), SQS/DynamoDB e
 policy, private S3 (legacy bucket untouched), CORS restricted to configured origins, stage throttling + per-account
 rate limits/quotas, deletion protection/PITR in prod, alarms on errors and DLQ.
 
+## v0.2: GitHub integration, projects and activity
+
+### GitHub App, least privilege, no PATs
+* GitHub access is only through a GitHub App ([setup](../github/github-app-setup.md)). Personal access tokens are
+  never requested, accepted or stored.
+* The App requests **read-only** repository permissions (Metadata, Contents, Pull requests, Issues, Checks, Actions)
+  and no organization/account permissions. Every API call the platform makes is a `GET`, except the two
+  authentication calls (`POST /app/installations/{id}/access_tokens`, `POST /login/oauth/access_token`).
+* Users choose which repositories the App can read on GitHub, then which of those to track (default limit 100 per
+  account, `PML_MAX_REPOSITORIES_PER_ACCOUNT`).
+
+### Credentials
+| Credential | Handling |
+| --- | --- |
+| App private key, client secret, webhook secret, state secret | Only in Secrets Manager (`pjsmidnightlabs/prod/github-app` in prod); read at runtime by the dashboard, webhook and processor Lambdas; cached in memory ≤ 5 min; never logged, never returned by the API, never in `amplify_outputs.json` |
+| App JWT | RS256, 9-minute lifetime, signed in-process (PKCS#1 v1.5 with RSA blinding and a verify-after-sign fault check); keys < 2048 bits rejected |
+| Installation tokens | Short-lived GitHub tokens kept only in Lambda memory, dropped 5 min before expiry or on `401`; never persisted, logged or sent to the browser |
+| User OAuth token | Used once during connect to list the user's installations, then discarded |
+| Local fake config (`GITHUB_APP_CONFIG`) | Honoured only when `PML_ENVIRONMENT` is `local`/`test`; non-HTTPS GitHub URLs are refused outside local |
+
+### Connect flow
+* The `state` in the install/authorize URL is HMAC-SHA-256 signed (`state_secret`, falling back to the webhook
+  secret), bound to the caller's account id, carries a random nonce and expires after 30 minutes; it is checked with
+  a constant-time compare and rejected for any other account (`403 invalid_state`).
+* An installation is claimed only if GitHub lists it for the authorizing user (`GET /user/installations`) and it
+  belongs to this App, so guessing an installation id does not help.
+* Ownership is a conditional write on `GHINST#<id>`: an installation belongs to exactly one account
+  (`409 installation_claimed` otherwise).
+
+### Webhooks
+`POST /v1/github/webhook` has no authorizer; deliveries are authenticated by `X-Hub-Signature-256` (HMAC-SHA-256 of
+the raw body, constant-time compare) before parsing, with size limits, header validation and an event allow-list.
+Payloads are compacted (most URLs and noisy fields dropped, text truncated) before queueing; the function never logs
+headers or payloads. Signature failures are counted and alarmed. Details: [webhooks.md](../github/webhooks.md).
+
+### Tenant isolation
+* Every customer item in `pml-platform` lives under `ACCT#<account_id>…`; every query is built from the account the
+  Cognito authorizer resolved, never from client input. Foreign project/repository/agent ids return 404.
+* Webhook deliveries are attributed only through the installation ownership record; the repository must belong to the
+  same account **and** installation and be tracked, otherwise the delivery is dropped (`ignored`) and stores nothing.
+* Pagination cursors are opaque base64 JSON with a version and type and **no** account or key material. Offset
+  cursors (`decode_offset_cursor`) must be a non-negative integer below a per-endpoint maximum; message cursors must be
+  a ULID. Cursors are not signed: tampering can only move within the caller's own data.
+
+### Rendering (XSS)
+GitHub text (titles, commit messages, comments, branch names) is stored as inert data and rendered as React text.
+External links are rendered only for `https://` URLs (`ExternalLink`) with `rel="noopener noreferrer"`; activity
+event URLs are stored only if they start with `https://`; push "compare" links only for `https://github.com/`.
+
+### IAM (per function, from `amplify/pml/resources.ts`)
+| Function | Grants |
+| --- | --- |
+| `github-webhook` | Read the App secret; `sqs:SendMessage` on the GitHub queue. No DynamoDB access |
+| `github-processor` | Platform table Get/Put/Update/Delete/Query/BatchWrite; read the App secret; send to GitHub queue and GitHub DLQ |
+| `github-reconcile` | Platform table `Query`; send to the GitHub queue. No secret access |
+| `dashboard` | Platform table Get/Put/Update/Delete/Query; read the App secret; send to the GitHub queue |
+| `processor` (agent reports) | Platform table Get/Put/Update/Query (activity, executions, hosts) |
+
+No function has `Scan`; the reconcile job enumerates installations through the sparse `gsi1` index.
+
+### Audit and activity
+Security-relevant user actions are written to an append-only audit log (`ACCT#<a>#AUDIT`, retention
+`PML_AUDIT_RETENTION_DAYS`, default 730 days): installation connected/disconnected, repository tracked/untracked/
+refreshed, plus project changes. GitHub-side changes (uninstall, access removed, suspension) appear in the activity
+log (`PML_ACTIVITY_RETENTION_DAYS`, default 365 days).
+
+### Revocation
+Uninstalling the App on GitHub, removing repositories from it, or disconnecting in the dashboard revokes the affected
+repositories and purges their synchronized GitHub data. Disconnecting in the dashboard does not uninstall the App on
+GitHub; users should uninstall it there to remove GitHub-side access.
+
 ## Known limitations / recommendations
 * Configure SES for Cognito; consider MFA (TOTP) and advanced security features for production.
 * Consider AWS WAF on the API (IP rate rules) if abuse appears.

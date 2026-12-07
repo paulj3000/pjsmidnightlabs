@@ -254,6 +254,390 @@ paths:
       responses:
         '200': { description: Revoked key, content: { application/json: { schema: { type: object, properties: { success: { const: true }, data: { $ref: '#/components/schemas/ApiKey' } } } } } }
         '404': { $ref: '#/components/responses/Error' }
+  # ------------------------------------------------------------------ v0.2
+  /v1/overview:
+    get:
+      tags: [Overview]
+      summary: Development dashboard (agents, pull requests, builds, warnings, recent activity)
+      parameters:
+        - { name: project_id, in: query, schema: { type: string } }
+        - { name: repo_id, in: query, schema: { type: string } }
+        - { name: agent_id, in: query, schema: { type: string } }
+      responses:
+        '200': { description: Overview, content: { application/json: { schema: { $ref: '#/components/schemas/OverviewResponse' } } } }
+  /v1/agents/{agentId}/correlation:
+    get:
+      tags: [Agents]
+      summary: Agent with GitHub correlation, warnings, related GitHub activity and projects
+      parameters: [{ $ref: '#/components/parameters/AgentId' }]
+      responses:
+        '200':
+          description: Agent correlation
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { const: true }
+                  data:
+                    type: object
+                    properties:
+                      agent: { $ref: '#/components/schemas/Agent' }
+                      correlation: { $ref: '#/components/schemas/Correlation' }
+                      related_github_activity: { type: array, maxItems: 15, items: { $ref: '#/components/schemas/ActivityEvent' } }
+                      projects: { type: array, items: { $ref: '#/components/schemas/ProjectRef' } }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/agents/{agentId}/executions:
+    get:
+      tags: [Agents]
+      summary: Up to 50 executions (grouped by session_id or execution.started_at), most recently updated first
+      parameters: [{ $ref: '#/components/parameters/AgentId' }]
+      responses:
+        '200': { description: Executions, content: { application/json: { schema: { type: object, properties: { success: { const: true }, data: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/Execution' } } } } } } } } }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/projects:
+    get:
+      tags: [Projects]
+      summary: List projects
+      parameters:
+        - { name: status, in: query, description: Comma-separated project statuses, schema: { type: string } }
+        - { name: include_archived, in: query, description: Ignored when status is set, schema: { type: string, enum: ['1', 'true'] } }
+        - { name: q, in: query, description: Name/description substring, schema: { type: string, maxLength: 200 } }
+        - { name: repo_id, in: query, schema: { type: string } }
+        - { name: agent_id, in: query, schema: { type: string } }
+        - { name: sort, in: query, schema: { type: string, enum: [name, updated, created, status], default: updated } }
+        - { $ref: '#/components/parameters/Order' }
+        - { $ref: '#/components/parameters/Limit200' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200':
+          description: Projects page
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { const: true }
+                  data:
+                    type: object
+                    properties:
+                      items: { type: array, items: { $ref: '#/components/schemas/Project' } }
+                      statuses: { type: array, items: { $ref: '#/components/schemas/ProjectStatus' } }
+                  pagination: { $ref: '#/components/schemas/Pagination' }
+        '400': { $ref: '#/components/responses/Error' }
+    post:
+      tags: [Projects]
+      summary: Create a project
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/ProjectInput'
+                - { type: object, required: [name] }
+      responses:
+        '201': { $ref: '#/components/responses/ProjectResult' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/projects/{projectId}:
+    get:
+      tags: [Projects]
+      summary: Get a project
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+      responses:
+        '200': { $ref: '#/components/responses/ProjectResult' }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [Projects]
+      summary: Update a project (null or empty string clears an optional field)
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/ProjectInput'
+                - type: object
+                  properties:
+                    expected_version: { type: integer, minimum: 1, description: Optimistic concurrency; 409 version_conflict when stale }
+      responses:
+        '200': { $ref: '#/components/responses/ProjectResult' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/projects/{projectId}/archive:
+    post:
+      tags: [Projects]
+      summary: Archive a project (status archived)
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+      responses:
+        '200': { $ref: '#/components/responses/ProjectResult' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /v1/projects/{projectId}/overview:
+    get:
+      tags: [Projects]
+      summary: Project detail page (repositories, agents, branches, PRs, issues, builds, warnings, summary)
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+      responses:
+        '200': { description: Project overview, content: { application/json: { schema: { $ref: '#/components/schemas/ProjectOverviewResponse' } } } }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/projects/{projectId}/repositories/{repoId}:
+    put:
+      tags: [Projects]
+      summary: Link a tracked repository to the project (max 50)
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/RepoId' }]
+      responses:
+        '200': { $ref: '#/components/responses/ProjectResult' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [Projects]
+      summary: Unlink a repository
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/RepoId' }]
+      responses:
+        '200': { $ref: '#/components/responses/ProjectResult' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/projects/{projectId}/agents/{agentId}:
+    put:
+      tags: [Projects]
+      summary: Link an agent to the project (max 200)
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/AgentId' }]
+      responses:
+        '200': { $ref: '#/components/responses/ProjectResult' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [Projects]
+      summary: Unlink an agent
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/AgentId' }]
+      responses:
+        '200': { $ref: '#/components/responses/ProjectResult' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/activity:
+    get:
+      tags: [Activity]
+      summary: Unified activity timeline, newest first (heartbeats excluded by default)
+      parameters:
+        - { $ref: '#/components/parameters/From' }
+        - { $ref: '#/components/parameters/To' }
+        - { name: q, in: query, schema: { type: string, maxLength: 200 } }
+        - { name: type, in: query, description: Comma-separated type prefixes (max 10), schema: { type: string } }
+        - { name: category, in: query, description: Comma-separated categories, schema: { type: string, example: 'agent,github' } }
+        - { name: severity, in: query, description: Comma-separated severities, schema: { type: string, example: 'warning,error' } }
+        - { name: project_id, in: query, schema: { type: string } }
+        - { name: repo_id, in: query, schema: { type: string } }
+        - { name: agent_id, in: query, schema: { type: string } }
+        - { name: include_heartbeats, in: query, schema: { type: string, enum: ['1', 'true'] } }
+        - { $ref: '#/components/parameters/Limit200' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200':
+          description: Activity page
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { const: true }
+                  data: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/ActivityEvent' } } } }
+                  pagination: { $ref: '#/components/schemas/Pagination' }
+        '400': { $ref: '#/components/responses/Error' }
+  /v1/audit:
+    get:
+      tags: [Activity]
+      summary: Audit log of user changes, newest first
+      parameters:
+        - { $ref: '#/components/parameters/Limit200' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200':
+          description: Audit page
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { const: true }
+                  data: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/AuditEvent' } } } }
+                  pagination: { $ref: '#/components/schemas/Pagination' }
+  /v1/github:
+    get:
+      tags: [GitHub]
+      summary: GitHub App status, connected installations and signed install/authorize URLs
+      responses:
+        '200': { description: GitHub status, content: { application/json: { schema: { type: object, properties: { success: { const: true }, data: { $ref: '#/components/schemas/GitHubStatus' } } } } } }
+  /v1/github/installations:
+    post:
+      tags: [GitHub]
+      summary: Claim installations after the GitHub callback (OAuth-verified)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code, state]
+              properties:
+                code: { type: string, minLength: 1, maxLength: 256 }
+                state: { type: string, maxLength: 512 }
+                installation_id: { type: [integer, string], description: Optional; restricts the claim to this installation }
+                setup_action: { type: string }
+      responses:
+        '201':
+          description: Connection result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { const: true }
+                  data:
+                    type: object
+                    properties:
+                      connected: { type: array, items: { type: integer } }
+                      skipped: { type: array, items: { type: object, properties: { installation_id: { type: integer }, reason: { type: string, enum: [connected_to_another_account] } } } }
+                      installations: { type: array, items: { $ref: '#/components/schemas/GitHubInstallation' } }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /v1/github/installations/{installationId}:
+    delete:
+      tags: [GitHub]
+      summary: Disconnect an installation (its repositories stop syncing; synchronised data is purged)
+      parameters: [{ $ref: '#/components/parameters/InstallationId' }]
+      responses:
+        '200': { description: Disconnected, content: { application/json: { schema: { type: object, properties: { success: { const: true }, data: { type: object, properties: { installation_id: { type: integer }, status: { const: disconnected }, repositories_revoked: { type: integer } } } } } } } }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/github/installations/{installationId}/refresh:
+    post:
+      tags: [GitHub]
+      summary: Re-read the repositories the installation can access
+      parameters: [{ $ref: '#/components/parameters/InstallationId' }]
+      responses:
+        '200': { $ref: '#/components/responses/RepositoryList' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /v1/github/repositories:
+    get:
+      tags: [GitHub]
+      summary: List repositories
+      parameters:
+        - { name: scope, in: query, schema: { type: string, enum: [tracked, available, all], default: tracked } }
+        - { name: q, in: query, schema: { type: string, maxLength: 200 } }
+      responses:
+        '200': { $ref: '#/components/responses/RepositoryList' }
+        '400': { $ref: '#/components/responses/Error' }
+    post:
+      tags: [GitHub]
+      summary: Track repositories (queues an initial sync)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [repo_ids]
+              properties:
+                repo_ids: { type: array, minItems: 1, maxItems: 50, items: { type: [string, integer] } }
+      responses:
+        '202': { description: Tracked, content: { application/json: { schema: { type: object, properties: { success: { const: true }, data: { type: object, properties: { tracked: { type: array, items: { type: string } } } } } } } } }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/github/repositories/{repoId}:
+    get:
+      tags: [GitHub]
+      summary: Repository summary with counts and latest workflow run
+      parameters: [{ $ref: '#/components/parameters/RepoId' }]
+      responses:
+        '200': { description: Repository summary, content: { application/json: { schema: { type: object, properties: { success: { const: true }, data: { $ref: '#/components/schemas/RepositorySummary' } } } } } }
+        '404': { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [GitHub]
+      summary: Stop tracking (synchronised data is purged asynchronously)
+      parameters: [{ $ref: '#/components/parameters/RepoId' }]
+      responses:
+        '200': { description: Repository, content: { application/json: { schema: { type: object, properties: { success: { const: true }, data: { $ref: '#/components/schemas/Repository' } } } } } }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/github/repositories/{repoId}/sync:
+    post:
+      tags: [GitHub]
+      summary: Queue a manual sync (at most once per 60 s)
+      parameters: [{ $ref: '#/components/parameters/RepoId' }]
+      responses:
+        '202': { description: Queued, content: { application/json: { schema: { type: object, properties: { success: { const: true }, data: { $ref: '#/components/schemas/Repository' } } } } } }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /v1/github/repositories/{repoId}/pulls/{number}:
+    get:
+      tags: [GitHub]
+      summary: One pull request with checks and review state
+      parameters:
+        - { $ref: '#/components/parameters/RepoId' }
+        - { name: number, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200': { description: Pull request, content: { application/json: { schema: { type: object, properties: { success: { const: true }, data: { $ref: '#/components/schemas/PullRequest' } } } } } }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/github/repositories/{repoId}/{resource}:
+    get:
+      tags: [GitHub]
+      summary: Synchronised repository data
+      parameters:
+        - { $ref: '#/components/parameters/RepoId' }
+        - { name: resource, in: path, required: true, schema: { type: string, enum: [branches, commits, pulls, issues, runs, checks, releases, tags, contributors, workflows] } }
+        - { name: state, in: query, description: 'pulls/issues (default open)', schema: { type: string, enum: [open, closed, all] } }
+        - { name: branch, in: query, description: commits, runs, schema: { type: string } }
+        - { name: draft, in: query, description: pulls, schema: { type: string, enum: ['true', 'false'] } }
+        - { name: status, in: query, description: runs, schema: { type: string } }
+        - { name: conclusion, in: query, description: runs, schema: { type: string } }
+        - { name: sha, in: query, description: 'checks (required, 7-40 hex characters)', schema: { type: string, pattern: '^[0-9a-f]{7,40}$' } }
+        - { $ref: '#/components/parameters/Limit200' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200':
+          description: Page of items (shape depends on resource; see docs/architecture/entities.md)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { const: true }
+                  data: { type: object, properties: { items: { type: array, items: { type: object } } } }
+                  pagination: { $ref: '#/components/schemas/Pagination' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/github/webhook:
+    post:
+      tags: [GitHub]
+      summary: GitHub webhook receiver (called by GitHub; authenticated by X-Hub-Signature-256)
+      security: []
+      parameters:
+        - { name: X-GitHub-Event, in: header, required: true, schema: { type: string, pattern: '^[a-z_]{1,64}$' } }
+        - { name: X-GitHub-Delivery, in: header, required: true, schema: { type: string, pattern: '^[0-9a-fA-F-]{8,64}$' } }
+        - { name: X-Hub-Signature-256, in: header, required: true, description: 'sha256=<hex HMAC-SHA256 of the raw body>', schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        '200': { description: 'ping: {"success": true, "status": "pong"}' }
+        '202':
+          description: Accepted (queued) or ignored (unsupported event)
+          content:
+            application/json:
+              schema: { type: object, properties: { success: { const: true }, status: { type: string, enum: [accepted, ignored] } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
 components:
   securitySchemes:
     apiKey:
@@ -276,6 +660,9 @@ components:
     Limit100: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
     Limit200: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
     Cursor: { name: cursor, in: query, description: Opaque cursor from pagination.next_cursor, schema: { type: string, maxLength: 512 } }
+    ProjectId: { name: projectId, in: path, required: true, schema: { type: string, pattern: '^prj_[0-9a-z]{26}$' } }
+    RepoId: { name: repoId, in: path, required: true, description: GitHub repository id, schema: { type: string, pattern: '^[0-9]{1,20}$' } }
+    InstallationId: { name: installationId, in: path, required: true, schema: { type: string, pattern: '^[0-9]{1,20}$' } }
   responses:
     Error:
       description: Error
@@ -302,6 +689,16 @@ components:
                 properties:
                   items: { type: array, items: { $ref: '#/components/schemas/Message' } }
               pagination: { $ref: '#/components/schemas/Pagination' }
+    ProjectResult:
+      description: Project
+      content:
+        application/json:
+          schema: { type: object, properties: { success: { const: true }, data: { $ref: '#/components/schemas/Project' } } }
+    RepositoryList:
+      description: Repositories
+      content:
+        application/json:
+          schema: { type: object, properties: { success: { const: true }, data: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/Repository' } } } } } }
   schemas:
     JsonObject:
       type: object
@@ -455,3 +852,362 @@ components:
           properties:
             api_key: { type: string, description: Full key. Returned only once. }
             previous_key: { $ref: '#/components/schemas/ApiKey' }
+    # ---------------------------------------------------------------- v0.2
+    AgentStatus:
+      type: string
+      enum: [unknown, online, offline, idle, assigned, working, testing, reviewing, blocked, completed, failed]
+    Connectivity:
+      type: string
+      enum: [online, late, offline, unknown]
+    HostContext:
+      type: object
+      additionalProperties: false
+      properties:
+        hostname: { type: string, maxLength: 253 }
+        os: { type: string, minLength: 1, maxLength: 100 }
+    AiContext:
+      type: object
+      additionalProperties: false
+      properties:
+        provider: { type: string, minLength: 1, maxLength: 64 }
+        model: { type: string, minLength: 1, maxLength: 128 }
+    GitContext:
+      type: object
+      additionalProperties: false
+      properties:
+        repository: { type: string, description: 'owner/name (https://github.com/ prefix and .git suffix are stripped)' }
+        branch: { type: string, maxLength: 255, description: 'refs/heads/ prefix is stripped' }
+        commit_sha: { type: string, pattern: '^[0-9a-fA-F]{7,40}$' }
+        pull_request: { type: [integer, string], description: 'Positive integer; "#42" accepted' }
+        issue: { type: [integer, string], description: 'Positive integer; "#7" accepted' }
+    ExecutionContext:
+      type: object
+      additionalProperties: false
+      properties:
+        started_at: { type: string, format: date-time }
+        completed_at: { type: string, format: date-time, description: Must not be earlier than started_at }
+    Execution:
+      type: object
+      properties:
+        execution_key: { type: string, description: 'session_id, or "start:<started_at>"' }
+        session_id: { type: [string, 'null'] }
+        assignment: { type: [string, 'null'] }
+        status: { oneOf: [{ $ref: '#/components/schemas/AgentStatus' }, { type: 'null' }] }
+        reported_status: { type: [string, 'null'] }
+        started_at: { type: [string, 'null'] }
+        completed_at: { type: [string, 'null'] }
+        updated_at: { type: [string, 'null'] }
+        last_message: { type: [string, 'null'] }
+        hostname: { type: [string, 'null'] }
+        project_ids: { type: array, items: { type: string } }
+        git: { oneOf: [{ $ref: '#/components/schemas/GitContext' }, { type: 'null' }] }
+        ai: { oneOf: [{ $ref: '#/components/schemas/AiContext' }, { type: 'null' }] }
+    ProjectStatus:
+      type: string
+      enum: [planning, active_development, testing, ready_for_release, production, on_hold, archived]
+    ProjectSettings:
+      type: object
+      additionalProperties: false
+      properties:
+        heartbeat_warning_minutes: { type: integer, minimum: 1, maximum: 1440, default: 5 }
+        heartbeat_offline_minutes: { type: integer, minimum: 1, maximum: 10080, default: 15, description: Must be >= heartbeat_warning_minutes }
+        branch_inactive_days: { type: integer, minimum: 1, maximum: 365, default: 7 }
+        review_waiting_hours: { type: integer, minimum: 1, maximum: 720, default: 24 }
+    ProjectInput:
+      type: object
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100, description: Unique per account (case-insensitive) }
+        description: { type: [string, 'null'], maxLength: 5000 }
+        status: { $ref: '#/components/schemas/ProjectStatus' }
+        owner: { type: [string, 'null'], maxLength: 200 }
+        default_development_branch: { type: [string, 'null'] }
+        default_production_branch: { type: [string, 'null'] }
+        website_url: { type: [string, 'null'], format: uri, maxLength: 2048 }
+        development_url: { type: [string, 'null'], format: uri, maxLength: 2048 }
+        production_url: { type: [string, 'null'], format: uri, maxLength: 2048 }
+        metadata:
+          type: [object, 'null']
+          maxProperties: 50
+          propertyNames: { pattern: '^[A-Za-z0-9_.-]{1,64}$' }
+          additionalProperties: { type: [string, number], maxLength: 500 }
+        settings: { $ref: '#/components/schemas/ProjectSettings' }
+    Project:
+      type: object
+      properties:
+        project_id: { type: string }
+        account_id: { type: string }
+        name: { type: string }
+        description: { type: [string, 'null'] }
+        status: { $ref: '#/components/schemas/ProjectStatus' }
+        owner: { type: [string, 'null'] }
+        default_development_branch: { type: [string, 'null'] }
+        default_production_branch: { type: [string, 'null'] }
+        website_url: { type: [string, 'null'] }
+        development_url: { type: [string, 'null'] }
+        production_url: { type: [string, 'null'] }
+        metadata: { type: object, additionalProperties: { type: string } }
+        settings: { $ref: '#/components/schemas/ProjectSettings' }
+        repository_ids: { type: array, items: { type: string } }
+        agent_ids: { type: array, items: { type: string } }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        archived_at: { type: [string, 'null'] }
+        created_by: { type: [string, 'null'] }
+        version: { type: integer }
+    ProjectRef:
+      type: object
+      properties:
+        project_id: { type: string }
+        name: { type: string }
+        status: { $ref: '#/components/schemas/ProjectStatus' }
+    GitHubInstallation:
+      type: object
+      properties:
+        installation_id: { type: integer }
+        account_login: { type: [string, 'null'] }
+        account_type: { type: [string, 'null'] }
+        html_url: { type: [string, 'null'] }
+        repository_selection: { type: [string, 'null'] }
+        status: { type: string, enum: [active, suspended, disconnected, revoked] }
+        permissions: { type: object, additionalProperties: { type: string } }
+        connected_at: { type: [string, 'null'] }
+        updated_at: { type: [string, 'null'] }
+    GitHubStatus:
+      type: object
+      properties:
+        configured: { type: boolean }
+        webhooks_enabled: { type: boolean }
+        app_slug: { type: [string, 'null'] }
+        installations: { type: array, items: { $ref: '#/components/schemas/GitHubInstallation' } }
+        install_url: { type: [string, 'null'] }
+        authorize_url: { type: [string, 'null'] }
+        setup_hint: { type: string, description: Present only when the App is not configured }
+    Repository:
+      type: object
+      properties:
+        repo_id: { type: string }
+        installation_id: { type: integer }
+        full_name: { type: string }
+        name: { type: string }
+        owner: { type: string }
+        private: { type: boolean }
+        html_url: { type: [string, 'null'] }
+        description: { type: [string, 'null'] }
+        default_branch: { type: [string, 'null'] }
+        archived: { type: boolean }
+        language: { type: [string, 'null'] }
+        pushed_at: { type: [string, 'null'] }
+        tracked: { type: boolean }
+        access: { type: string, enum: [active, revoked] }
+        sync_status: { type: string, enum: [never, queued, syncing, ok, error, rate_limited, revoked] }
+        last_synced_at: { type: [string, 'null'] }
+        last_sync_error: { type: [string, 'null'] }
+        sync_retry_at: { type: [string, 'null'] }
+        last_event_at: { type: [string, 'null'] }
+    RepositorySummary:
+      allOf:
+        - $ref: '#/components/schemas/Repository'
+        - type: object
+          properties:
+            counts:
+              type: object
+              properties:
+                branches: { type: integer }
+                open_pull_requests: { type: integer }
+                draft_pull_requests: { type: integer }
+                closed_pull_requests: { type: integer }
+                open_issues: { type: integer }
+                closed_issues: { type: integer }
+            latest_run: { oneOf: [{ $ref: '#/components/schemas/WorkflowRun' }, { type: 'null' }] }
+    WorkflowRun:
+      type: object
+      properties:
+        run_id: { type: integer }
+        name: { type: [string, 'null'] }
+        display_title: { type: [string, 'null'] }
+        workflow_id: { type: [integer, 'null'] }
+        run_number: { type: [integer, 'null'] }
+        run_attempt: { type: [integer, 'null'] }
+        event: { type: [string, 'null'] }
+        status: { type: [string, 'null'] }
+        conclusion: { type: [string, 'null'] }
+        head_branch: { type: [string, 'null'] }
+        head_sha: { type: [string, 'null'] }
+        html_url: { type: [string, 'null'] }
+        created_at: { type: [string, 'null'] }
+        updated_at: { type: [string, 'null'] }
+        actor: { type: [string, 'null'] }
+    ChecksState:
+      type: object
+      properties:
+        state: { type: string, enum: [success, failure, pending, unknown] }
+        total: { type: integer }
+        failed: { type: integer }
+        pending: { type: integer }
+        passed: { type: integer }
+    ReviewState:
+      type: object
+      properties:
+        decision: { type: string, enum: [approved, changes_requested, review_required] }
+        approvals: { type: integer }
+        changes_requested: { type: integer }
+        requested: { type: integer }
+        reviews: { type: integer }
+    PullRequest:
+      type: object
+      properties:
+        number: { type: integer }
+        title: { type: [string, 'null'] }
+        state: { type: string, enum: [open, closed] }
+        draft: { type: boolean }
+        merged: { type: boolean }
+        merged_at: { type: [string, 'null'] }
+        closed_at: { type: [string, 'null'] }
+        created_at: { type: [string, 'null'] }
+        updated_at: { type: [string, 'null'] }
+        author: { type: [string, 'null'] }
+        head_ref: { type: [string, 'null'] }
+        head_sha: { type: [string, 'null'] }
+        base_ref: { type: [string, 'null'] }
+        html_url: { type: [string, 'null'] }
+        mergeable: { type: [boolean, 'null'] }
+        mergeable_state: { type: [string, 'null'] }
+        requested_reviewers: { type: array, items: { type: string } }
+        labels: { type: array, items: { type: string } }
+        merge_state: { type: string, enum: [conflicts, clean, blocked, behind, draft, unknown] }
+        checks: { oneOf: [{ $ref: '#/components/schemas/ChecksState' }, { type: 'null' }] }
+        review: { oneOf: [{ $ref: '#/components/schemas/ReviewState' }, { type: 'null' }] }
+    Severity:
+      type: string
+      enum: [debug, info, success, warning, error]
+    ActivityEvent:
+      type: object
+      properties:
+        event_id: { type: string, description: ULID (time ordered) }
+        occurred_at: { type: string, format: date-time }
+        type: { type: string, example: github.pull_request.merged }
+        category: { type: string, description: First segment of type }
+        severity: { $ref: '#/components/schemas/Severity' }
+        title: { type: string }
+        summary: { type: [string, 'null'] }
+        project_ids: { type: array, items: { type: string } }
+        repo_id: { type: [string, 'null'] }
+        repo_name: { type: [string, 'null'] }
+        agent_id: { type: [string, 'null'] }
+        agent_name: { type: [string, 'null'] }
+        actor: { type: [string, 'null'] }
+        url: { type: [string, 'null'] }
+        details: { type: [object, 'null'], description: 'Free-form; always carries schema_version' }
+    AuditEvent:
+      type: object
+      properties:
+        event_id: { type: string }
+        occurred_at: { type: string, format: date-time }
+        actor: { type: string }
+        action: { type: string, example: project.updated }
+        target_type: { type: string }
+        target_id: { type: [string, 'null'] }
+        details: { type: [object, 'null'] }
+    Warning:
+      type: object
+      required: [code, severity, message]
+      properties:
+        code:
+          type: string
+          enum: [heartbeat_lost, agent_blocked, agent_failed, insufficient_information, repository_not_connected, completed_without_push, status_inconsistent, pr_checks_failing, pr_merge_conflicts, pr_awaiting_review, pr_changes_requested, branch_inactive]
+        severity: { type: string, enum: [error, warning, info, debug] }
+        message: { type: string }
+        agent_id: { type: string }
+        repo_id: { type: string }
+        pr_number: { type: integer }
+        branch: { type: string }
+        url: { type: string }
+    MatchLabel:
+      type: string
+      enum: [explicit, derived, not_found, not_connected, not_reported]
+    Correlation:
+      type: object
+      properties:
+        repository: { oneOf: [{ $ref: '#/components/schemas/Repository' }, { type: 'null' }] }
+        branch: { type: [object, 'null'] }
+        commit: { type: [object, 'null'] }
+        pull_request: { oneOf: [{ $ref: '#/components/schemas/PullRequest' }, { type: 'null' }] }
+        issue: { type: [object, 'null'] }
+        workflow_runs: { type: array, maxItems: 10, items: { type: object } }
+        match:
+          type: object
+          properties:
+            repository: { $ref: '#/components/schemas/MatchLabel' }
+            branch: { $ref: '#/components/schemas/MatchLabel' }
+            commit: { $ref: '#/components/schemas/MatchLabel' }
+            pull_request: { $ref: '#/components/schemas/MatchLabel' }
+            issue: { $ref: '#/components/schemas/MatchLabel' }
+        warnings: { type: array, items: { $ref: '#/components/schemas/Warning' } }
+        project_ids: { type: array, items: { type: string } }
+    BuildRun:
+      type: object
+      properties:
+        repo_id: { type: string }
+        repo_name: { type: [string, 'null'] }
+        run_id: { type: integer }
+        name: { type: [string, 'null'] }
+        conclusion: { type: [string, 'null'] }
+        head_branch: { type: [string, 'null'] }
+        html_url: { type: [string, 'null'] }
+        updated_at: { type: [string, 'null'] }
+        run_number: { type: [integer, 'null'] }
+    OverviewResponse:
+      type: object
+      properties:
+        success: { const: true }
+        data:
+          type: object
+          properties:
+            generated_at: { type: string, format: date-time }
+            filters: { type: object, properties: { project_id: { type: [string, 'null'] }, repo_id: { type: [string, 'null'] }, agent_id: { type: [string, 'null'] } } }
+            totals:
+              type: object
+              additionalProperties: { type: integer }
+              description: projects, active_projects, connected_repositories, agents, agents_online, agents_working, agents_idle, agents_blocked, agents_offline, agents_failed, open_pull_requests, pull_requests_awaiting_review, builds_passing, builds_failing, builds_other
+            attention: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/Warning' } }
+            recent_activity: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/ActivityEvent' } }
+            builds: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/BuildRun' } }
+            options:
+              type: object
+              properties:
+                projects: { type: array, items: { $ref: '#/components/schemas/ProjectRef' } }
+                repositories: { type: array, items: { type: object, properties: { repo_id: { type: string }, full_name: { type: string } } } }
+                agents: { type: array, items: { type: object, properties: { agent_id: { type: string }, agent_name: { type: string } } } }
+    ProjectOverviewResponse:
+      type: object
+      properties:
+        success: { const: true }
+        data:
+          type: object
+          properties:
+            project: { $ref: '#/components/schemas/Project' }
+            settings: { $ref: '#/components/schemas/ProjectSettings' }
+            repositories: { type: array, items: { $ref: '#/components/schemas/Repository' } }
+            agents:
+              type: array
+              items:
+                allOf:
+                  - $ref: '#/components/schemas/Agent'
+                  - type: object
+                    properties:
+                      correlation: { type: object, description: 'match, pull_request, repository' }
+                      warnings: { type: array, items: { $ref: '#/components/schemas/Warning' } }
+                      explicitly_linked: { type: boolean }
+            branches: { type: array, maxItems: 300, items: { type: object } }
+            pull_requests: { type: array, maxItems: 300, items: { $ref: '#/components/schemas/PullRequest' } }
+            issues: { type: array, maxItems: 300, items: { type: object } }
+            builds:
+              type: object
+              properties:
+                passing: { type: integer }
+                failing: { type: integer }
+                other: { type: integer }
+                latest: { type: array, items: { $ref: '#/components/schemas/BuildRun' } }
+            warnings: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/Warning' } }
+            summary: { type: object, additionalProperties: { type: integer } }
