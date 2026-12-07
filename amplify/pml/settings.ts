@@ -25,6 +25,14 @@ export interface PmlSettings {
   apiThrottleRateLimit: number;
   apiThrottleBurstLimit: number;
   processorMaxConcurrency: number;
+  // v0.2: projects, activity and GitHub integration
+  defaultMaxProjects: number;
+  maxRepositoriesPerAccount: number;
+  activityRetentionDays: number;
+  auditRetentionDays: number;
+  githubDataRetentionDays: number;
+  githubReconcileHours: number;
+  githubProcessorMaxConcurrency: number;
 }
 
 type Env = Record<string, string | undefined>;
@@ -99,5 +107,12 @@ export function loadSettings(env: Env = process.env): PmlSettings {
     apiThrottleRateLimit: int(env, 'PML_API_THROTTLE_RATE_LIMIT', 50, 1, 10_000),
     apiThrottleBurstLimit: int(env, 'PML_API_THROTTLE_BURST_LIMIT', 100, 1, 5000),
     processorMaxConcurrency: int(env, 'PML_PROCESSOR_MAX_CONCURRENCY', 5, 2, 1000),
+    defaultMaxProjects: int(env, 'PML_DEFAULT_MAX_PROJECTS', 200, 1, 10_000),
+    maxRepositoriesPerAccount: int(env, 'PML_MAX_REPOSITORIES_PER_ACCOUNT', 100, 1, 2000),
+    activityRetentionDays: int(env, 'PML_ACTIVITY_RETENTION_DAYS', 365, 1, 3650),
+    auditRetentionDays: int(env, 'PML_AUDIT_RETENTION_DAYS', 730, 30, 3650),
+    githubDataRetentionDays: int(env, 'PML_GITHUB_DATA_RETENTION_DAYS', 180, 7, 3650),
+    githubReconcileHours: int(env, 'PML_GITHUB_RECONCILE_HOURS', 6, 1, 24),
+    githubProcessorMaxConcurrency: int(env, 'PML_GITHUB_PROCESSOR_MAX_CONCURRENCY', 2, 2, 50),
   };
 }

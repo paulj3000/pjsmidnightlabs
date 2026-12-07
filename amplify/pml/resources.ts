@@ -8,10 +8,13 @@ import * as cloudwatch from 'aws-cdk-lib/aws-cloudwatch';
 import * as cwActions from 'aws-cdk-lib/aws-cloudwatch-actions';
 import type * as cognito from 'aws-cdk-lib/aws-cognito';
 import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
+import * as events from 'aws-cdk-lib/aws-events';
+import * as targets from 'aws-cdk-lib/aws-events-targets';
 import * as kms from 'aws-cdk-lib/aws-kms';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import { SqsEventSource } from 'aws-cdk-lib/aws-lambda-event-sources';
 import * as logs from 'aws-cdk-lib/aws-logs';
+import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
 import * as sns from 'aws-cdk-lib/aws-sns';
 import * as subscriptions from 'aws-cdk-lib/aws-sns-subscriptions';
 import * as sqs from 'aws-cdk-lib/aws-sqs';
@@ -42,7 +45,43 @@ const DASHBOARD_ROUTES: Array<[apigwv2.HttpMethod, string]> = [
   [apigwv2.HttpMethod.POST, '/v1/api-keys'],
   [apigwv2.HttpMethod.POST, '/v1/api-keys/{keyId}/rotate'],
   [apigwv2.HttpMethod.DELETE, '/v1/api-keys/{keyId}'],
+  // v0.2: overview, projects, activity, GitHub
+  [apigwv2.HttpMethod.GET, '/v1/overview'],
+  [apigwv2.HttpMethod.GET, '/v1/agents/{agentId}/correlation'],
+  [apigwv2.HttpMethod.GET, '/v1/agents/{agentId}/executions'],
+  [apigwv2.HttpMethod.GET, '/v1/projects'],
+  [apigwv2.HttpMethod.POST, '/v1/projects'],
+  [apigwv2.HttpMethod.GET, '/v1/projects/{projectId}'],
+  [apigwv2.HttpMethod.PATCH, '/v1/projects/{projectId}'],
+  [apigwv2.HttpMethod.POST, '/v1/projects/{projectId}/archive'],
+  [apigwv2.HttpMethod.GET, '/v1/projects/{projectId}/overview'],
+  [apigwv2.HttpMethod.PUT, '/v1/projects/{projectId}/repositories/{repoId}'],
+  [apigwv2.HttpMethod.DELETE, '/v1/projects/{projectId}/repositories/{repoId}'],
+  [apigwv2.HttpMethod.PUT, '/v1/projects/{projectId}/agents/{agentId}'],
+  [apigwv2.HttpMethod.DELETE, '/v1/projects/{projectId}/agents/{agentId}'],
+  [apigwv2.HttpMethod.GET, '/v1/activity'],
+  [apigwv2.HttpMethod.GET, '/v1/audit'],
+  [apigwv2.HttpMethod.GET, '/v1/github'],
+  [apigwv2.HttpMethod.POST, '/v1/github/installations'],
+  [apigwv2.HttpMethod.DELETE, '/v1/github/installations/{installationId}'],
+  [apigwv2.HttpMethod.POST, '/v1/github/installations/{installationId}/refresh'],
+  [apigwv2.HttpMethod.GET, '/v1/github/repositories'],
+  [apigwv2.HttpMethod.POST, '/v1/github/repositories'],
+  [apigwv2.HttpMethod.GET, '/v1/github/repositories/{repoId}'],
+  [apigwv2.HttpMethod.DELETE, '/v1/github/repositories/{repoId}'],
+  [apigwv2.HttpMethod.POST, '/v1/github/repositories/{repoId}/sync'],
+  [apigwv2.HttpMethod.GET, '/v1/github/repositories/{repoId}/pulls/{number}'],
+  [apigwv2.HttpMethod.GET, '/v1/github/repositories/{repoId}/{resource}'],
 ];
+
+/** DynamoDB actions on the platform table for code that reads and writes projects, activity and GitHub data. */
+const PLATFORM_RW = [
+  'dynamodb:GetItem',
+  'dynamodb:PutItem',
+  'dynamodb:UpdateItem',
+  'dynamodb:DeleteItem',
+  'dynamodb:Query',
+] as const;
 
 /** Access-log format: deliberately no headers, query strings or bodies (no credentials in logs). */
 const ACCESS_LOG_FORMAT = JSON.stringify({
@@ -59,23 +98,33 @@ const ACCESS_LOG_FORMAT = JSON.stringify({
 
 /**
  * Everything the reporting platform needs besides Cognito (which Amplify's defineAuth owns):
- * HTTP API, SQS queue + DLQ, four DynamoDB tables, three Python Lambdas, alarms.
- * Ported 1:1 from the former SAM template (see docs/architecture/adr/0010-amplify-gen2-backend.md).
+ * HTTP API, SQS queues + DLQs, five DynamoDB tables, Python Lambdas, the GitHub App secret, alarms.
+ * Ported 1:1 from the former SAM template (see docs/architecture/adr/0010-amplify-gen2-backend.md);
+ * v0.2 resources (platform table, GitHub queue, secret, webhook/processor/reconcile functions) are additive
+ * and leave the original tables untouched (docs/architecture/adr/0013-platform-single-table.md).
  */
 export class PmlResources extends Construct {
   readonly accountsTable: dynamodb.Table;
   readonly apiKeysTable: dynamodb.Table;
   readonly agentsTable: dynamodb.Table;
   readonly messagesTable: dynamodb.Table;
+  readonly platformTable: dynamodb.Table;
   readonly queue: sqs.Queue;
   readonly deadLetterQueue: sqs.Queue;
   readonly ingestionFunction: lambda.Function;
   readonly processorFunction: lambda.Function;
   readonly dashboardFunction: lambda.Function;
+  readonly githubQueue: sqs.Queue;
+  readonly githubDeadLetterQueue: sqs.Queue;
+  readonly githubAppSecret: secretsmanager.Secret;
+  readonly githubWebhookFunction: lambda.Function;
+  readonly githubProcessorFunction: lambda.Function;
+  readonly githubReconcileFunction: lambda.Function;
   readonly httpApi: apigwv2.HttpApi;
   readonly alarmTopic: sns.Topic;
   readonly apiUrl: string;
   readonly reportUrl: string;
+  readonly githubWebhookUrl: string;
 
   constructor(scope: Construct, id: string, props: PmlResourcesProps) {
     super(scope, id);
@@ -147,6 +196,21 @@ export class PmlResources extends Construct {
       projectionType: dynamodb.ProjectionType.ALL,
     });
 
+    // v0.2: projects, GitHub data, activity and audit share one table (see shared/platform_keys.py).
+    this.platformTable = new dynamodb.Table(this, 'PlatformTable', {
+      ...tableDefaults,
+      tableName: name('pml-platform'),
+      partitionKey: { name: 'pk', type: dynamodb.AttributeType.STRING },
+      sortKey: { name: 'sk', type: dynamodb.AttributeType.STRING },
+      timeToLiveAttribute: 'expires_at',
+    });
+    this.platformTable.addGlobalSecondaryIndex({
+      indexName: 'gsi1',
+      partitionKey: { name: 'gsi1pk', type: dynamodb.AttributeType.STRING },
+      sortKey: { name: 'gsi1sk', type: dynamodb.AttributeType.STRING },
+      projectionType: dynamodb.ProjectionType.ALL,
+    });
+
     // ------------------------------------------------------------------ SQS
     this.deadLetterQueue = new sqs.Queue(this, 'EventsDeadLetterQueue', {
       queueName: name('pjsmidnightlabs-agent-events-dlq'),
@@ -165,6 +229,50 @@ export class PmlResources extends Construct {
       enforceSSL: true,
       deadLetterQueue: { queue: this.deadLetterQueue, maxReceiveCount: 5 },
       removalPolicy: RemovalPolicy.DESTROY,
+    });
+
+    // GitHub webhook deliveries and sync jobs: a separate queue so GitHub bursts never delay agent reports.
+    this.githubDeadLetterQueue = new sqs.Queue(this, 'GitHubDeadLetterQueue', {
+      queueName: name('pjsmidnightlabs-github-events-dlq'),
+      retentionPeriod: Duration.days(14),
+      encryption: sqs.QueueEncryption.SQS_MANAGED,
+      enforceSSL: true,
+      removalPolicy: RemovalPolicy.DESTROY,
+    });
+    this.githubQueue = new sqs.Queue(this, 'GitHubQueue', {
+      queueName: name('pjsmidnightlabs-github-events'),
+      visibilityTimeout: Duration.seconds(720), // 6x the GitHub processor timeout
+      retentionPeriod: Duration.days(4),
+      receiveMessageWaitTime: Duration.seconds(20),
+      encryption: sqs.QueueEncryption.SQS_MANAGED,
+      enforceSSL: true,
+      deadLetterQueue: {
+        queue: this.githubDeadLetterQueue,
+        maxReceiveCount: 5,
+      },
+      removalPolicy: RemovalPolicy.DESTROY,
+    });
+
+    // ------------------------------------------------------------------ GitHub App credentials
+    // Created with a random webhook secret and empty App values; the owner fills in the App id, slug,
+    // client id/secret and private key after registering the GitHub App (docs/github/github-app-setup.md).
+    // Read only by the Lambdas below; never exposed to the website.
+    this.githubAppSecret = new secretsmanager.Secret(this, 'GitHubAppSecret', {
+      secretName: prod ? 'pjsmidnightlabs/prod/github-app' : undefined,
+      description: 'GitHub App credentials (app_id, app_slug, client_id, client_secret, private_key, webhook_secret)',
+      generateSecretString: {
+        secretStringTemplate: JSON.stringify({
+          app_id: '',
+          app_slug: '',
+          client_id: '',
+          client_secret: '',
+          private_key: '',
+        }),
+        generateStringKey: 'webhook_secret',
+        passwordLength: 48,
+        excludePunctuation: true,
+      },
+      removalPolicy: keep,
     });
 
     // ------------------------------------------------------------------ Lambda
@@ -186,12 +294,24 @@ export class PmlResources extends Construct {
       DEFAULT_MAX_AGENTS: String(s.defaultMaxAgents),
       DEFAULT_MAX_API_KEYS: String(s.defaultMaxApiKeys),
       MESSAGE_RETENTION_DAYS: String(s.messageRetentionDays),
+      PLATFORM_TABLE: this.platformTable.tableName,
+      DEFAULT_MAX_PROJECTS: String(s.defaultMaxProjects),
+      MAX_REPOSITORIES_PER_ACCOUNT: String(s.maxRepositoriesPerAccount),
+      ACTIVITY_RETENTION_DAYS: String(s.activityRetentionDays),
+      AUDIT_RETENTION_DAYS: String(s.auditRetentionDays),
+      GITHUB_DATA_RETENTION_DAYS: String(s.githubDataRetentionDays),
     };
 
     const makeFunction = (
       id: string,
       shortName: string,
-      opts: { handler: string; description: string; memory?: number; timeout?: number; env?: Record<string, string> },
+      opts: {
+        handler: string;
+        description: string;
+        memory?: number;
+        timeout?: number;
+        env?: Record<string, string>;
+      },
     ): lambda.Function => {
       const logGroup = new logs.LogGroup(this, `${id}Logs`, {
         logGroupName: prod ? `/aws/lambda/pjsmidnightlabs-prod-${shortName}` : undefined,
@@ -234,7 +354,15 @@ export class PmlResources extends Construct {
       env: { DLQ_URL: this.deadLetterQueue.queueUrl },
     });
     this.messagesTable.grant(this.processorFunction, 'dynamodb:PutItem');
-    this.agentsTable.grant(this.processorFunction, 'dynamodb:UpdateItem');
+    this.agentsTable.grant(this.processorFunction, 'dynamodb:GetItem', 'dynamodb:UpdateItem');
+    // Activity events, executions, hosts and project auto-links (v0.2).
+    this.platformTable.grant(
+      this.processorFunction,
+      'dynamodb:GetItem',
+      'dynamodb:PutItem',
+      'dynamodb:UpdateItem',
+      'dynamodb:Query',
+    );
     this.accountsTable.grant(this.processorFunction, 'dynamodb:GetItem', 'dynamodb:UpdateItem');
     this.apiKeysTable.grant(this.processorFunction, 'dynamodb:GetItem');
     this.deadLetterQueue.grant(this.processorFunction, 'sqs:SendMessage');
@@ -252,7 +380,12 @@ export class PmlResources extends Construct {
       description: 'Authenticated dashboard REST API (Cognito access tokens)',
       memory: 512,
       timeout: 15,
-      env: { COGNITO_CLIENT_ID: userPoolClient.userPoolClientId, COGNITO_ISSUER: issuer },
+      env: {
+        COGNITO_CLIENT_ID: userPoolClient.userPoolClientId,
+        COGNITO_ISSUER: issuer,
+        GITHUB_QUEUE_URL: this.githubQueue.queueUrl,
+        GITHUB_APP_SECRET_ARN: this.githubAppSecret.secretArn,
+      },
     });
     this.accountsTable.grant(this.dashboardFunction, 'dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:UpdateItem');
     this.apiKeysTable.grant(
@@ -261,9 +394,69 @@ export class PmlResources extends Construct {
       'dynamodb:PutItem',
       'dynamodb:UpdateItem',
       'dynamodb:Query',
+      'dynamodb:BatchGetItem',
     );
     this.agentsTable.grant(this.dashboardFunction, 'dynamodb:GetItem', 'dynamodb:Query');
     this.messagesTable.grant(this.dashboardFunction, 'dynamodb:GetItem', 'dynamodb:Query');
+    this.platformTable.grant(this.dashboardFunction, ...PLATFORM_RW);
+    this.githubAppSecret.grantRead(this.dashboardFunction);
+    this.githubQueue.grant(this.dashboardFunction, 'sqs:SendMessage');
+
+    // GitHub webhook receiver: verifies the HMAC signature over the raw body and queues the delivery.
+    this.githubWebhookFunction = makeFunction('GitHubWebhookFunction', 'github-webhook', {
+      handler: 'github.webhook.handler',
+      description: 'POST /v1/github/webhook - verifies GitHub signatures and queues deliveries',
+      env: {
+        GITHUB_QUEUE_URL: this.githubQueue.queueUrl,
+        GITHUB_APP_SECRET_ARN: this.githubAppSecret.secretArn,
+      },
+    });
+    this.githubAppSecret.grantRead(this.githubWebhookFunction);
+    this.githubQueue.grant(this.githubWebhookFunction, 'sqs:SendMessage');
+
+    // GitHub processor: applies deliveries, runs repository syncs (read-only GitHub API) and purges.
+    this.githubProcessorFunction = makeFunction('GitHubProcessorFunction', 'github-processor', {
+      handler: 'github.processor.handler',
+      description: 'Applies GitHub webhook deliveries and repository syncs to the platform table',
+      memory: 512,
+      timeout: 120,
+      env: {
+        GITHUB_QUEUE_URL: this.githubQueue.queueUrl,
+        GITHUB_DLQ_URL: this.githubDeadLetterQueue.queueUrl,
+        GITHUB_APP_SECRET_ARN: this.githubAppSecret.secretArn,
+      },
+    });
+    this.platformTable.grant(this.githubProcessorFunction, ...PLATFORM_RW, 'dynamodb:BatchWriteItem');
+    this.githubAppSecret.grantRead(this.githubProcessorFunction);
+    this.githubQueue.grant(this.githubProcessorFunction, 'sqs:SendMessage');
+    this.githubDeadLetterQueue.grant(this.githubProcessorFunction, 'sqs:SendMessage');
+    this.githubProcessorFunction.addEventSource(
+      new SqsEventSource(this.githubQueue, {
+        batchSize: 5,
+        maxBatchingWindow: Duration.seconds(2),
+        reportBatchItemFailures: true,
+        maxConcurrency: s.githubProcessorMaxConcurrency,
+      }),
+    );
+
+    // Periodic reconciliation: queues a sync of every tracked repository (repairs missed webhooks).
+    this.githubReconcileFunction = makeFunction('GitHubReconcileFunction', 'github-reconcile', {
+      handler: 'github.reconcile.handler',
+      description: 'Scheduled: queues a resync of every tracked GitHub repository',
+      timeout: 60,
+      env: { GITHUB_QUEUE_URL: this.githubQueue.queueUrl },
+    });
+    this.platformTable.grant(this.githubReconcileFunction, 'dynamodb:Query');
+    this.githubQueue.grant(this.githubReconcileFunction, 'sqs:SendMessage');
+    new events.Rule(this, 'GitHubReconcileSchedule', {
+      description: 'Periodic GitHub reconciliation',
+      schedule: events.Schedule.rate(Duration.hours(s.githubReconcileHours)),
+      targets: [
+        new targets.LambdaFunction(this.githubReconcileFunction, {
+          retryAttempts: 2,
+        }),
+      ],
+    });
 
     // ------------------------------------------------------------------ HTTP API
     this.httpApi = new apigwv2.HttpApi(this, 'HttpApi', {
@@ -276,6 +469,7 @@ export class PmlResources extends Construct {
           apigwv2.CorsHttpMethod.GET,
           apigwv2.CorsHttpMethod.POST,
           apigwv2.CorsHttpMethod.PATCH,
+          apigwv2.CorsHttpMethod.PUT,
           apigwv2.CorsHttpMethod.DELETE,
           apigwv2.CorsHttpMethod.OPTIONS,
         ],
@@ -309,17 +503,31 @@ export class PmlResources extends Construct {
       authorizer: new apigwv2.HttpNoneAuthorizer(),
     });
 
+    this.httpApi.addRoutes({
+      path: '/v1/github/webhook',
+      methods: [apigwv2.HttpMethod.POST],
+      integration: new HttpLambdaIntegration('GitHubWebhookIntegration', this.githubWebhookFunction),
+      // GitHub deliveries are authenticated by their HMAC-SHA256 signature inside the function.
+      authorizer: new apigwv2.HttpNoneAuthorizer(),
+    });
+
     const jwt = new HttpJwtAuthorizer('CognitoAuthorizer', issuer, {
       identitySource: ['$request.header.Authorization'],
       jwtAudience: [userPoolClient.userPoolClientId],
     });
     const dashboardIntegration = new HttpLambdaIntegration('DashboardIntegration', this.dashboardFunction);
     for (const [method, routePath] of DASHBOARD_ROUTES) {
-      this.httpApi.addRoutes({ path: routePath, methods: [method], integration: dashboardIntegration, authorizer: jwt });
+      this.httpApi.addRoutes({
+        path: routePath,
+        methods: [method],
+        integration: dashboardIntegration,
+        authorizer: jwt,
+      });
     }
 
     this.apiUrl = this.httpApi.apiEndpoint;
     this.reportUrl = `${this.httpApi.apiEndpoint}/v1/report`;
+    this.githubWebhookUrl = `${this.httpApi.apiEndpoint}/v1/github/webhook`;
 
     // ------------------------------------------------------------------ Monitoring
     this.alarmTopic = new sns.Topic(this, 'AlarmTopic', {
@@ -365,9 +573,27 @@ export class PmlResources extends Construct {
       2,
       'Oldest queued report is older than 5 minutes (processing is falling behind).',
     );
-    alarm('ProcessorErrorsAlarm', 'processor-errors', this.processorFunction.metricErrors({ period: fiveMinutes }), 0, 1);
-    alarm('IngestionErrorsAlarm', 'ingestion-errors', this.ingestionFunction.metricErrors({ period: fiveMinutes }), 0, 1);
-    alarm('DashboardErrorsAlarm', 'dashboard-errors', this.dashboardFunction.metricErrors({ period: fiveMinutes }), 0, 1);
+    alarm(
+      'ProcessorErrorsAlarm',
+      'processor-errors',
+      this.processorFunction.metricErrors({ period: fiveMinutes }),
+      0,
+      1,
+    );
+    alarm(
+      'IngestionErrorsAlarm',
+      'ingestion-errors',
+      this.ingestionFunction.metricErrors({ period: fiveMinutes }),
+      0,
+      1,
+    );
+    alarm(
+      'DashboardErrorsAlarm',
+      'dashboard-errors',
+      this.dashboardFunction.metricErrors({ period: fiveMinutes }),
+      0,
+      1,
+    );
     alarm(
       'ProcessorThrottlesAlarm',
       'processor-throttles',
@@ -390,6 +616,67 @@ export class PmlResources extends Construct {
       'API returned server errors.',
     );
 
+    // ---- GitHub integration
+    alarm(
+      'GitHubDeadLetterQueueAlarm',
+      'github-dlq-not-empty',
+      this.githubDeadLetterQueue.metricApproximateNumberOfMessagesVisible({
+        period: fiveMinutes,
+        statistic: 'Maximum',
+      }),
+      0,
+      1,
+      'GitHub deliveries or sync jobs have been dead-lettered and need investigation.',
+    );
+    alarm(
+      'GitHubQueueAgeAlarm',
+      'github-queue-backlog',
+      this.githubQueue.metricApproximateAgeOfOldestMessage({
+        period: fiveMinutes,
+        statistic: 'Maximum',
+      }),
+      1800,
+      2,
+      'Oldest GitHub job is older than 30 minutes (processing or rate limits are falling behind).',
+    );
+    alarm(
+      'GitHubWebhookErrorsAlarm',
+      'github-webhook-errors',
+      this.githubWebhookFunction.metricErrors({ period: fiveMinutes }),
+      0,
+      1,
+    );
+    alarm(
+      'GitHubProcessorErrorsAlarm',
+      'github-processor-errors',
+      this.githubProcessorFunction.metricErrors({ period: fiveMinutes }),
+      0,
+      1,
+    );
+    alarm(
+      'GitHubReconcileErrorsAlarm',
+      'github-reconcile-errors',
+      this.githubReconcileFunction.metricErrors({ period: Duration.hours(1) }),
+      0,
+      1,
+    );
+    const metricNamespace = 'PjsMidnightLabs';
+    const signatureFailures = new logs.MetricFilter(this, 'GitHubSignatureFailures', {
+      logGroup: this.githubWebhookFunction.logGroup,
+      metricNamespace,
+      metricName: `GitHubWebhookSignatureFailures-${s.environment}`,
+      filterPattern: logs.FilterPattern.stringValue('$.message', '=', 'webhook signature invalid'),
+      metricValue: '1',
+    });
+    alarm(
+      'GitHubSignatureFailuresAlarm',
+      'github-webhook-signature-failures',
+      signatureFailures.metric({ period: fiveMinutes, statistic: 'Sum' }),
+      10,
+      1,
+      'Many GitHub webhook deliveries failed signature validation (misconfigured secret or forged requests).',
+    );
+
     // Operator-facing values (CloudFormation console). Not part of amplify_outputs.json,
     // which is bundled into the public website.
     const outputs: Record<string, string> = {
@@ -397,6 +684,11 @@ export class PmlResources extends Construct {
       ApiKeysTableName: this.apiKeysTable.tableName,
       AgentsTableName: this.agentsTable.tableName,
       MessagesTableName: this.messagesTable.tableName,
+      PlatformTableName: this.platformTable.tableName,
+      GitHubQueueUrl: this.githubQueue.queueUrl,
+      GitHubDeadLetterQueueUrl: this.githubDeadLetterQueue.queueUrl,
+      GitHubAppSecretArn: this.githubAppSecret.secretArn,
+      GitHubWebhookUrl: this.githubWebhookUrl,
       EventsQueueUrl: this.queue.queueUrl,
       EventsDeadLetterQueueUrl: this.deadLetterQueue.queueUrl,
       AlarmTopicArn: this.alarmTopic.topicArn,
