@@ -8,6 +8,7 @@ import { UserMenu } from '../components/UserMenu';
 import { MODULES } from '../modules/registry';
 
 const PRIMARY = MODULES.filter((m) => m.group === 'primary');
+const AI = MODULES.filter((m) => m.group === 'ai');
 const SECONDARY = MODULES.filter((m) => m.group === 'secondary');
 const LINK =
   'flex items-center gap-2.5 rounded-control px-3 py-[0.55rem] font-medium no-underline! hover:bg-hover hover:text-ink';
@@ -60,6 +61,27 @@ export function AppLayout() {
             <li key={item.id}>
               <NavLink
                 to={item.to}
+                onClick={close}
+                className={({ isActive }) => `${LINK} ${isActive ? 'bg-accent/14 text-ink' : 'text-muted'}`}
+              >
+                <span className="w-[1.2rem] text-center text-accent" aria-hidden="true">
+                  {item.icon}
+                </span>
+                {item.label}
+              </NavLink>
+            </li>
+          ))}
+          <li
+            className="mt-4 mb-1 px-3 text-[0.72rem] tracking-[0.06em] text-muted uppercase"
+            aria-hidden="true"
+          >
+            AI
+          </li>
+          {AI.map((item) => (
+            <li key={item.id}>
+              <NavLink
+                to={item.to}
+                end={item.end}
                 onClick={close}
                 className={({ isActive }) => `${LINK} ${isActive ? 'bg-accent/14 text-ink' : 'text-muted'}`}
               >

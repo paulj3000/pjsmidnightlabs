@@ -20,8 +20,13 @@ export interface AppModule {
   /** Navigation target. */
   to: string;
   icon: string;
-  /** Primary modules form the main navigation; secondary ones are grouped under "Tools". */
-  group: 'primary' | 'secondary';
+  /**
+   * Primary modules form the main navigation; "ai" ones are grouped under "AI" (v0.6, spec section 48); secondary
+   * ones are grouped under "Tools".
+   */
+  group: 'primary' | 'ai' | 'secondary';
+  /** Highlight the nav entry only on an exact match (for an entry whose path prefixes its siblings', e.g. /ai). */
+  end?: boolean;
   routes: ModuleRoute[];
 }
 
@@ -35,6 +40,55 @@ export const MODULES: AppModule[] = [
     icon: '◧',
     group: 'primary',
     routes: [{ path: 'dashboard', element: page(() => import('../pages/app/Dashboard')) }],
+  },
+  // v0.6 AI group (spec section 48). The Project Manager pages (/ai/pm) are registered by the AI Project Manager
+  // module; this entry only provides its navigation link.
+  {
+    id: 'ai-command-center',
+    label: 'Command Center',
+    to: '/ai',
+    icon: '✦',
+    group: 'ai',
+    end: true,
+    routes: [{ path: 'ai', element: page(() => import('../pages/app/ai/CommandCenter')) }],
+  },
+  {
+    id: 'ai-recommendations',
+    label: 'Recommendations',
+    to: '/ai/recommendations',
+    icon: '✧',
+    group: 'ai',
+    routes: [
+      { path: 'ai/recommendations', element: page(() => import('../pages/app/ai/Recommendations')) },
+      {
+        path: 'ai/recommendations/:recommendationId',
+        element: page(() => import('../pages/app/ai/RecommendationDetail')),
+      },
+    ],
+  },
+  {
+    id: 'ai-project-manager',
+    label: 'Project Manager',
+    to: '/ai/pm',
+    icon: '◈',
+    group: 'ai',
+    routes: [],
+  },
+  {
+    id: 'ai-usage',
+    label: 'AI usage',
+    to: '/ai/usage',
+    icon: '◔',
+    group: 'ai',
+    routes: [{ path: 'ai/usage', element: page(() => import('../pages/app/ai/AiUsage')) }],
+  },
+  {
+    id: 'ai-settings',
+    label: 'AI settings',
+    to: '/ai/settings',
+    icon: '⚙',
+    group: 'ai',
+    routes: [{ path: 'ai/settings/*', element: page(() => import('../pages/app/ai/AiSettings')) }],
   },
   {
     id: 'projects',
