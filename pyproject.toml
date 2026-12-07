@@ -27,5 +27,6 @@ testpaths = ["backend/tests", "sdk/python/tests", "tests/integration", "scripts/
 pythonpath = ["backend", "sdk/python/src", "scripts"]
 addopts = "-q"
 markers = [
+  "dynamodb_local: genuine concurrency tests against DynamoDB Local or isolated AWS tables (skipped unless PML_DDB_LOCAL_URL or PML_AWS_CONCURRENCY_TEST=1)",
   "live_aws: tests that call real AWS resources (skipped unless PML_LIVE_AWS=1)",
 ]

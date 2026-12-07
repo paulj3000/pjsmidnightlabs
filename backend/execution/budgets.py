@@ -43,7 +43,9 @@ so a duplicate completion (or any second leave-lease transition) never counts tw
 
 from __future__ import annotations
 
+import functools
 import logging
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -1050,11 +1052,19 @@ def _reported(res: dict[str, Any], usage: dict[str, Any] | None) -> dict[str, An
 
 
 def on_lease_renewal(
-    account_id: str, job: dict[str, Any], usage: dict[str, Any] | None, *, stopping: bool = False
+    account_id: str,
+    job: dict[str, Any],
+    usage: dict[str, Any] | None,
+    *,
+    stopping: bool = False,
+    deferred: list[Callable[[], None]] | None = None,
 ) -> str | None:
     """Record running usage; returns ``budget_exhausted`` / ``time_limit`` when the job must be cancelled.
 
-    ``stopping``: the job is already being cancelled; usage is still recorded, no new reason is returned."""
+    ``stopping``: the job is already being cancelled; usage is still recorded, no new reason is returned.
+    ``deferred``: when given, the cancel event / notification is appended to it instead of being recorded now, so
+    a caller whose conditional job write can lose (and retry) records it once, only after its write succeeded.
+    Recording running usage itself is retry-safe (conditioned on the reservation's ``counted_usd``)."""
     if stopping or job.get("status") == "cancelling":
         res = _reservation(account_id, job["job_id"], int(job.get("attempt", 0)))
         if res and res.get("status") == "active" and usage:
@@ -1091,15 +1101,24 @@ def on_lease_renewal(
                 reason = CANCEL_BUDGET
                 message = f"The {over} is exceeded by provider-reported spend."
     if reason:
-        _event(
-            account_id,
-            "cancel_requested",
-            job_id=job["job_id"],
-            attempt=int(job.get("attempt", 0)),
-            project_id=job.get("project_id"),
-            reason=reason,
-            message=message,
-        )
+        record = functools.partial(_record_cancel, account_id, dict(job), reason, message)
+        if deferred is None:
+            record()
+        else:
+            deferred.append(record)
+    return reason
+
+
+def _record_cancel(account_id: str, job: dict[str, Any], reason: str, message: str) -> None:
+    _event(
+        account_id,
+        "cancel_requested",
+        job_id=job["job_id"],
+        attempt=int(job.get("attempt", 0)),
+        project_id=job.get("project_id"),
+        reason=reason,
+        message=message,
+    )
     if reason == CANCEL_BUDGET:
         _notify(
             account_id,
@@ -1111,7 +1130,6 @@ def on_lease_renewal(
             link=f"/orchestrator/jobs/{job['job_id']}",
             dedupe_key=f"cancel:{job['job_id']}:{int(job.get('attempt', 0))}:{reason}",
         )
-    return reason
 
 
 def _store_running(account_id: str, res: dict[str, Any], usage: dict[str, Any], cost: Decimal | None) -> None:
