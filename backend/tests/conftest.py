@@ -83,9 +83,7 @@ def aws(monkeypatch) -> Iterator[dict[str, Any]]:
         monkeypatch.setenv("QA_QUEUE_URL", qa_queue_url)
         monkeypatch.setenv("QA_DLQ_URL", qa_dlq_url)
         s3 = boto3.client("s3", region_name="us-west-1")
-        s3.create_bucket(
-            Bucket="pml-test-qa-evidence", CreateBucketConfiguration={"LocationConstraint": "us-west-1"}
-        )
+        s3.create_bucket(Bucket="pml-test-qa-evidence", CreateBucketConfiguration={"LocationConstraint": "us-west-1"})
         monkeypatch.setenv("QA_EVIDENCE_BUCKET", "pml-test-qa-evidence")
         create_tables(boto3.client("dynamodb", region_name="us-west-1"), get_settings())
         yield {
