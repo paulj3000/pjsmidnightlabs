@@ -87,6 +87,40 @@ and hosts are guarded by message/timestamp ordering; project links use string-se
 `gsi1` is sparse: only installation ownership records set `gsi1pk`, so the reconcile job can enumerate installations
 without a scan.
 
+## pml-platform (v0.3): QA Manager, notifications and live updates
+
+QA data of one project lives in one partition built from the authenticated account and a validated project id
+([ADR-0014](adr/0014-qa-manager-single-table.md)); layout in `backend/qa/keys.py`, entity details in
+[entities.md](entities.md#v03-entities-qa-manager-notifications-live-updates).
+
+| `pk` | `sk` | Entity | Expiry (`expires_at`) |
+| --- | --- | --- | --- |
+| `ACCT#<a>#QA#<p>` | `SETTINGS` | QA settings (policy, default gates, evidence retention) | none |
+| `ACCT#<a>#QA#<p>` | `SEQ#defect` | Defect number counter (`DEF-<n>`) | none |
+| `ACCT#<a>#QA#<p>` | `PLAN#<plan_id>` / `PLANCASE#<plan_id>#<case_id>` | Test plan / ordered membership (pinned version) | none |
+| `ACCT#<a>#QA#<p>` | `CASE#<case_id>` / `CASEV#<case_id>#<n:06d>` | Test case head / immutable version | none |
+| `ACCT#<a>#QA#<p>` | `RUN#<run_id>` / `EXEC#<run_id>#<case_id>` / `EXECHIST#<run_id>#<ulid>` | Run / execution with step results / correction | none |
+| `ACCT#<a>#QA#<p>` | `DEFECT#<defect_id>` / `DEFHIST#<defect_id>#<ulid>` | Defect / immutable history | none |
+| `ACCT#<a>#QA#<p>` | `EVID#<evidence_id>` | Evidence record (object in the QA evidence bucket) | project evidence retention |
+| `ACCT#<a>#QA#<p>` | `UPLOAD#<upload_id>` | Large report upload grant | 24 hours |
+| `ACCT#<a>#QA#<p>` | `AREPORT#<report_id>` / `ASUITE#<report_id>#<n:04d>` / `ARESULT#<report_id>#<n:06d>` | Automated report / suite / result | `QA_REPORT_RETENTION_DAYS` (180) |
+| `ACCT#<a>#QA#<p>` | `RRULE#<rule_id>` / `RREC#<rec_id>` | Regression rule / recommendation | none |
+| `ACCT#<a>#QA#<p>` | `RC#<rc_id>` / `ASSESS#<rc_id>#<id>` / `APPROVAL#<rc_id>#<id>` | Release candidate / assessment / approval | none |
+| `ACCT#<a>` | `DISMISS#<notification_id>` | Notification dismissal ([ADR-0018](adr/0018-notifications-inbox.md)) | 90 days |
+| `WSTICKET#<sha256(ticket)>` | `TICKET` | Single-use WebSocket ticket ([ADR-0017](adr/0017-realtime-websocket-hints.md)) | 60 seconds |
+| `ACCT#<a>#WS` | `CONN#<connection_id>` | Live WebSocket connection of the account | ~2 h 10 min |
+| `WSCONN#<connection_id>` | `CONN` | Connection → account | ~2 h 10 min |
+
+`gsi1` gains a second sparse use: defects assigned to an agent and plans with an agent tester set
+`gsi1pk = ACCT#<a>#QAAGENT#<agent_id>` and `gsi1sk = DEFECT#<id>` / `PLAN#<id>` (agent QA summary). `pml-accounts`
+gains `RATE#qa#<key_id>#<epoch-minute>` (per-key QA report rate limit, +3 min) and QA idempotency records
+(`IDEMP#<account_id>#<sha256("qa:" + Idempotency-Key)>`, +24 h). No table, key schema or index changes.
+
+QA access patterns: one `Query pk = ACCT#a#QA#p AND begins_with(sk, <prefix>)` per entity type (bounded to 5,000
+items, filtered and sorted in the Lambda, offset cursors); point reads for single entities; transactions for case
+versions, defect creation and execution corrections; `Query gsi1 gsi1pk = ACCT#a#QAAGENT#agent` for an agent's QA
+work; `Query pk = ACCT#a#WS` to publish live-update hints.
+
 ## Access patterns
 
 | Pattern | Operation |

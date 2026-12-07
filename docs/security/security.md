@@ -101,6 +101,56 @@ Uninstalling the App on GitHub, removing repositories from it, or disconnecting 
 repositories and purges their synchronized GitHub data. Disconnecting in the dashboard does not uninstall the App on
 GitHub; users should uninstall it there to remove GitHub-side access.
 
+## v0.3: QA Manager, notifications and live updates
+
+Details: [docs/qa-manager/security.md](../qa-manager/security.md).
+
+### Tenant isolation
+* QA data of a project lives in `ACCT#<account_id>#QA#<project_id>`, built from the authenticated account and a
+  validated project id of that account; foreign project ids answer `404`. Every referenced id (case, run, defect,
+  evidence) must belong to the same project; readers re-check `account_id`; cursors are positions inside the caller's
+  partition, checked against the entity prefix.
+* Automated ingestion (`POST /v1/qa/reports`) uses the same API key authentication as `/v1/report`; the account
+  comes from the key, project-scoped keys are pinned to their project, and the processor re-verifies key, account
+  and project before storing anything. The raw key is never queued, stored or logged.
+
+### Untrusted report and evidence content
+* Report contents are data only: never executed, evaluated or rendered as HTML. JUnit XML with `<!DOCTYPE`/`<!ENTITY>`
+  is rejected before parsing (no XXE or entity expansion); size, element, suite and result counts are capped;
+  `system-out`/`system-err` are dropped; messages are plain text with control characters removed.
+* The CI workflow conclusion never decides a test outcome.
+* Evidence: content-type allow-list (no SVG/HTML), extension check, size limit, magic-byte and text/markup checks after
+  upload (failures deleted), object keys from server ids only, pre-signed POST (10 min) and attachment-only pre-signed
+  GET (5 min) with a forced safe content type. The bucket is private (block public access, TLS only, SSE-S3,
+  bucket-owner-enforced, origin-restricted CORS) and no role can list it.
+* Issue drafts redact token-, key- and password-like values.
+
+### Live updates
+* The WebSocket carries change hints only (`{"type": "changed", "topics": [...]}`), never customer data; pages
+  re-fetch through the authorized REST API.
+* Sockets authenticate with a random single-use ticket (60 s, stored as a SHA-256 hash) issued to a signed-in user by
+  `POST /v1/realtime/ticket`; JWTs never appear in WebSocket URLs. Connections are bound to the ticket's account,
+  limited to 50 per account and expire after about two hours. Stage throttling 50 rps (burst 100).
+
+### Notifications
+* Notifications are computed per request for the authenticated account; dismissals are stored under `ACCT#<a>` with a
+  90-day TTL and ids are validated (`ntf_` + 24 hex) before use.
+
+### IAM additions
+| Function | Grants |
+| --- | --- |
+| `qa-ingestion` | API keys `GetItem`/`UpdateItem`; accounts `GetItem`/`PutItem`/`UpdateItem`/`DeleteItem`; platform `GetItem`/`PutItem`/`UpdateItem`; `sqs:SendMessage` to the QA queue; `s3:PutObject` on `acct/*` |
+| `qa-processor` | Platform read/write incl. `BatchWriteItem`; accounts and API keys `GetItem`; `s3:GetObject`/`s3:DeleteObject` on `acct/*`; send to the QA DLQ; manage WebSocket connections |
+| `dashboard` | `s3:PutObject`/`s3:GetObject`/`s3:DeleteObject` on `acct/*`; manage WebSocket connections |
+| `realtime` | Platform `GetItem`/`PutItem`/`DeleteItem`/`Query` |
+
+Still no `Scan` and no `s3:ListBucket` anywhere.
+
+### Audit
+QA settings changes, case imports, plan updates/archiving, run aborts, execution corrections, defect closures,
+evidence rejection/deletion, release candidate changes and release decisions are written to the audit log; case
+versions, execution corrections, defect history, assessments and approvals are immutable records.
+
 ## Known limitations / recommendations
 * Configure SES for Cognito; consider MFA (TOTP) and advanced security features for production.
 * Consider AWS WAF on the API (IP rate rules) if abuse appears.
