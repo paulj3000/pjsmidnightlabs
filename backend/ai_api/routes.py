@@ -331,3 +331,8 @@ ROUTES = {
 from ai_api import pm_routes  # noqa: E402
 
 ROUTES.update(pm_routes.ROUTES)
+
+# v0.7 AI Code Review Manager (PML05): reviews, findings, verification, reports, templates, release readiness.
+from ai_api import review_routes  # noqa: E402
+
+ROUTES.update(review_routes.ROUTES)

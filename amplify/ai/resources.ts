@@ -69,6 +69,19 @@ export const AI_ROUTES: ReadonlyArray<[apigwv2.HttpMethod, string, 'jwt' | 'none
   [apigwv2.HttpMethod.GET, '/v1/ai/conversations', 'jwt'],
   [apigwv2.HttpMethod.GET, '/v1/ai/conversations/{conversationId}', 'jwt'],
   [apigwv2.HttpMethod.DELETE, '/v1/ai/conversations/{conversationId}', 'jwt'],
+  // v0.7 AI Code Review Manager (backend/ai_api/review_routes.py)
+  [apigwv2.HttpMethod.GET, '/v1/ai/reviews', 'jwt'],
+  [apigwv2.HttpMethod.POST, '/v1/ai/reviews', 'jwt'],
+  [apigwv2.HttpMethod.GET, '/v1/ai/reviews/{reviewId}', 'jwt'],
+  [apigwv2.HttpMethod.GET, '/v1/ai/reviews/{reviewId}/report', 'jwt'],
+  [apigwv2.HttpMethod.GET, '/v1/ai/reviews/{reviewId}/verification', 'jwt'],
+  [apigwv2.HttpMethod.GET, '/v1/ai/reviews/{reviewId}/findings/{findingId}/source', 'jwt'],
+  [apigwv2.HttpMethod.POST, '/v1/ai/reviews/{reviewId}/findings/{findingId}/status', 'jwt'],
+  [apigwv2.HttpMethod.POST, '/v1/ai/reviews/{reviewId}/findings/{findingId}/propose', 'jwt'],
+  [apigwv2.HttpMethod.GET, '/v1/ai/review/dashboard', 'jwt'],
+  [apigwv2.HttpMethod.GET, '/v1/ai/review/workflow-templates', 'jwt'],
+  [apigwv2.HttpMethod.GET, '/v1/ai/projects/{projectId}/releases/{rcId}/readiness', 'jwt'],
+  [apigwv2.HttpMethod.POST, '/v1/ai/projects/{projectId}/releases/{rcId}/readiness', 'jwt'],
 ];
 
 /**

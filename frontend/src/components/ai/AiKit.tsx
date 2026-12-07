@@ -14,6 +14,7 @@ const AI_LINKS = [
   { to: '/ai', label: 'Command Center', end: true },
   { to: '/ai/recommendations', label: 'Recommendations', end: false },
   { to: '/ai/pm', label: 'Project Manager', end: false },
+  { to: '/ai/review', label: 'Code review', end: false },
   { to: '/ai/usage', label: 'Usage', end: true },
   { to: '/ai/settings', label: 'Settings', end: false },
 ];

@@ -179,6 +179,19 @@ def test_route_table_is_explicit(aws):
         "GET /v1/ai/conversations",
         "GET /v1/ai/conversations/{conversationId}",
         "DELETE /v1/ai/conversations/{conversationId}",
+        # v0.7 PML05: AI Code Review Manager
+        "GET /v1/ai/reviews",
+        "POST /v1/ai/reviews",
+        "GET /v1/ai/reviews/{reviewId}",
+        "GET /v1/ai/reviews/{reviewId}/report",
+        "GET /v1/ai/reviews/{reviewId}/verification",
+        "GET /v1/ai/reviews/{reviewId}/findings/{findingId}/source",
+        "POST /v1/ai/reviews/{reviewId}/findings/{findingId}/status",
+        "POST /v1/ai/reviews/{reviewId}/findings/{findingId}/propose",
+        "GET /v1/ai/review/dashboard",
+        "GET /v1/ai/review/workflow-templates",
+        "GET /v1/ai/projects/{projectId}/releases/{rcId}/readiness",
+        "POST /v1/ai/projects/{projectId}/releases/{rcId}/readiness",
     }
     assert all("ANY" not in key and "proxy+" not in key for key in ai_handler.ROUTES)
     assert ai_handler.ROUTES["GET /v1/ai/health"].authenticated is False

@@ -1,7 +1,5 @@
 import { vi } from 'vitest';
 import type { AiApi } from '../services/aiApi';
-// Function-level use only, so the circular import with aiFixtures is safe.
-import { fakeAiApi as baseFakeAiApi } from './aiFixtures';
 import type { AiPmApi } from '../services/aiPmApi';
 import type { AiStatus } from '../types/ai';
 import type {
@@ -15,6 +13,7 @@ import type {
   RisksOutput,
   StatusOutput,
 } from '../types/aiPm';
+import { fakeAiApi as fakeCenterApi } from './aiFixtures';
 import { PROJECT_ID } from './platformFixtures';
 
 /** An AI-controlled string that must render as text, never as markup. */
@@ -290,7 +289,7 @@ export function fakeAiApi(
   configured = true,
 ): AiApi {
   return {
-    ...baseFakeAiApi(),
+    ...fakeCenterApi(),
     configured,
     getAiStatus: vi.fn().mockResolvedValue(sampleAiStatus(status)),
     pm: fakePmApi(pm),

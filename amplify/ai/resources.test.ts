@@ -138,7 +138,9 @@ describe('AiResources (production, defaults)', () => {
     // Every account-scoped route is behind the JWT authorizer; only the data-free liveness probe is public.
     expect(authOf['GET /v1/ai/health']).toBe('NONE');
     for (const [key, type] of Object.entries(authOf)) if (key !== 'GET /v1/ai/health') expect(type, key).toBe('JWT');
-    expect(routes).toHaveLength(39); // v0.5.2 + v0.6 engine (24) + PML03 recommendations/policy/command (13) + PML02 report schedule (2)
+    // v0.5.2 + v0.6 engine (24) + PML03 recommendations/policy/command (13) + PML02 report schedule (2)
+    // + v0.7 PML05 code review (12)
+    expect(routes).toHaveLength(51);
     expect(routes.some((r) => /ANY|proxy\+/.test(r.RouteKey))).toBe(false);
     for (const r of routes.filter((x) => x.AuthorizationType === 'JWT')) expect(r.AuthorizerId).toBeDefined();
   });
