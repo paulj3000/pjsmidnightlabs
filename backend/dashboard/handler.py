@@ -18,8 +18,13 @@ from accounts.service import (
     public_account,
     update_account,
 )
+from activity.service import list_audit, query_activity
 from api_keys.service import create_key, list_keys, revoke_key, rotate_key
+from correlation import service as correlation
 from dashboard import queries
+from github import client as gh
+from github import service as github
+from projects import service as projects
 from shared.auth import Principal, claims_from_event, principal_from_claims
 from shared.config import Settings, get_settings
 from shared.errors import ApiError, bad_request, forbidden, not_found, unavailable
@@ -56,6 +61,17 @@ class Context:
     @property
     def account_id(self) -> str:
         return self.account["account_id"]
+
+    @property
+    def prefs(self) -> dict[str, Any]:
+        return self.account.get("preferences") or {}
+
+    @property
+    def actor(self) -> str:
+        return self.principal.email or self.principal.sub
+
+    def path(self, name: str) -> str:
+        return self.path_params.get(name, "")
 
     def require_active(self) -> None:
         if self.account.get("status", "active") != "active":
@@ -103,17 +119,17 @@ def dashboard_route(ctx: Context):
         except ValueError as exc:
             raise bad_request("today_start must be an ISO-8601 timestamp.", "invalid_date") from exc
     active_keys = len([k for k in list_keys(ctx.account_id) if k["status"] == "active"])
-    return ok(queries.dashboard_summary(ctx.account_id, int(freshness), today_start, active_keys))
+    return ok(queries.dashboard_summary(ctx.account_id, int(freshness), today_start, active_keys, ctx.prefs))
 
 
 def list_agents_route(ctx: Context):
     limit = parse_limit(ctx.params.get("limit"), default=50, maximum=200)
-    page, pagination, facets = queries.list_agents(ctx.account_id, ctx.params, limit)
+    page, pagination, facets = queries.list_agents(ctx.account_id, ctx.params, limit, ctx.prefs)
     return ok({"items": page, "facets": facets}, pagination=pagination)
 
 
 def get_agent_route(ctx: Context):
-    return ok(queries.get_agent(ctx.account_id, ctx.path_params.get("agentId", "")))
+    return ok(queries.get_agent(ctx.account_id, ctx.path_params.get("agentId", ""), ctx.prefs))
 
 
 def agent_messages_route(ctx: Context):
@@ -152,6 +168,142 @@ def revoke_key_route(ctx: Context):
     return ok(revoke_key(ctx.account_id, ctx.path_params.get("keyId", ""), ctx.principal.sub))
 
 
+# ---------------------------------------------------------------- v0.2 routes
+
+
+def overview_route(ctx: Context):
+    return ok(correlation.platform_dashboard(ctx.account_id, ctx.prefs, ctx.params))
+
+
+def agent_correlation_route(ctx: Context):
+    agent = queries.get_agent(ctx.account_id, ctx.path("agentId"), ctx.prefs)
+    return ok({"agent": agent, **correlation.agent_detail(ctx.account_id, ctx.prefs, agent)})
+
+
+def agent_executions_route(ctx: Context):
+    agent = queries.get_agent(ctx.account_id, ctx.path("agentId"), ctx.prefs)
+    return ok({"items": queries.list_executions(ctx.account_id, agent["agent_id"])})
+
+
+def list_projects_route(ctx: Context):
+    limit = parse_limit(ctx.params.get("limit"), default=50, maximum=200)
+    items, pagination = projects.list_projects(ctx.account_id, ctx.params, limit)
+    return ok({"items": items, "statuses": list(projects.PROJECT_STATUSES)}, pagination=pagination)
+
+
+def create_project_route(ctx: Context):
+    ctx.require_active()
+    return ok(projects.create_project(ctx.account_id, ctx.json_body(), ctx.actor, ctx.actor), status=201)
+
+
+def get_project_route(ctx: Context):
+    return ok(projects.get_project(ctx.account_id, ctx.path("projectId")))
+
+
+def update_project_route(ctx: Context):
+    ctx.require_active()
+    return ok(projects.update_project(ctx.account_id, ctx.path("projectId"), ctx.json_body(), ctx.actor))
+
+
+def archive_project_route(ctx: Context):
+    ctx.require_active()
+    return ok(projects.archive_project(ctx.account_id, ctx.path("projectId"), ctx.actor))
+
+
+def project_overview_route(ctx: Context):
+    project = projects.get_project(ctx.account_id, ctx.path("projectId"))
+    return ok(correlation.project_overview(ctx.account_id, ctx.prefs, project))
+
+
+def link_repo_route(ctx: Context):
+    ctx.require_active()
+    return ok(projects.link_repository(ctx.account_id, ctx.path("projectId"), ctx.path("repoId"), ctx.actor))
+
+
+def unlink_repo_route(ctx: Context):
+    return ok(projects.unlink_repository(ctx.account_id, ctx.path("projectId"), ctx.path("repoId"), ctx.actor))
+
+
+def link_agent_route(ctx: Context):
+    ctx.require_active()
+    return ok(projects.link_agent(ctx.account_id, ctx.path("projectId"), ctx.path("agentId"), ctx.actor))
+
+
+def unlink_agent_route(ctx: Context):
+    return ok(projects.unlink_agent(ctx.account_id, ctx.path("projectId"), ctx.path("agentId"), ctx.actor))
+
+
+def activity_route(ctx: Context):
+    limit = parse_limit(ctx.params.get("limit"), default=50, maximum=200)
+    items, pagination = query_activity(ctx.account_id, ctx.params, limit)
+    return ok({"items": items}, pagination=pagination)
+
+
+def audit_route(ctx: Context):
+    limit = parse_limit(ctx.params.get("limit"), default=50, maximum=200)
+    items, pagination = list_audit(ctx.account_id, limit, ctx.params.get("cursor"))
+    return ok({"items": items}, pagination=pagination)
+
+
+def github_status_route(ctx: Context):
+    return ok(github.github_status(ctx.account_id))
+
+
+def connect_installation_route(ctx: Context):
+    ctx.require_active()
+    return ok(github.connect_installations(ctx.account_id, ctx.json_body(), ctx.actor), status=201)
+
+
+def _installation_id(ctx: Context) -> int:
+    raw = ctx.path("installationId")
+    if not raw.isdigit() or len(raw) > 20:
+        raise not_found("GitHub installation not found.")
+    return int(raw)
+
+
+def disconnect_installation_route(ctx: Context):
+    return ok(github.disconnect_installation(ctx.account_id, _installation_id(ctx), ctx.actor))
+
+
+def refresh_installation_route(ctx: Context):
+    ctx.require_active()
+    return ok({"items": github.refresh_available_repositories(ctx.account_id, _installation_id(ctx))})
+
+
+def list_repositories_route(ctx: Context):
+    return ok({"items": github.list_repositories(ctx.account_id, ctx.params)})
+
+
+def track_repositories_route(ctx: Context):
+    ctx.require_active()
+    return ok(github.track_repositories(ctx.account_id, ctx.json_body(), ctx.actor), status=202)
+
+
+def get_repository_route(ctx: Context):
+    return ok(github.repository_summary(ctx.account_id, ctx.path("repoId")))
+
+
+def untrack_repository_route(ctx: Context):
+    return ok(github.untrack_repository(ctx.account_id, ctx.path("repoId"), ctx.actor))
+
+
+def sync_repository_route(ctx: Context):
+    ctx.require_active()
+    return ok(github.request_sync(ctx.account_id, ctx.path("repoId"), ctx.actor), status=202)
+
+
+def repository_resource_route(ctx: Context):
+    limit = parse_limit(ctx.params.get("limit"), default=50, maximum=200)
+    items, pagination = github.list_resource(
+        ctx.account_id, ctx.path("repoId"), ctx.path("resource"), ctx.params, limit
+    )
+    return ok({"items": items}, pagination=pagination)
+
+
+def pull_request_route(ctx: Context):
+    return ok(github.get_pull_request(ctx.account_id, ctx.path("repoId"), ctx.path("number")))
+
+
 ROUTES: dict[str, Callable[[Context], dict]] = {
     "GET /v1/account": get_account_route,
     "PATCH /v1/account": patch_account_route,
@@ -165,6 +317,33 @@ ROUTES: dict[str, Callable[[Context], dict]] = {
     "POST /v1/api-keys": create_key_route,
     "POST /v1/api-keys/{keyId}/rotate": rotate_key_route,
     "DELETE /v1/api-keys/{keyId}": revoke_key_route,
+    # v0.2
+    "GET /v1/overview": overview_route,
+    "GET /v1/agents/{agentId}/correlation": agent_correlation_route,
+    "GET /v1/agents/{agentId}/executions": agent_executions_route,
+    "GET /v1/projects": list_projects_route,
+    "POST /v1/projects": create_project_route,
+    "GET /v1/projects/{projectId}": get_project_route,
+    "PATCH /v1/projects/{projectId}": update_project_route,
+    "POST /v1/projects/{projectId}/archive": archive_project_route,
+    "GET /v1/projects/{projectId}/overview": project_overview_route,
+    "PUT /v1/projects/{projectId}/repositories/{repoId}": link_repo_route,
+    "DELETE /v1/projects/{projectId}/repositories/{repoId}": unlink_repo_route,
+    "PUT /v1/projects/{projectId}/agents/{agentId}": link_agent_route,
+    "DELETE /v1/projects/{projectId}/agents/{agentId}": unlink_agent_route,
+    "GET /v1/activity": activity_route,
+    "GET /v1/audit": audit_route,
+    "GET /v1/github": github_status_route,
+    "POST /v1/github/installations": connect_installation_route,
+    "DELETE /v1/github/installations/{installationId}": disconnect_installation_route,
+    "POST /v1/github/installations/{installationId}/refresh": refresh_installation_route,
+    "GET /v1/github/repositories": list_repositories_route,
+    "POST /v1/github/repositories": track_repositories_route,
+    "GET /v1/github/repositories/{repoId}": get_repository_route,
+    "DELETE /v1/github/repositories/{repoId}": untrack_repository_route,
+    "POST /v1/github/repositories/{repoId}/sync": sync_repository_route,
+    "GET /v1/github/repositories/{repoId}/pulls/{number}": pull_request_route,
+    "GET /v1/github/repositories/{repoId}/{resource}": repository_resource_route,
 }
 
 
@@ -184,6 +363,21 @@ def handler(event, context):
     except ApiError as err:
         log(logger, logging.INFO, "request failed", route=route_key, code=err.code, status=err.status)
         return error(err, request_id)
+    except gh.RateLimited as exc:
+        return error(
+            ApiError(
+                503,
+                "github_rate_limited",
+                "GitHub rate limit reached. Try again shortly.",
+                headers={"Retry-After": str(exc.retry_after)},
+            ),
+            request_id,
+        )
+    except gh.NotConfigured:
+        return error(ApiError(503, "github_not_configured", "The GitHub App is not configured."), request_id)
+    except gh.GitHubError as exc:
+        log(logger, logging.WARNING, "github call failed", route=route_key, github_status=exc.status)
+        return error(ApiError(502, "github_error", "GitHub returned an error. Try again later."), request_id)
     except (ClientError, BotoCoreError) as exc:
         code = exc.response.get("Error", {}).get("Code") if isinstance(exc, ClientError) else type(exc).__name__
         log(logger, logging.ERROR, "dependency failure", route=route_key, error_code=code, request_id=request_id)
