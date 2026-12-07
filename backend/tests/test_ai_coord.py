@@ -566,3 +566,32 @@ def test_command_center_disabled_ai_is_reported_not_executed(aws, monkeypatch):
     pid = create_project()
     status, data = call("POST /v1/ai/command", body={"message": "What is the status?", "project_id": pid})
     assert status == 200 and data["data"]["run"] is None and data["data"]["error"]["code"] == "ai_disabled"
+
+
+# ---------------------------------------------------------------- evaluation (simulated provider only)
+
+
+def test_coordination_eval_dataset_passes_against_simulated_provider(monkeypatch):
+    import urllib.request
+
+    from ai_engine.evals import run_dataset
+
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: (_ for _ in ()).throw(AssertionError("network")))
+    report = run_dataset("coordination")
+    assert report["simulated"] is True and report["label"] == "Simulated" and report["cost_usd"] == "0"
+    assert report["total"] >= 8 and report["passed"] == report["total"], report["results"]
+    import json
+
+    features = {r["feature"] for r in json.loads(_dataset("coordination").read_text(encoding="utf-8"))["cases"]}
+    assert features == {
+        "coord.agent_coordinator",
+        "coord.prompt_generator",
+        "coord.multi_agent_plan",
+        "coord.execution_monitor",
+    }
+
+
+def _dataset(name):
+    from ai_engine.evals.runner import DATASETS
+
+    return DATASETS / f"{name}.json"
