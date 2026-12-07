@@ -16,7 +16,7 @@ export function NotificationsInbox() {
     (signal?: AbortSignal) => {
       api
         .listNotifications(signal)
-        .then((res) => setCount(res.count))
+        .then((res) => setCount(res.unread_count ?? res.count))
         .catch(() => {
           /* the inbox is best-effort; the /notifications page shows errors */
         });

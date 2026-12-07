@@ -18,6 +18,7 @@ import {
   Tabs,
   WarningList,
 } from '../../components/Platform';
+import { CommandCenter } from '../../components/orchestrator/CommandCenter';
 import { ProjectQaTab } from '../../components/qa/ProjectQaTab';
 import { RefreshBar } from '../../components/RefreshBar';
 import { EmptyState, ErrorState, Loading, Notice } from '../../components/States';
@@ -45,6 +46,7 @@ const TABS = [
   'issues',
   'builds',
   'qa',
+  'command-center',
   'activity',
   'settings',
 ] as const;
@@ -105,6 +107,7 @@ export default function ProjectDetail() {
           { id: 'issues', label: 'Issues', count: s.open_issues },
           { id: 'builds', label: 'Builds' },
           { id: 'qa', label: 'QA' },
+          { id: 'command-center', label: 'Command center' },
           { id: 'activity', label: 'Activity' },
           { id: 'settings', label: 'Settings' },
         ]}
@@ -117,6 +120,7 @@ export default function ProjectDetail() {
       {tab === 'issues' && <IssuesTab data={data} />}
       {tab === 'builds' && <BuildsTab data={data} />}
       {tab === 'qa' && <ProjectQaTab projectId={projectId} />}
+      {tab === 'command-center' && <CommandCenter projectId={projectId} />}
       {tab === 'activity' && <ActivityTimeline scope={{ project_id: projectId }} title="Project activity" />}
       {tab === 'settings' && <SettingsTab project={p} onSaved={state.refresh} />}
     </div>

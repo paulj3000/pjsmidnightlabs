@@ -238,7 +238,9 @@ export const sampleJob = (overrides: Partial<ExecutionJob> = {}): ExecutionJob =
 });
 
 export const sampleJobHistory = (overrides: Partial<JobHistory> = {}): JobHistory => ({
-  history: [{ at: '2026-12-05T10:01:00.000Z', from: 'draft', to: 'awaiting_approval', actor: 'owner@example.com' }],
+  history: [
+    { at: '2026-12-05T10:01:00.000Z', from: 'draft', to: 'awaiting_approval', actor: 'owner@example.com' },
+  ],
   approvals: [],
   attempts: [],
   ...overrides,

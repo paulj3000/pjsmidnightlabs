@@ -59,7 +59,8 @@ export interface PmlApi {
 
   // ---- v0.2: overview, agents
   getOverview(query: Query, signal?: AbortSignal): Promise<PlatformOverview>;
-  listNotifications(signal?: AbortSignal): Promise<NotificationList>;
+  /** v0.5: optional `query` filters (`project_id`, `severity`, `status: unread|all`, `cursor`). */
+  listNotifications(signal?: AbortSignal, query?: Query): Promise<NotificationList>;
   /** Single-use ticket for opening the live-updates WebSocket. */
   getRealtimeTicket(): Promise<{ ticket: string; expires_in: number }>;
   dismissNotification(notificationId: string): Promise<{ notification_id: string; dismissed: boolean }>;
@@ -159,8 +160,8 @@ export function createApi(client: ApiClient): PmlApi {
           method: 'POST',
         })
       ).data,
-    listNotifications: async (signal) =>
-      (await client.request<NotificationList>('/v1/notifications', { signal })).data,
+    listNotifications: async (signal, query) =>
+      (await client.request<NotificationList>('/v1/notifications', { signal, query })).data,
     dismissNotification: async (notificationId) =>
       (
         await client.request<{ notification_id: string; dismissed: boolean }>(

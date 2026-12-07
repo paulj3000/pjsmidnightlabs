@@ -368,6 +368,10 @@ export interface WorkflowRule {
   enabled: boolean;
   version: number;
   created_at: string;
+  description?: string | null;
+  conditions?: Record<string, string>;
+  execution_count?: number;
+  last_triggered_at?: string | null;
 }
 
 export interface RuleExecution {
@@ -377,6 +381,11 @@ export interface RuleExecution {
   at: string;
   outcome: 'recommended' | 'applied' | 'skipped' | 'failed';
   details?: string | null;
+  event_type?: string | null;
+  trigger?: string | null;
+  action?: string | null;
+  recommendation_id?: string | null;
+  result?: Record<string, unknown> | null;
 }
 
 export interface Recommendation {
@@ -389,6 +398,17 @@ export interface Recommendation {
   target?: { type: string; id: string; project_id?: string | null } | null;
   status: 'pending' | 'applied' | 'dismissed';
   created_at: string;
+  rule_name?: string | null;
+  trigger?: string | null;
+  event_id?: string | null;
+  parameters?: Record<string, unknown>;
+  /** In-app path to act on the recommendation (e.g. the integration actions page). */
+  link?: string | null;
+  applying?: boolean;
+  resolved_at?: string | null;
+  resolved_by?: string | null;
+  result?: Record<string, unknown> | null;
+  version?: number;
 }
 
 export interface NotificationPreferences {
