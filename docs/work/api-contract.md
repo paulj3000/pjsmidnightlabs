@@ -118,7 +118,7 @@ tasks.summary(task: dict) -> dict                         # TaskSummary
 | GET | `/v1/projects/{projectId}/tasks/{taskId}/dependencies` | `{prerequisites, dependents}` |
 | POST | `/v1/projects/{projectId}/tasks/{taskId}/dependencies` | `{task_id, project_id?, type}` 201 |
 | DELETE | `/v1/projects/{projectId}/tasks/{taskId}/dependencies/{prerequisiteTaskId}` | |
-| GET | `/v1/projects/{projectId}/dependency-graph` | `{nodes, edges}`, cross-project nodes flagged |
+| GET | `/v1/projects/{projectId}/dependency-graph` | `{nodes, edges}`; edge `from` = prerequisite, `to` = dependent; cross-project nodes flagged |
 
 Cross-project dependencies are allowed only between projects of the same account. A new gating edge that
 closes a cycle (DFS over gating edges, bounded) → `409 dependency_cycle` with the cycle path. Parent/child

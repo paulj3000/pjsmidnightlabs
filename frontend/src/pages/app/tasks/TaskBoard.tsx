@@ -295,7 +295,7 @@ function Board() {
 function unsatisfiedCounts(graph: DependencyGraph | undefined): Record<string, number> {
   const counts: Record<string, number> = {};
   for (const e of graph?.edges ?? []) {
-    if (e.type !== 'related' && !e.satisfied) counts[e.from] = (counts[e.from] ?? 0) + 1;
+    if (e.type !== 'related' && !e.satisfied) counts[e.to] = (counts[e.to] ?? 0) + 1; // edges: prerequisite → dependent
   }
   return counts;
 }

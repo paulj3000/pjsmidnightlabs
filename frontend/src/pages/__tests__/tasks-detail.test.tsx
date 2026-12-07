@@ -394,9 +394,9 @@ describe('Dependencies and settings', () => {
           getDependencyGraph: vi.fn().mockResolvedValue({
             nodes: [a, b],
             edges: [
-              { from: a.task_id, to: b.task_id, type: 'prerequisite', satisfied: false },
+              { from: b.task_id, to: a.task_id, type: 'prerequisite', satisfied: false },
               // A pathological gating cycle (the API rejects these) must still render finitely.
-              { from: b.task_id, to: a.task_id, type: 'blocks', satisfied: true },
+              { from: a.task_id, to: b.task_id, type: 'blocks', satisfied: true },
             ],
           }),
         }),

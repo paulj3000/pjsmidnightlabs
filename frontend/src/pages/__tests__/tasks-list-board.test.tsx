@@ -231,7 +231,7 @@ describe('Task board', () => {
         getSettings: vi.fn().mockResolvedValue(taskFx.settings({ wip_limits: { in_development: 2 } })),
         getDependencyGraph: vi.fn().mockResolvedValue({
           nodes: [],
-          edges: [{ from: taskFx.TASK_ID, to: taskFx.TASK_ID_2, type: 'prerequisite', satisfied: false }],
+          edges: [{ from: taskFx.TASK_ID_2, to: taskFx.TASK_ID, type: 'prerequisite', satisfied: false }],
         }),
         ...extra,
       },

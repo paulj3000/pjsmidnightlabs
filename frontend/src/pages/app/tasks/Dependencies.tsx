@@ -43,11 +43,14 @@ function GraphView() {
   if (!data) return null;
 
   const nodes = new Map(data.nodes.map((n) => [n.task_id, n]));
+  // The API's edges run prerequisite (`from`) → dependent (`to`); this page reads them as
+  // "`from` waits for `to`", so flip them once here.
+  const edges: Edge[] = data.edges.map((e) => ({ ...e, from: e.to, to: e.from }));
   const outgoing = new Map<string, Edge[]>();
   const incoming = new Set<string>();
   const linked = new Set<string>();
   // The tree follows gating edges only ("waits for"); related links appear in the flat list below.
-  for (const e of data.edges) {
+  for (const e of edges) {
     linked.add(e.from).add(e.to);
     if (e.type === 'related') continue;
     outgoing.set(e.from, [...(outgoing.get(e.from) ?? []), e]);
@@ -56,7 +59,7 @@ function GraphView() {
   let roots = data.nodes.filter((n) => outgoing.has(n.task_id) && !incoming.has(n.task_id));
   if (roots.length === 0) roots = data.nodes.filter((n) => outgoing.has(n.task_id));
   const independent = data.nodes.filter((n) => !linked.has(n.task_id));
-  const unsatisfied = data.edges.filter((e) => e.type !== 'related' && !e.satisfied).length;
+  const unsatisfied = edges.filter((e) => e.type !== 'related' && !e.satisfied).length;
 
   return (
     <>
@@ -96,7 +99,7 @@ function GraphView() {
           <section className="card" aria-labelledby="dep-edges-h">
             <h2 id="dep-edges-h">All dependencies</h2>
             <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-              {data.edges.map((e) => (
+              {edges.map((e) => (
                 <li
                   key={`${e.from}-${e.to}-${e.type}`}
                   className="flex flex-wrap items-center gap-2"
