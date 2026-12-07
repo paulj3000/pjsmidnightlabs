@@ -1,7 +1,9 @@
 import { Link } from 'react-router';
 import { InfraNav } from '../../../components/infrastructure/InfraKit';
+import { InfrastructureReadinessSection } from '../../../components/infrastructure/InfrastructureReadiness';
 import { PageHeader } from '../../../components/Platform';
 import { ErrorState, Loading } from '../../../components/States';
+import { getServiceConfig } from '../../../config/services';
 import { useDocumentTitle } from '../../../hooks/useDocumentTitle';
 import { useApi } from '../../../services/ApiContext';
 import { errorMessage } from '../../../services/apiClient';
@@ -85,7 +87,7 @@ export default function Readiness() {
   );
 }
 
-function ReadinessView({ data }: { data: ReadinessData }) {
+export function ReadinessView({ data }: { data: ReadinessData }) {
   const components = [...data.components].sort(
     (a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status) || a.name.localeCompare(b.name),
   );
@@ -130,6 +132,7 @@ function ReadinessView({ data }: { data: ReadinessData }) {
           </tbody>
         </table>
       </div>
+      <InfrastructureReadinessSection infrastructure={data.infrastructure} services={getServiceConfig()} />
       <details className="mt-5">
         <summary>What the statuses mean</summary>
         <dl className="mt-2">

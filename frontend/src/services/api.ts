@@ -29,6 +29,7 @@ import type {
 import type { ApiClient, ApiResult } from './apiClient';
 import { createIntegrationsApi, type IntegrationsApi } from './integrationsApi';
 import { createOrchestratorApi, type OrchestratorApi } from './orchestratorApi';
+import { createAiApi, type AiApi } from './aiApi';
 import { createBudgetsApi, type BudgetsApi } from './budgetsApi';
 import { createQaApi, type QaApi } from './qaApi';
 import { createReadinessApi, type ReadinessApi } from './readinessApi';
@@ -45,6 +46,8 @@ export interface PmlApi {
   budgets: BudgetsApi;
   /** v0.5.1 production readiness (optional so existing test doubles stay valid). */
   readiness?: ReadinessApi;
+  /** v0.5.2 AI API (separate base URL, same session; optional so existing test doubles stay valid). */
+  ai?: AiApi;
   getAccount(signal?: AbortSignal): Promise<Account>;
   updateAccount(patch: { display_name?: string; preferences?: Partial<Preferences> }): Promise<Account>;
   getDashboard(query: Query, signal?: AbortSignal): Promise<DashboardSummary>;
@@ -121,8 +124,9 @@ export interface PmlApi {
 
 const enc = encodeURIComponent;
 
-export function createApi(client: ApiClient): PmlApi {
+export function createApi(client: ApiClient, aiClient?: ApiClient): PmlApi {
   return {
+    ai: createAiApi(aiClient),
     qa: createQaApi(client),
     work: createWorkApi(client),
     integrations: createIntegrationsApi(client),

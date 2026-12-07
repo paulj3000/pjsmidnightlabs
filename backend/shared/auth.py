@@ -52,3 +52,34 @@ def principal_from_claims(claims: dict[str, Any], settings: Settings, now: float
     username = claims.get("username") or claims.get("cognito:username") or sub
     email = claims.get("email")
     return Principal(sub=sub, username=str(username), email=email if isinstance(email, str) else None)
+
+
+PLATFORM_OPERATORS_GROUP = "platform-operators"
+_MAX_GROUPS = 100
+
+
+def groups_from_claims(claims: dict[str, Any] | None) -> frozenset[str]:
+    """Cognito groups from verified access-token claims (``cognito:groups``).
+
+    The HTTP API JWT authorizer forwards array claims either as a real list (tests, some integrations) or as a
+    bracketed, space-separated string such as ``"[platform-operators other]"``. Both are accepted; anything else
+    (missing, numbers, nested objects) yields no groups, so a malformed claim can never grant a privilege.
+    """
+    if not isinstance(claims, dict):
+        return frozenset()
+    raw = claims.get("cognito:groups")
+    if isinstance(raw, str):
+        text = raw.strip()
+        if text.startswith("[") and text.endswith("]"):
+            text = text[1:-1]
+        parts: list[Any] = text.replace(",", " ").split()
+    elif isinstance(raw, list | tuple):
+        parts = list(raw)
+    else:
+        return frozenset()
+    groups = {p.strip().strip('"') for p in parts[:_MAX_GROUPS] if isinstance(p, str)}
+    return frozenset(g for g in groups if g and len(g) <= 128)
+
+
+def is_platform_operator(claims: dict[str, Any] | None) -> bool:
+    return PLATFORM_OPERATORS_GROUP in groups_from_claims(claims)

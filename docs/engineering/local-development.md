@@ -77,6 +77,32 @@ PML_ENVIRONMENT=local python scripts/seed_qa_samples.py --email you@example.com
   unscoped API key named `[Sample] QA seed reporter` for the automated reports.
 * The local API keeps data in memory, so re-run the script after restarting it.
 
+## v0.5.2: service configuration and the AI API locally
+
+The frontend reads every backend URL through `frontend/src/config/services.ts` (`getServiceConfig()`), with this
+precedence per URL: `custom.services.*` in `frontend/amplify_outputs.json` > `custom.pml.*` (older deployments) >
+`VITE_*` variables.
+
+| Service | `custom.services` key | Fallback |
+| --- | --- | --- |
+| Core API | `core_api_url` | `custom.pml.api_url`, `VITE_API_URL` |
+| Agent reporting | `reporting_url` | `custom.pml.report_url`, `VITE_REPORT_API_URL`, `<core>/v1/report` |
+| GitHub webhook | `integrations_webhook_url` | `<core>/v1/github/webhook` |
+| QA report upload | `qa_report_url` | `<core>/v1/qa/reports` |
+| Orchestrator host API | `orchestrator_api_url` | the core API |
+| Live updates | `realtime_url` | `custom.pml.realtime_url`, `VITE_REALTIME_URL` (empty = polling) |
+| AI API (optional) | `ai_api_url` | `VITE_AI_API_URL`; missing = AI shown as "not configured" |
+
+`npm run check-env` (part of `npm run build`) never requires the AI API URL; when one is set it must be `https://`.
+All APIs use the same Cognito session token (`services/serviceClients.ts`); no AWS credentials or secrets are ever
+configured in the frontend.
+
+`scripts/local_api.py` serves the AI API on the same origin: `GET /v1/ai/health` (public) and `GET /v1/ai/status`
+(dev session). `frontend/.env.mock` sets `VITE_AI_API_URL=http://localhost:8787`; the e2e mode leaves it unset, so
+the "not configured" path is exercised there. No AI provider is ever called. Start the API with `--operator` to make
+dev users members of the `platform-operators` group and see the readiness page's infrastructure section (capacity
+reads `backend/readiness/infra_capacity.json`; without that file capacity is shown as unverified).
+
 ## Quality gates
 
 | Command | What it runs |

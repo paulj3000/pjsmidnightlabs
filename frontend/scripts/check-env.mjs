@@ -34,16 +34,20 @@ if (existsSync('amplify_outputs.json')) {
   }
 }
 
+// Same precedence as src/config/services.ts: custom.services > custom.pml > VITE_*.
+const services = outputs.custom?.services ?? {};
+const pml = outputs.custom?.pml ?? {};
+const first = (...candidates) => candidates.find((v) => typeof v === 'string' && v.trim() !== '');
 const values = {
-  apiUrl: outputs.custom?.pml?.api_url || env.VITE_API_URL,
-  reportUrl: outputs.custom?.pml?.report_url || env.VITE_REPORT_API_URL,
+  apiUrl: first(services.core_api_url, pml.api_url, env.VITE_API_URL),
+  reportUrl: first(services.reporting_url, pml.report_url, env.VITE_REPORT_API_URL),
   region: outputs.auth?.aws_region || env.VITE_AWS_REGION,
   userPoolId: outputs.auth?.user_pool_id || env.VITE_COGNITO_USER_POOL_ID,
   clientId: outputs.auth?.user_pool_client_id || env.VITE_COGNITO_USER_POOL_CLIENT_ID,
 };
 const labels = {
-  apiUrl: 'API URL (custom.pml.api_url / VITE_API_URL)',
-  reportUrl: 'Reporting URL (custom.pml.report_url / VITE_REPORT_API_URL)',
+  apiUrl: 'API URL (custom.services.core_api_url / custom.pml.api_url / VITE_API_URL)',
+  reportUrl: 'Reporting URL (custom.services.reporting_url / custom.pml.report_url / VITE_REPORT_API_URL)',
   region: 'AWS region (auth.aws_region / VITE_AWS_REGION)',
   userPoolId: 'Cognito user pool (auth.user_pool_id / VITE_COGNITO_USER_POOL_ID)',
   clientId: 'Cognito app client (auth.user_pool_client_id / VITE_COGNITO_USER_POOL_CLIENT_ID)',
@@ -57,6 +61,12 @@ for (const key of ['apiUrl', 'reportUrl']) {
   if (values[key] && !/^https:\/\//.test(values[key]))
     problems.push(`  - ${labels[key]} must start with https:// (got "${values[key]}")`);
 }
+// Optional (v0.5.2): the AI API. Missing means AI shows as "not configured"; never required.
+const aiApiUrl = first(services.ai_api_url, env.VITE_AI_API_URL);
+if (aiApiUrl && !/^https:\/\//.test(aiApiUrl))
+  problems.push(
+    `  - AI API URL (custom.services.ai_api_url / VITE_AI_API_URL) must start with https:// (got "${aiApiUrl}")`,
+  );
 if (values.userPoolId && values.region && !values.userPoolId.startsWith(`${values.region}_`)) {
   problems.push('  - The Cognito user pool does not belong to the configured region.');
 }

@@ -48,7 +48,13 @@ end-to-end without an AWS account.
       umask 077; echo "<token>" > /tmp/pml-token
       python scripts/simulate_host.py --token-file /tmp/pml-token --repository demo-org/web
 
+* AI API (v0.5.2): ``GET /v1/ai/health`` (public) and ``GET /v1/ai/status`` (dev session) run ``ai_api.handler``
+  on this same origin; set ``VITE_AI_API_URL=http://127.0.0.1:8787`` to point the app at it (optional: without
+  it the app shows AI as "not configured"). No AI provider is ever called. ``--operator`` makes dev users members
+  of the ``platform-operators`` group so the readiness page shows the infrastructure section.
+
 Usage:  python scripts/local_api.py [--port 8787] [--no-fake-github] [--no-fake-trello] [--maintenance-interval 5]
+        [--operator]
 """
 
 from __future__ import annotations
@@ -128,6 +134,13 @@ def orchestrator_routes() -> list[tuple[str, str, str]]:
         method, path = route_key.split(" ", 1)
         routes.append((method, re.sub(r"\{(\w+)\}", r"(?P<\1>[^/]+)", path), route_key))
     return sorted(routes, key=lambda r: [seg.startswith("{") for seg in r[2].split(" ", 1)[1].split("/")])
+
+
+def ai_routes() -> list[tuple[str, str, str]]:
+    """(method, path regex, route key) for the v0.5.2 AI API (its own API in AWS; same origin locally)."""
+    from ai_api.handler import ROUTES
+
+    return [(key.split(" ", 1)[0], re.escape(key.split(" ", 1)[1]), key) for key in ROUTES]
 
 
 def run_maintenance() -> dict:
@@ -261,6 +274,7 @@ def build_app():
     os.environ["QA_EVIDENCE_BUCKET"] = QA_BUCKET
     os.environ["JOB_LOGS_BUCKET"] = QA_BUCKET  # as in AWS: job log exports live in the QA evidence bucket
     create_tables(boto3.client("dynamodb"), get_settings())
+    from ai_api import handler as ai_api
     from integrations import processor as integration_processor
     from integrations import webhook as integration_webhook
     from orchestrator_api import handler as orchestrator_api
@@ -295,6 +309,7 @@ def build_app():
         "webhook": webhook,
         "integration_webhook": integration_webhook,
         "orchestrator_api": orchestrator_api,
+        "ai_api": ai_api,
         "drain": drain,
     }
 
@@ -341,6 +356,9 @@ class Handler(BaseHTTPRequestHandler):
     app: dict = {}
     routes: list[tuple[str, str, str]] = []
     orchestrator_routes: list[tuple[str, str, str]] = []
+    ai_routes: list[tuple[str, str, str]] = []
+    # --operator: dev users are members of the Cognito group platform-operators (readiness infrastructure view).
+    operator = False
     fake_github = None
     server_version = "pml-local"
 
@@ -414,6 +432,25 @@ class Handler(BaseHTTPRequestHandler):
             "Content-Disposition": f'attachment; filename="{name}-log.txt"',
         }
         return self._send(200, body, headers)
+
+    def _dev_claims(self, headers: dict) -> dict | None:
+        """Access-token claims for a ``dev:<user-id>:<email>`` token (what the JWT authorizer passes in AWS)."""
+        auth = headers.get("authorization", "")
+        token = auth[7:] if auth.lower().startswith("bearer ") else ""
+        tm = DEV_TOKEN.match(token)
+        if not tm:
+            return None
+        claims = {
+            "sub": tm.group(1),
+            "email": tm.group(2),
+            "token_use": "access",
+            "client_id": "local-dev",
+            "iss": "local-dev",
+            "exp": "4102444800",
+        }
+        if self.operator:
+            claims["cognito:groups"] = "[platform-operators]"  # the string form the HTTP API authorizer passes
+        return claims
 
     def _orchestrator(self, parts, event: dict) -> None:
         """Host-facing API: no dev auth (the handler authenticates host credentials / enrollment tokens)."""
@@ -489,30 +526,27 @@ class Handler(BaseHTTPRequestHandler):
             drain()
             return self._send(resp["statusCode"], resp["body"], resp["headers"])
 
+        unauthorized = (401, json.dumps({"message": "Unauthorized"}), {"Content-Type": "application/json"})
+        for method, pattern, route_key in self.ai_routes:
+            if method == self.command and re.fullmatch(pattern, parts.path):
+                # AI API (v0.5.2): health is public, everything else needs the same (dev) session as the dashboard.
+                event["routeKey"] = route_key
+                if self.app["ai_api"].ROUTES[route_key].authenticated:
+                    claims = self._dev_claims(headers)
+                    if claims is None:
+                        return self._send(*unauthorized)
+                    event["requestContext"]["authorizer"] = {"jwt": {"claims": claims}}
+                resp = self.app["ai_api"].handler(event, None)
+                return self._send(resp["statusCode"], resp["body"], resp["headers"])
         for method, pattern, route_key in self.routes:
             match = re.fullmatch(pattern, parts.path)
             if method == self.command and match:
-                auth = headers.get("authorization", "")
-                token = auth[7:] if auth.lower().startswith("bearer ") else ""
-                tm = DEV_TOKEN.match(token)
-                if not tm:
-                    return self._send(
-                        401, json.dumps({"message": "Unauthorized"}), {"Content-Type": "application/json"}
-                    )
+                claims = self._dev_claims(headers)
+                if claims is None:
+                    return self._send(*unauthorized)
                 event["routeKey"] = route_key
                 event["pathParameters"] = match.groupdict() or None
-                event["requestContext"]["authorizer"] = {
-                    "jwt": {
-                        "claims": {
-                            "sub": tm.group(1),
-                            "email": tm.group(2),
-                            "token_use": "access",
-                            "client_id": "local-dev",
-                            "iss": "local-dev",
-                            "exp": "4102444800",
-                        }
-                    }
-                }
+                event["requestContext"]["authorizer"] = {"jwt": {"claims": claims}}
                 resp = dashboard.handler(event, None)
                 if route_key == "GET /v1/jobs/{jobId}/log-download" and resp["statusCode"] == 200:
                     payload = json.loads(resp["body"])
@@ -540,6 +574,11 @@ def main() -> None:
         default=5.0,
         help="seconds between runs of job maintenance and host health (0 disables; AWS runs them every minute)",
     )
+    parser.add_argument(
+        "--operator",
+        action="store_true",
+        help="treat dev users as members of the platform-operators group (readiness infrastructure section)",
+    )
     args = parser.parse_args()
     # Trello webhook callback URLs point at this server (served by integrations.webhook, as in AWS).
     os.environ["INTEGRATION_WEBHOOK_BASE_URL"] = f"http://127.0.0.1:{args.port}"
@@ -551,6 +590,8 @@ def main() -> None:
         Handler.app = build_app()
         Handler.routes = dashboard_routes()
         Handler.orchestrator_routes = orchestrator_routes()
+        Handler.ai_routes = ai_routes()
+        Handler.operator = args.operator
         if not args.no_fake_trello:
             fake_trello = install_fake_trello()
             webhook_handler = Handler.app["integration_webhook"].handler

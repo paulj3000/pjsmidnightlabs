@@ -31,6 +31,7 @@ ACCT#<a>#REPO#<repo_id>                    CONTRIB#<login>                      
 ACCT#<a>#ACTIVITY                          EVT#<ulid>                            ActivityEvent
 ACCT#<a>#ACTIVITY                          DEDUPE#<hash>                         activity de-duplication guard (TTL)
 ACCT#<a>#AUDIT                             EVT#<ulid>                            AuditEvent
+ACCT#<a>#AIUSAGE                           REFUSED#<request_id>                  AI request refused (v0.5.2, TTL)
 GHINST#<installation_id>                   OWNER                                 installation -> account (unique)
 GHDELIVERY#<delivery_id>                   DELIVERY                              processed webhook delivery (TTL)
 =========================================  ====================================  ==========================

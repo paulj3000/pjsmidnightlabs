@@ -38,7 +38,8 @@ export default function Automated() {
 }
 
 function WorkflowCallout() {
-  const endpoint = `${config.apiUrl}/v1/qa/reports`;
+  // Without a configured API (tests, misconfigured builds) show the path, as before v0.5.2.
+  const endpoint = config.services.qaReportUrl || '/v1/qa/reports';
   return (
     <section className="card" aria-labelledby="ci-heading">
       <h2 id="ci-heading" className="text-[1.05rem]">

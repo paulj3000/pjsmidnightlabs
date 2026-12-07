@@ -1,9 +1,9 @@
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { useAuth } from '../auth/useAuth';
-import { config } from '../config';
+import { getServiceConfig } from '../config/services';
 import { createApi, type PmlApi } from './api';
-import { ApiClient } from './apiClient';
+import { createServiceClients } from './serviceClients';
 
 const ApiContext = createContext<PmlApi | null>(null);
 
@@ -12,14 +12,14 @@ export function ApiProvider({ children, api }: { children: ReactNode; api?: PmlA
   const navigate = useNavigate();
   const value = useMemo(() => {
     if (api) return api;
-    const client = new ApiClient(
-      config.apiUrl,
+    const clients = createServiceClients(
+      getServiceConfig(),
       (force) => service.getAccessToken(force),
       () => {
         void signOut().then(() => navigate('/signin?expired=1', { replace: true }));
       },
     );
-    return createApi(client);
+    return createApi(clients.core, clients.ai);
   }, [api, service, signOut, navigate]);
   return <ApiContext.Provider value={value}>{children}</ApiContext.Provider>;
 }

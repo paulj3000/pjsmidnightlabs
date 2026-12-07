@@ -1,4 +1,5 @@
 import { amplifyOutputs, configFromOutputs, type OutputsConfig } from './amplifyOutputs';
+import { buildServiceConfig, type ServiceConfig } from './config/services';
 
 export interface AppConfig {
   apiUrl: string;
@@ -10,10 +11,8 @@ export interface AppConfig {
   userPoolClientId: string;
   authMode: 'cognito' | 'mock';
   refreshIntervalMs: number;
-}
-
-function trimSlash(value: string | undefined): string {
-  return (value ?? '').trim().replace(/\/+$/, '');
+  /** v0.5.2 central service URLs (see config/services.ts). */
+  services: ServiceConfig;
 }
 
 /**
@@ -21,19 +20,17 @@ function trimSlash(value: string | undefined): string {
  * wins; VITE_* variables are a fallback for local development, mock mode and E2E tests.
  */
 export function buildConfig(env: ImportMetaEnv, outputs: OutputsConfig): AppConfig {
-  const apiUrl = trimSlash(outputs.apiUrl) || trimSlash(env.VITE_API_URL);
+  const services = buildServiceConfig(env, outputs);
   return {
-    apiUrl,
-    reportApiUrl:
-      trimSlash(outputs.reportApiUrl) ||
-      trimSlash(env.VITE_REPORT_API_URL) ||
-      (apiUrl ? `${apiUrl}/v1/report` : ''),
-    realtimeUrl: trimSlash(outputs.realtimeUrl) || trimSlash(env.VITE_REALTIME_URL),
+    apiUrl: services.coreApiUrl,
+    reportApiUrl: services.reportingUrl,
+    realtimeUrl: services.realtimeUrl,
     region: (outputs.region || env.VITE_AWS_REGION || '').trim(),
     userPoolId: (outputs.userPoolId || env.VITE_COGNITO_USER_POOL_ID || '').trim(),
     userPoolClientId: (outputs.userPoolClientId || env.VITE_COGNITO_USER_POOL_CLIENT_ID || '').trim(),
     authMode: env.VITE_AUTH_MODE === 'mock' && env.MODE !== 'production' ? 'mock' : 'cognito',
     refreshIntervalMs: 60_000,
+    services,
   };
 }
 
@@ -42,7 +39,10 @@ export const config: AppConfig = buildConfig(import.meta.env, configFromOutputs(
 /** Human-readable configuration problems (shown instead of the app when misconfigured). */
 export function configProblems(c: AppConfig = config): string[] {
   const problems: string[] = [];
-  if (!c.apiUrl) problems.push('The API URL is missing (custom.pml.api_url in amplify_outputs.json).');
+  if (!c.apiUrl)
+    problems.push(
+      'The API URL is missing (custom.services.core_api_url or custom.pml.api_url in amplify_outputs.json).',
+    );
   if (c.authMode === 'cognito') {
     if (!c.region) problems.push('The AWS region is missing (auth.aws_region).');
     if (!c.userPoolId) problems.push('The Cognito user pool is missing (auth.user_pool_id).');
