@@ -1,6 +1,6 @@
-import { IntegrationExamples } from '../../components/IntegrationExamples';
-import { config } from '../../config';
-import { useDocumentTitle } from '../../hooks/useDocumentTitle';
+import { IntegrationExamples } from '../../../components/IntegrationExamples';
+import { config } from '../../../config';
+import { useDocumentTitle } from '../../../hooks/useDocumentTitle';
 
 const ERRORS: [string, string, string][] = [
   ['202', 'accepted', 'The report was queued. The response contains message_id.'],
@@ -19,11 +19,11 @@ const ERRORS: [string, string, string][] = [
   ['503', 'service_unavailable', 'Temporary failure. Retry with exponential backoff.'],
 ];
 
-export default function Docs() {
-  useDocumentTitle('Documentation');
+export default function Integration() {
+  useDocumentTitle('Integration · Docs');
   return (
     <article className="max-w-[900px] [&_h2]:mt-8 [&_li]:mb-1">
-      <h1>Documentation</h1>
+      <h1>Integration</h1>
       <p className="text-[1.1rem] text-muted">
         Pjs Midnight Labs is a universal reporting and monitoring platform. Your applications send{' '}
         <code>report(&quot;Agent Name&quot;, &quot;Message&quot;, optional_data)</code> and the dashboard does

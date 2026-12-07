@@ -83,8 +83,8 @@ describe('Integration and docs', () => {
 
   it('renders public documentation', async () => {
     const { createMockAuth } = await import('../../auth/mockAuth');
-    renderApp('/docs', { auth: createMockAuth() });
-    expect(await screen.findByRole('heading', { name: 'Documentation' })).toBeInTheDocument();
+    renderApp('/docs/integration', { auth: createMockAuth() });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Integration' })).toBeInTheDocument();
     expect(screen.getByText('payload_too_large')).toBeInTheDocument();
   });
 });

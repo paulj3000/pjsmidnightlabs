@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react';
 import { Route, Routes } from 'react-router';
+import { DocsLayout } from './pages/public/docs/DocsLayout';
 import { RequireAuth } from './auth/RequireAuth';
 import { Loading } from './components/States';
 import { AppLayout } from './layouts/AppLayout';
@@ -15,7 +16,9 @@ import ResetPassword from './pages/public/ResetPassword';
 import NotFound from './pages/NotFound';
 import { MODULES } from './modules/registry';
 
-const Docs = lazy(() => import('./pages/public/Docs'));
+const DocsHome = lazy(() => import('./pages/public/docs/DocsHome'));
+const DocsIntegration = lazy(() => import('./pages/public/docs/Integration'));
+const GitHubIntegration = lazy(() => import('./pages/public/docs/GitHubIntegration'));
 
 export function AppRoutes({ api }: { api?: PmlApi }) {
   return (
@@ -28,7 +31,11 @@ export function AppRoutes({ api }: { api?: PmlApi }) {
           <Route path="signin" element={<SignIn />} />
           <Route path="forgot-password" element={<ForgotPassword />} />
           <Route path="reset-password" element={<ResetPassword />} />
-          <Route path="docs" element={<Docs />} />
+          <Route path="docs" element={<DocsLayout />}>
+            <Route index element={<DocsHome />} />
+            <Route path="integration" element={<DocsIntegration />} />
+            <Route path="github-integration" element={<GitHubIntegration />} />
+          </Route>
         </Route>
         <Route element={<RequireAuth />}>
           <Route
