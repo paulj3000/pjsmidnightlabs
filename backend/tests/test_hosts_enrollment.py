@@ -6,6 +6,8 @@ from datetime import timedelta
 
 import pytest
 from boto3.dynamodb.conditions import Key
+
+from backend_helpers import dash
 from orch_helpers import (
     ORCH,
     account_id_for,
@@ -15,8 +17,6 @@ from orch_helpers import (
     orch,
     register_host,
 )
-
-from backend_helpers import dash
 
 REGISTER = f"POST {ORCH}/register"
 
