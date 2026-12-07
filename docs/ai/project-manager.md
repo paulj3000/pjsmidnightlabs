@@ -93,8 +93,12 @@ The action types match the PML03 executors (`backend/ai_features/executors.py`):
 | Kind / action | Params used by the executor | Extra params kept for review |
 | --- | --- | --- |
 | `priority_change` / `set_priority` | `priority`; target `task` with the version read at proposal time (a stale approval is refused) | `task_id`, `from_priority`, `classification`, `rank` |
-| `requirement` / `create_requirement` | `title`, `description`, `type`, `priority`, `acceptance_criteria` (`[{text}]`); created as a **draft** | `source` (`ai_run_id`, `key`, `conversation_id`) |
-| `task` / `create_task` | `title`, `description` (ends with the AI estimate range), `type`, `priority`, `acceptance_criteria`, `requirement_ids`; created in **Backlog** | `plan` (`run_id`, `key`, `depends_on_keys`, `workstream`, `milestone`, `suggested_agent`, `estimate_hours`), `idempotency_key` |
+| `requirement` / `create_requirement` | `title`, `description`, `type`, `priority`, `acceptance_criteria` (`[{text}]`); created as a **draft**; target: the project (unversioned) | `source` (`ai_run_id`, `key`, `conversation_id`) |
+| `task` / `create_task` | `title`, `description`, `type`, `priority`, `acceptance_criteria`, `requirement_ids`, `estimate_hours` (a point estimate as is; for a range the upper bound, and the range is noted at the end of the description; omitted when the estimate is invalid); created in **Backlog**; target: the project (unversioned) | `plan` (`run_id`, `key`, `depends_on_keys`, `workstream`, `milestone`, `suggested_agent`, `estimate_hours` range), `idempotency_key` |
+
+Create-type proposals target the project they create into, without a version: the target names the scope in the
+Recommendation Center, and unrelated project edits never supersede a pending draft. `null` members of `action` and
+`targets` are kept as they are (the store's approval hash canonicalises them).
 
 Development plans are built only from **approved** (or in-development) requirements. If you name a draft
 requirement, it is excluded and listed as missing information. Dependencies between planned tasks are cleaned
@@ -224,12 +228,18 @@ themselves use the existing run routes.
 
 ## Limitations
 
-* The engine stores run outputs without `null` values. Nullable fields such as `limitations` and
-  `owner_decision` are therefore absent from stored outputs, and the UI treats an absent field as empty.
-* Context items built from measured facts are appended last by the engine. When a context budget is tight they are
-  truncated first, so the features keep their other context needs small.
-* Timezones rely on the runtime's `zoneinfo` database. An unknown zone is rejected when the schedule is saved, and a
-  zone that cannot be resolved later makes the scheduler skip that entry (counted as `invalid_timezone` in the tick
-  log).
+* Stored run outputs round-trip exactly (the engine stores the validated output as canonical JSON), so nullable
+  fields such as `limitations` and `owner_decision` read back as `null`. Runs stored before this change may lack
+  them; the UI treats `null` and an absent field alike (empty).
+* The measured-facts and approved-requirements context of every PM feature declares
+  `context_builder_priority=90`: under a tight context budget the ordinary record lists (tasks, dependencies, ...)
+  are truncated before it (see the engine contract, section 3).
+* Timezones rely on the runtime's `zoneinfo` database. The Lambda functions bundle no third-party packages (only
+  the Python runtime and its boto3), so no `tzdata` package is shipped; availability of the runtime's system
+  database is not guaranteed. The schedule API validates a zone with the same lookup the scheduler uses, so a zone
+  the runtime cannot resolve is rejected with 422 when the schedule is saved (`UTC` always works). If a saved zone
+  cannot be resolved at tick time (database removed, zone retired), the tick never fails: it computes the periods in
+  UTC, records `timezone_fallback: {"configured", "used": "UTC"}` on each history entry (shown in the Reports page)
+  and counts `timezone_fallbacks` in the tick log.
 * Milestones in a development plan are not proposed as recommendations: the Recommendation store has no milestone
   kind. They appear in the plan and in each task's `plan.milestone`.

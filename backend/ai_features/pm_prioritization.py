@@ -186,6 +186,7 @@ SPEC = register_feature(
             ContextNeed("budget"),
         ),
         context_builder=pm.project_facts,
+        context_builder_priority=90,  # small measured facts: never truncated before the record lists
         route_class="balanced",
         max_output_tokens=5000,
         max_context_tokens=24000,

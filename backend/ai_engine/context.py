@@ -4,7 +4,10 @@
 * Every snapshot function re-checks that the project belongs to the account (404 otherwise) and returns bounded,
   redacted data; this module redacts every string again and turns items into ``ContextItem`` objects with stable refs.
 * Size budgeting: the estimated tokens of all items must fit ``feature.max_context_tokens``; items are dropped from
-  the end of the lowest-priority (last declared) need first, and that need is marked ``truncated``.
+  the end of the lowest-priority block first, and that block is marked ``truncated``. Order: non-required blocks by
+  ascending priority (``ContextNeed.priority`` / ``FeatureSpec.context_builder_priority``, default 50; ties: the
+  last declared first, the builder block counting as declared last), then required needs (last declared first).
+  Blocks keep their declared order in the prompt.
 * Provenance (which records were used, their sources and freshness) is returned for the run record.
 """
 
@@ -16,7 +19,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ai_engine.errors import context_unavailable
-from ai_engine.features import LIMITLESS, ContextItem, ContextRequest, FeatureSpec
+from ai_engine.features import DEFAULT_CONTEXT_PRIORITY, LIMITLESS, ContextItem, ContextRequest, FeatureSpec
 from shared.errors import ApiError
 from shared.timeutil import now_iso
 
@@ -48,6 +51,8 @@ class Block:
     available: bool = True
     data_as_of: str | None = None
     redactions: list[str] = field(default_factory=list)
+    priority: int = DEFAULT_CONTEXT_PRIORITY  # truncation priority (higher is kept longer)
+    required: bool = False  # required needs are truncated only after every other block
 
 
 @dataclass
@@ -258,6 +263,8 @@ def build(account_id: str, project_id: str | None, feature: FeatureSpec, run_inp
             block = Block(need.kind, need.kind, "Unavailable.", [], 0, False, available=False)
         if need.required and not block.available:
             raise context_unavailable(f"Required context '{need.kind}' is unavailable.")
+        block.priority = DEFAULT_CONTEXT_PRIORITY if need.priority is None else need.priority
+        block.required = need.required
         blocks.append(block)
     if feature.context_builder is not None:
         extra = feature.context_builder(ContextRequest(account_id, project_id, dict(run_input), feature.name)) or []
@@ -266,17 +273,26 @@ def build(account_id: str, project_id: str | None, feature: FeatureSpec, run_inp
             for i in extra[:200]
             if isinstance(i, ContextItem) and REF_RE.match(i.ref or "")
         ]
-        blocks.append(Block("feature", feature.name, "Feature-specific context.", items, len(items), False))
+        block = Block("feature", feature.name, "Feature-specific context.", items, len(items), False)
+        block.priority = feature.context_builder_priority
+        blocks.append(block)
     bundle = Bundle(blocks, now_iso())
     fit(bundle, feature.max_context_tokens)
     return bundle
 
 
+def truncation_order(blocks: list[Block]) -> list[int]:
+    """Block indexes, first to be truncated first: non-required by ascending priority (ties: last declared first),
+    then required needs (last declared first)."""
+    return sorted(range(len(blocks)), key=lambda i: (blocks[i].required, blocks[i].priority, -i))
+
+
 def fit(bundle: Bundle, max_tokens: int) -> None:
     sizes = [[estimate_tokens(i.data) + 8 for i in b.items] for b in bundle.blocks]
     total = sum(sum(s) for s in sizes)
+    order = truncation_order(bundle.blocks)
     while total > max_tokens:
-        for idx in range(len(bundle.blocks) - 1, -1, -1):
+        for idx in order:
             if bundle.blocks[idx].items:
                 bundle.blocks[idx].items.pop()
                 total -= sizes[idx].pop()

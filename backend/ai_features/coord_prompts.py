@@ -216,6 +216,7 @@ register_feature(
             ContextNeed("knowledge", limit=3),
         ),
         context_builder=_coord.profile_context,
+        context_builder_priority=_coord.PROFILE_CONTEXT_PRIORITY,
         route_class="deep",
         max_output_tokens=8000,
         max_context_tokens=24000,

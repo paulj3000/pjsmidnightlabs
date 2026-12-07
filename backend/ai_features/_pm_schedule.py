@@ -20,7 +20,8 @@ REPORTSCHED                                the schedule (versioned). While enabl
                                            finds opted-in accounts with a bounded Query (never a Scan)
 REPORTRUN#<period>#<report_type>#<scope>   claim + record of one scheduled report per period (conditional put:
                                            at most one per period, so overlapping ticks never duplicate);
-                                           ``status`` enqueued | skipped | failed, ``reason``, ``run_id``; TTL 60 d
+                                           ``status`` enqueued | skipped | failed, ``reason``, ``run_id``,
+                                           ``timezone_fallback`` when the period was computed in UTC; TTL 60 d
 =========================================  =======================================================================
 """
 
@@ -112,9 +113,13 @@ def feature_for(report_type: str) -> tuple[str, dict[str, Any]]:
 
 
 def zone(name: str):
-    """``UTC`` always works; other IANA names need the runtime's time zone database."""
+    """``UTC`` always works; other IANA names need the runtime's time zone database (the Lambda functions bundle no
+    ``tzdata`` package: they rely on the runtime's system database). Raises ``ValueError`` when the name cannot be
+    resolved. The schedule API validates with this same lookup, so it only accepts zones the runtime can resolve."""
     if name == "UTC":
         return UTC
+    if not isinstance(name, str) or not TZ_RE.match(name):
+        raise ValueError(name)
     from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
     try:
@@ -123,13 +128,25 @@ def zone(name: str):
         raise ValueError(name) from exc
 
 
-def due_period(schedule: dict[str, Any], cadence: str, at: datetime) -> str | None:
+def resolve_zone(name: Any) -> tuple[Any, bool]:
+    """``(tzinfo, fallback)`` for a scheduler tick: never raises. A zone that cannot be resolved (time zone database
+    missing on the runtime, or a stored name that is no longer known) falls back to UTC with ``fallback=True``."""
+    try:
+        return zone(name), False
+    except Exception:  # a broken tz lookup must never stop the tick
+        return UTC, True
+
+
+def due_period(schedule: dict[str, Any], cadence: str, at: datetime, tz: Any = None) -> str | None:
     """The period key (``YYYY-MM-DD`` or ``YYYY-Www``) whose scheduled time has passed at ``at``, else None.
 
     Daily: the local date once local time reaches ``hour``. Weekly: the ISO week once local time reaches ``weekday``
     at ``hour``. Hourly ticks retry a period until it has a claim, so a missed tick is caught up within the period.
+    ``tz`` is the resolved zone (``resolve_zone``); by default the schedule's zone, with the UTC fallback.
     """
-    local = at.astimezone(zone(str(schedule.get("timezone") or "UTC")))
+    if tz is None:
+        tz, _ = resolve_zone(str(schedule.get("timezone") or "UTC"))
+    local = at.astimezone(tz)
     hour = int(schedule.get("hour") or 0)
     if cadence == "daily":
         return local.date().isoformat() if local.hour >= hour else None
@@ -173,7 +190,7 @@ def history(account_id: str, limit: int = HISTORY_LIMIT) -> list[dict[str, Any]]
         ScanIndexForward=False,
         Limit=limit,
     )
-    keys = ("period", "report_type", "project_id", "status", "reason", "run_id", "at", "feature")
+    keys = ("period", "report_type", "project_id", "status", "reason", "run_id", "at", "feature", "timezone_fallback")
     return [{k: i.get(k) for k in keys} for i in resp.get("Items", []) if i.get("account_id") == account_id]
 
 
@@ -334,12 +351,21 @@ def claim_sk(period: str, report_type: str, project_id: str | None) -> str:
     return f"{RUN_PREFIX}{period}#{report_type}#{project_id or 'ACCOUNT'}"
 
 
-def claim(account_id: str, period: str, entry: dict[str, Any], feature: str) -> bool:
-    """Conditional put: False when this period's report was already claimed (by this or an overlapping tick)."""
+def claim(
+    account_id: str,
+    period: str,
+    entry: dict[str, Any],
+    feature: str,
+    timezone_fallback: dict[str, str] | None = None,
+) -> bool:
+    """Conditional put: False when this period's report was already claimed (by this or an overlapping tick).
+    ``timezone_fallback`` (``{"configured", "used"}``) records that the period was computed in UTC because the
+    schedule's zone could not be resolved; it is part of the history entry."""
     at = now()
     try:
         db.platform_table().put_item(
             Item={
+                **({"timezone_fallback": timezone_fallback} if timezone_fallback else {}),
                 "pk": partition(account_id),
                 "sk": claim_sk(period, entry["report_type"], entry.get("project_id")),
                 "account_id": account_id,

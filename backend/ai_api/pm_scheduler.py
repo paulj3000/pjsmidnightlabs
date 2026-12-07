@@ -48,6 +48,7 @@ class Tick:
     skipped: dict[str, int] = field(default_factory=dict)
     failed: dict[str, int] = field(default_factory=dict)
     retry_later: int = 0
+    timezone_fallbacks: int = 0
 
     def skip(self, reason: str) -> None:
         self.skipped[reason] = self.skipped.get(reason, 0) + 1
@@ -62,6 +63,7 @@ class Tick:
             "skipped": self.skipped,
             "failed": self.failed,
             "retry_later": self.retry_later,
+            "timezone_fallbacks": self.timezone_fallbacks,
         }
 
 
@@ -125,21 +127,23 @@ def run_account(account_id: str, tick: Tick) -> None:
     if not item or not item.get("enabled"):
         return
     sched = schedule.stored(account_id)
+    configured = str(sched.get("timezone") or "UTC")
+    tz, fell_back = schedule.resolve_zone(configured)
+    fallback = {"configured": configured[:64], "used": "UTC"} if fell_back else None
+    if fell_back:  # never crash or stop the schedule: compute periods in UTC and record it in the history
+        tick.timezone_fallbacks += 1
+        log(logger, logging.WARNING, "ai report schedule timezone fallback", used="UTC")
     checked = False  # the account's settings are read once per account, only when something is due
     blocked: str | None = None
     for entry in sched["entries"]:
         if tick.enqueued >= MAX_RUNS_PER_TICK:
             tick.retry_later += 1
             continue
-        try:
-            period = schedule.due_period(sched, entry["cadence"], tick.at)
-        except ValueError:
-            tick.skip("invalid_timezone")
-            continue
+        period = schedule.due_period(sched, entry["cadence"], tick.at, tz)
         if period is None:
             continue
         feature, run_input = schedule.feature_for(entry["report_type"])
-        if not schedule.claim(account_id, period, entry, feature):
+        if not schedule.claim(account_id, period, entry, feature, fallback):
             continue  # already handled in this period
         if not checked:
             blocked, checked = account_block(account_id), True

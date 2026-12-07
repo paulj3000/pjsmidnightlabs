@@ -37,6 +37,7 @@ def test_fresh_account_is_never_shown_healthy_without_observation(aws):
     assert comps["rules"]["status"] == "not_configured"
     assert comps["queues"]["status"] == "healthy"  # DLQs exist (moto) and were read: observed empty
     assert comps["owner_qa"]["status"] == "not_configured"
+    assert comps["owner_qa"]["docs"] == "/docs/operations/owner-qa-v0.6"
     assert comps["budgets"]["status"] in ("unverified", "not_configured")
     assert sum(data["summary"].values()) == len(comps) and data["attention_required"] == 0
 
@@ -139,6 +140,8 @@ def test_owner_qa_counts_cases_not_passed(aws):
     create_case(pid, title="Unrelated", tags=["smoke"])
     comps, _ = get()
     assert comps["owner_qa"]["status"] == "unverified" and comps["owner_qa"]["not_passed"] == 2
+    # the current release's owner QA checklist (docs center path of docs/qa/v0.6-owner-qa.md)
+    assert comps["owner_qa"]["docs"] == "/docs/operations/owner-qa-v0.6"
     plan = create_plan(pid, [a["case_id"], b["case_id"]])
     run = create_run(pid, plan["plan_id"])
     finalize(pid, run["run_id"], a["case_id"], result="passed")

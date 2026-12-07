@@ -353,3 +353,77 @@ def test_runs_queued_too_long_are_never_executed_late(queued, aws):
     assert run["status"] == "failed" and run["error"]["code"] == "ai_expired" and not run.get("attempts")
     assert run.get("started_at") is None  # never started
     assert runs.inflight(acct) == 0
+
+
+NULLABLE_OUTPUT = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["summary", "owner", "score", "items"],
+    "properties": {
+        "summary": {"type": "string"},
+        "owner": {"type": ["string", "null"]},
+        "score": {"type": ["number", "null"]},
+        "items": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["name", "estimate"],
+                "properties": {"name": {"type": "string"}, "estimate": {"type": ["number", "null"]}},
+            },
+        },
+    },
+}
+NULLABLE_VALUE = {
+    "summary": "done",
+    "owner": None,
+    "score": 0.1,
+    "items": [{"name": "a", "estimate": None}, {"name": "b", "estimate": 2.5}],
+}
+
+
+def test_stored_output_round_trips_nulls_exactly(ai_on):
+    """DynamoDB maps drop ``None`` members: a validated output must read back exactly (nullable fields included)."""
+    from ai_engine.schema import validate
+
+    spec = FeatureSpec(
+        name="test.nullable",
+        title="Nullable",
+        input_schema={"type": "object", "additionalProperties": False, "properties": {}},
+        output_schema=NULLABLE_OUTPUT,
+        prompt=PromptTemplate("test.nullable", "1", "s", "t"),
+        requires_project=False,
+        simulated_output=lambda sim: json.loads(json.dumps(NULLABLE_VALUE)),
+    )
+    features.register_feature(spec)
+    try:
+        run = start_run(feature="test.nullable")[1]["data"]
+        assert run["status"] == "succeeded", run.get("error")
+        assert run["output"] == NULLABLE_VALUE
+        assert validate(run["output"], NULLABLE_OUTPUT) == []
+        status, data = call("GET /v1/ai/runs/{runId}", path_params={"runId": run["run_id"]})
+        assert status == 200 and data["data"]["output"] == NULLABLE_VALUE
+        assert runs.get_run(ai_on, run["run_id"])["output"] == NULLABLE_VALUE
+    finally:
+        features.unregister_feature("test.nullable")
+
+
+def test_legacy_stored_output_map_is_still_readable(ai_on):
+    """Runs stored before the canonical JSON attribute (output as a DynamoDB map) keep reading back."""
+    run = run_feature_sync(ai_on, actor="tester", feature="engine.smoke_test")
+    key = runs.run_key(ai_on, run["run_id"])
+    db.platform_table().update_item(
+        Key=key,
+        UpdateExpression="SET #o = :o REMOVE #j",
+        ExpressionAttributeNames={"#o": "output", "#j": "output_json"},
+        ExpressionAttributeValues={":o": {"summary": "legacy", "count": 3}},
+    )
+    assert runs.get_run(ai_on, run["run_id"])["output"] == {"summary": "legacy", "count": 3}
+    # a corrupt canonical attribute never breaks reads: the legacy map (if any) is used instead
+    db.platform_table().update_item(
+        Key=key,
+        UpdateExpression="SET #j = :j",
+        ExpressionAttributeNames={"#j": "output_json"},
+        ExpressionAttributeValues={":j": "{not json"},
+    )
+    assert runs.get_run(ai_on, run["run_id"])["output"] == {"summary": "legacy", "count": 3}

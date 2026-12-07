@@ -135,6 +135,10 @@ def profiles_for(account_id: str, project_id: str | None) -> list[dict[str, Any]
     return out
 
 
+# Agent profiles are what coordination features reason about: truncated after the ordinary record lists.
+PROFILE_CONTEXT_PRIORITY = 80
+
+
 def profile_context(request: ContextRequest) -> list[ContextItem]:
     """context_builder: the account's agent profiles for the run's project (refs ``agent_profile:<id>``)."""
     items = []

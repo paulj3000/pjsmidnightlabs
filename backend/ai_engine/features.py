@@ -50,6 +50,10 @@ CONTEXT_PARAMS: dict[str, dict[str, type]] = {
     "knowledge": {"query": str},
 }
 LIMITLESS = ("project", "qa_results", "release_readiness", "budget")
+# Context truncation priority (0..100, higher is kept longer). Undeclared needs and builder blocks get the default;
+# ties are truncated last-declared first (the builder block counts as declared after every need).
+DEFAULT_CONTEXT_PRIORITY = 50
+MAX_CONTEXT_PRIORITY = 100
 MAX_OUTPUT_TOKENS = 32000
 MAX_CONTEXT_TOKENS = 200000
 MAX_INPUT_BYTES = 16 * 1024
@@ -73,6 +77,7 @@ class ContextNeed:
     limit: int | None = None
     params: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
     required: bool = False
+    priority: int | None = None  # truncation priority 0..100 (None: DEFAULT_CONTEXT_PRIORITY); required needs go last
 
 
 @dataclass(frozen=True)
@@ -135,6 +140,7 @@ class FeatureSpec:
     evidence_field: str = "evidence_refs"
     simulated_output: Callable[[SimulationInput], dict[str, Any]] | None = None
     context_builder: Callable[[ContextRequest], list[ContextItem]] | None = None
+    context_builder_priority: int = DEFAULT_CONTEXT_PRIORITY  # truncation priority of the builder block (0..100)
     on_result: Callable[[RunOutcome], dict[str, Any] | None] | None = None
     scheduled_allowed: bool = False
     subsystem: str = "general"
@@ -160,6 +166,10 @@ class FeatureSpec:
 _registry: dict[str, FeatureSpec] = {}
 _lock = threading.RLock()
 _discovered = False
+
+
+def _valid_priority(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= MAX_CONTEXT_PRIORITY
 
 
 def validate_spec(spec: FeatureSpec) -> None:
@@ -188,8 +198,12 @@ def validate_spec(spec: FeatureSpec) -> None:
         raise ValueError(str(exc)) from exc
     if len(json.dumps(spec.output_schema)) > 30000:
         raise ValueError(f"{spec.name}: output schema too large")
+    if not _valid_priority(spec.context_builder_priority):
+        raise ValueError(f"{spec.name}: context_builder_priority must be an integer 0..{MAX_CONTEXT_PRIORITY}")
     seen = set()
     for need in spec.context:
+        if need.priority is not None and not _valid_priority(need.priority):
+            raise ValueError(f"{spec.name}: context priority of {need.kind!r} must be an integer 0..100")
         if need.kind not in CONTEXT_KINDS:
             raise ValueError(f"{spec.name}: unknown context kind {need.kind!r}")
         if need.kind in seen:

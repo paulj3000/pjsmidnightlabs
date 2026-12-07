@@ -293,14 +293,21 @@ def test_reject_terminal_and_expire(env):
     assert err.value.code == "invalid_transition"
 
 
-def test_lazy_expiry(env):
+@pytest.mark.parametrize("stored_as", ["current", "legacy"])
+def test_lazy_expiry(env, stored_as):
+    """``current``: business expiry in ``business_expires_at``; ``legacy`` (stored before the v0.6 fixes): an ISO
+    string in ``expires_at`` and no ``business_expires_at``. Both expire lazily."""
     acct, pid = env
     set_mode(acct, "assisted")
     rec = make(acct, pid)
     rid = rec["recommendation_id"]
+    if stored_as == "current":
+        expression = "SET business_expires_at = :e"
+    else:
+        expression = "SET expires_at = :e REMOVE business_expires_at"
     db.platform_table().update_item(
         Key=recs.rec_key(acct, rid),
-        UpdateExpression="SET expires_at = :e",
+        UpdateExpression=expression,
         ExpressionAttributeValues={":e": "2001-01-01T00:00:00.000Z"},
     )
     assert recs.get(acct, rid)["status"] == "expired"
@@ -490,3 +497,54 @@ def test_explicit_simulated_flag_wins_over_run_record(env, explicit):
     acct, pid = env
     rec = make(acct, pid, source_run_id="airun_" + "0" * 26, simulated=explicit)
     assert rec["simulated"] is explicit and (rec.get("label") == "Simulated") is explicit
+
+
+# ---------------------------------------------------------------- retention (DynamoDB TTL)
+
+
+def _ttl(item):
+    from decimal import Decimal
+
+    from shared.platform_keys import TTL_ATTRIBUTE
+
+    value = item.get(TTL_ATTRIBUTE)
+    assert isinstance(value, Decimal | int) and not isinstance(value, bool), (TTL_ATTRIBUTE, value)
+    return int(value)
+
+
+def test_recommendations_use_the_table_ttl_attribute_and_keep_their_business_expiry(env):
+    """The platform table's TTL attribute must hold a NUMBER epoch, otherwise DynamoDB never deletes the item; the
+    business expiry (ISO) is kept separately and is what the API returns as ``expires_at``."""
+    from shared.timeutil import now, parse_iso
+
+    acct, pid = env
+    rec = make(acct, pid)
+    rid = rec["recommendation_id"]
+    business = parse_iso(rec["expires_at"])  # API field unchanged: the ISO business expiry
+    item = recs.get_item(acct, rid)
+    assert item["business_expires_at"] == rec["expires_at"]
+    # open: never deleted before its business expiry plus the retention period
+    assert _ttl(item) == int(business.timestamp()) + recs.RETENTION_DAYS * 86400
+    assert "ttl_epoch" not in item
+    out = recs.reject(acct, rid, "u")
+    assert out["status"] == "rejected" and out["expires_at"] == rec["expires_at"]
+    item = recs.get_item(acct, rid)
+    expected = int(now().timestamp()) + recs.RETENTION_DAYS * 86400
+    assert abs(_ttl(item) - expected) < 60 and "ttl_epoch" not in item
+    assert recs.get(acct, rid)["expires_at"] == rec["expires_at"]
+
+
+def test_legacy_recommendations_keep_their_business_expiry_and_gain_a_ttl(env):
+    acct, pid = env
+    rec = make(acct, pid)
+    rid = rec["recommendation_id"]
+    db.platform_table().update_item(  # the pre-fix layout: ISO business expiry in expires_at
+        Key=recs.rec_key(acct, rid),
+        UpdateExpression="SET expires_at = :e REMOVE business_expires_at",
+        ExpressionAttributeValues={":e": rec["expires_at"]},
+    )
+    assert recs.get(acct, rid)["expires_at"] == rec["expires_at"] and recs.get(acct, rid)["status"] == "proposed"
+    out = recs.reject(acct, rid, "u")
+    assert out["expires_at"] == rec["expires_at"]
+    item = recs.get_item(acct, rid)
+    assert item["business_expires_at"] == rec["expires_at"] and _ttl(item) > 0

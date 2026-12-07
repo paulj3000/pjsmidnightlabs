@@ -91,5 +91,32 @@ describe('AI PM: reports', () => {
     expect(within(panel).getByText(/not available on this platform/)).toBeInTheDocument();
     expect(within(panel).getByRole('button', { name: 'Opt in to scheduled reports' })).toBeDisabled();
     expect(within(panel).getByTestId('schedule-history')).toHaveTextContent('Skipped (Budget exhausted)');
+    expect(within(panel).getByTestId('schedule-history')).not.toHaveTextContent('time zone');
+  });
+
+  it('shows when a scheduled run fell back to UTC because its time zone was unavailable', async () => {
+    const ai = fakeAiApi({
+      getReportSchedule: vi.fn().mockResolvedValue(
+        sampleSchedule({
+          history: [
+            {
+              period: '2026-12-07',
+              report_type: 'daily_summary',
+              project_id: PROJECT_ID,
+              status: 'enqueued',
+              reason: null,
+              run_id: 'airun_01',
+              at: '2026-12-07T08:00:00Z',
+              timezone_fallback: { configured: 'Europe/Berlin', used: 'UTC' },
+            },
+          ],
+        }),
+      ),
+    });
+    await renderPm('/ai/pm/reports', ai);
+    const panel = await screen.findByRole('region', { name: 'Scheduled reports' });
+    expect(await within(panel).findByTestId('schedule-history')).toHaveTextContent(
+      'time zone Europe/Berlin unavailable, scheduled in UTC',
+    );
   });
 });

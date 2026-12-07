@@ -6,7 +6,10 @@ Storage (``pk = ACCT#<account_id>#AIRUN``):
 sk                  item
 ==================  ===============================================================================================
 RUN#<run_id>        durable run record: feature, project, status, route, provider/model, simulated, prompt version,
-                    validated output, usage, cost, provenance (context refs), links, error (TTL: run retention)
+                    validated output, usage, cost, provenance (context refs), links, error (TTL: run retention).
+                    The validated output is stored as ``output_json``: a canonical JSON string, so it round-trips
+                    exactly (DynamoDB maps drop ``null`` members and turn numbers into Decimals). Runs stored
+                    before v0.6 fixes keep a legacy ``output`` map, which is still read
 BODY#<run_id>       prompt and response bodies (redacted) for owner review (TTL: prompt retention, default 30 days).
                     Never logged; never returned by list endpoints
 IDEM#<sha256>       idempotency key -> run id (24 h)
@@ -88,9 +91,27 @@ def inflight_key(account_id: str) -> dict[str, str]:
     return {"pk": partition(account_id), "sk": "INFLIGHT"}
 
 
+def encode_output(output: Any) -> str:
+    """Canonical JSON of a validated output (stored verbatim; key order kept, nulls kept)."""
+    return json.dumps(output, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+
+
+def stored_output(item: dict[str, Any]) -> Any:
+    """The run's output as validated: ``output_json`` (exact) or, for older runs, the legacy ``output`` map."""
+    raw = item.get("output_json")
+    if isinstance(raw, str):
+        try:
+            return json.loads(raw)
+        except ValueError:
+            logger.warning("ai run output_json unreadable", extra={"fields": {"run_id": item.get("run_id")}})
+    return plain(item.get("output"))
+
+
 def public_run(item: dict[str, Any], *, full: bool = True) -> dict[str, Any]:
     fields = LIST_FIELDS + (("output", "validation", "provenance", "context", "input", "attempts") if full else ())
     out = {k: plain(item.get(k)) for k in fields if k in item}
+    if full and ("output_json" in item or "output" in item):
+        out["output"] = stored_output(item)
     out["simulated"] = bool(item.get("simulated"))
     out["label"] = "Simulated" if out["simulated"] else item.get("label") or None
     if out.get("status") != "succeeded":
@@ -434,6 +455,10 @@ def finalize(
 ) -> bool:
     """Terminal transition + in-flight decrement (+ body record) in one transaction. False if already final."""
     sets = {"finished_at": iso(now()), **fields}
+    if "output" in sets:  # exact round trip: never let DynamoDB drop nulls of a validated output
+        output = sets.pop("output")
+        if output is not None:
+            sets["output_json"] = encode_output(output)
     names = {"#s": "status"}
     values: dict[str, Any] = {":to": to_status, ":from": from_status}
     parts = ["#s = :to"]
