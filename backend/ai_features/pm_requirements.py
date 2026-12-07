@@ -151,7 +151,7 @@ def on_result(outcome: RunOutcome) -> dict[str, Any]:
                 "title": f"New {req.get('type')} requirement: {req.get('title')}",
                 "summary": str(req.get("rationale") or req.get("description") or ""),
                 "action": {"type": "create_requirement", "params": params},
-                "targets": [],  # creates a new item; the project is the recommendation's own scope (project_id)
+                "targets": [pm.project_target(project_id)],
                 "evidence": list(req.get("evidence_refs") or []),
                 "risks": [],
                 "expected_outcome": "A draft requirement that the owner can edit and approve.",

@@ -30,23 +30,6 @@ PROJECT_FEATURES = {
 ALL_FEATURES = {**PROJECT_FEATURES, "pm.portfolio": {"mode": "portfolio"}}
 
 
-def with_nulls(value, schema):
-    """The engine stores outputs in DynamoDB, which drops ``null`` members of objects (``ai_engine.store.dynamo``);
-    put them back before validating the stored output against the strict schema (reported to PML01)."""
-    if isinstance(value, dict) and schema.get("type") == "object":
-        out = {}
-        for key, sub in schema["properties"].items():
-            types = sub.get("type")
-            if key not in value and isinstance(types, list) and "null" in types:
-                out[key] = None
-            elif key in value:
-                out[key] = with_nulls(value[key], sub)
-        return out
-    if isinstance(value, list) and "items" in schema:
-        return [with_nulls(v, schema["items"]) for v in value]
-    return value
-
-
 def run(env, feature, run_input=None, project=True, sub="user-a"):
     return run_feature_sync(
         env["account_id"],
@@ -69,6 +52,10 @@ def test_every_pm_feature_is_registered_with_strict_schemas():
         assert spec.simulated_output is not None and spec.evidence_field == "evidence_refs"
         # trusted prompt text only: nothing to interpolate into it
         assert "{" not in spec.prompt.system and "{" not in spec.prompt.task
+        # measured facts / approved requirements are kept over the ordinary record lists under a tight budget
+        if spec.context_builder is not None:
+            assert spec.context_builder_priority == 90
+    assert {n for n, s in specs.items() if s.context_builder} == set(ALL_FEATURES) - {"pm.requirements"}
     assert {n for n, s in specs.items() if s.scheduled_allowed} == {"pm.report", "pm.portfolio"}
     assert {n for n, s in specs.items() if not s.requires_project} == {"pm.portfolio"}
     assert {n for n, s in specs.items() if s.on_result} >= {"pm.prioritization", "pm.requirements"}
@@ -84,7 +71,7 @@ def test_simulated_run_end_to_end(pm_env, recs, feature):
     assert result["simulated"] is True and result["label"] == "Simulated"
     assert result["cost"]["kind"] == "simulated" and result["cost"]["amount_usd"] == 0
     spec = features.get_feature(feature)
-    assert validate(with_nulls(result["output"], spec.output_schema), spec.output_schema) == []
+    assert validate(result["output"], spec.output_schema) == []
     assert result["prompt"] == {"template_id": feature, "version": "1"}
     refs = {p["ref"] for p in result["provenance"]}
     cited = set()
@@ -209,6 +196,7 @@ def test_requirements_generation_proposes_unapproved_requirements(pm_env, recs):
             "conversation_id": "conv-42",
         }
         assert params["project_id"] == pm_env["project_id"]
+        assert rec["targets"] == [{"type": "project", "id": pm_env["project_id"], "version": None}]
         assert all(isinstance(c, dict) and c["text"] for c in params["acceptance_criteria"])
     assert result["links"]["conversation_id"] == "conv-42"
     status, data = work("GET", "/requirements", pm_env["project_id"])
@@ -229,13 +217,35 @@ def test_development_plan_uses_only_approved_requirements(pm_env, recs):
     assert first["action"]["params"]["requirement_ids"] == [pm_env["approved"]["requirement_id"]]
     assert first["action"]["params"]["idempotency_key"] == f"{result['run_id']}:T1"
     low, high = plan["tasks"][0]["estimate_hours"]["low"], plan["tasks"][0]["estimate_hours"]["high"]
+    assert low < high and first["action"]["params"]["estimate_hours"] == high  # the proper field (upper bound)
     assert first["action"]["params"]["description"].endswith(
-        f"AI estimate: {low:g}-{high:g} hours (an estimate, not a commitment)."
+        f"AI estimate: {low}-{high} hours (estimate_hours is the upper bound; an estimate, not a commitment)."
     )
+    # create-type proposals name the project they create into (unversioned: never drift-checked)
+    assert first["targets"] == [{"type": "project", "id": pm_env["project_id"], "version": None}]
     assert tests["action"]["params"]["plan"]["depends_on_keys"] == ["T1"]
     status, data = work("GET", "/tasks", pm_env["project_id"])
     assert status == 200
     assert len(data["data"]["items"]) == 3  # nothing created
+
+
+@pytest.mark.parametrize(
+    "estimate,hours,noted",
+    [
+        ({"low": 6, "high": 6}, 6, False),  # a point estimate: the field only
+        ({"low": 4, "high": 12}, 12, True),  # a range: the upper bound, range noted in the description
+        ({"low": 0, "high": 0}, 0, False),
+        ({"low": 9, "high": 3}, None, False),  # inconsistent: nothing set
+        ({"low": 1, "high": 200000}, None, False),  # beyond the task service's bound
+        ({"low": None, "high": 5}, None, False),
+        ({"low": True, "high": 5}, None, False),
+        ({}, None, False),
+    ],
+)
+def test_plan_task_estimates_use_the_task_field(estimate, hours, noted):
+    description, value = pm_planning.task_estimate("Build it.", estimate)
+    assert value == hours
+    assert description.startswith("Build it.") and ("AI estimate:" in description) is noted
 
 
 def test_development_plan_with_requested_draft_requirement_reports_it(pm_env, recs):

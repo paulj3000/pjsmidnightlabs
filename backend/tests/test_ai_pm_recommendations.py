@@ -67,6 +67,10 @@ def test_approved_priority_change_and_plan_task_apply_as_documented(pm_env):
     task = body["data"]
     assert task["status"] == "backlog" and task["requirement_ids"] == [pm_env["approved"]["requirement_id"]]
     assert task["description"] == first["action"]["params"]["description"] and "AI estimate:" in task["description"]
+    assert task["estimate_hours"] == 12  # the simulated range 4-12: stored in the task's own field (upper bound)
+    assert [(t["type"], t["id"], t.get("version")) for t in first["targets"]] == [("project", pid, None)]
+    # None members in the action (plan.suggested_agent) no longer need stripping: the approval hash agrees
+    assert first["action"]["params"]["plan"].get("suggested_agent") is None
 
 
 def test_approved_requirement_applies_as_draft(pm_env):
@@ -75,6 +79,7 @@ def test_approved_requirement_applies_as_draft(pm_env):
     result = run(pm_env, "pm.requirements")
     rec = stored(pm_env, result["run_id"])[0]
     store.approve(acct, rec["recommendation_id"], "owner@example.com", expected_hash=rec["approval_hash"])
+    assert [(t["type"], t["id"], t.get("version")) for t in rec["targets"]] == [("project", pid, None)]
     created = store.apply(acct, rec["recommendation_id"], "owner@example.com")["result"]["created"][0]
     assert created["type"] == "requirement" and created["status"] == "draft"
     status, body = work("GET", "/requirements/{requirementId}", pid, params={"requirementId": created["id"]})

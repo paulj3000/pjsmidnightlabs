@@ -260,6 +260,67 @@ def test_engine_refuses_scheduled_runs_of_unschedulable_features(sched_env):
     assert exc.value.code == "ai_scheduled_disabled"
 
 
+def _no_tz_database(monkeypatch):
+    """Simulate a runtime without a time zone database: every non-UTC ZoneInfo lookup fails."""
+    import zoneinfo
+
+    def missing(name):
+        raise zoneinfo.ZoneInfoNotFoundError(f"No time zone found with key {name}")
+
+    monkeypatch.setattr(zoneinfo, "ZoneInfo", missing)
+
+
+def _store_timezone(account_id, tz):
+    db.platform_table().update_item(
+        Key={"pk": schedule.partition(account_id), "sk": schedule.SCHEDULE_SK},
+        UpdateExpression="SET #tz = :tz",
+        ExpressionAttributeNames={"#tz": "timezone"},
+        ExpressionAttributeValues={":tz": tz},
+    )
+
+
+@pytest.mark.parametrize("stored_tz", ["Europe/Berlin", "Mars/Olympus"])
+def test_unresolvable_timezone_falls_back_to_utc_and_is_recorded(sched_env, monkeypatch, stored_tz):
+    """A zone that cannot be resolved at tick time (tz database missing, or a stored name that is no longer known)
+    never crashes or silently stops the schedule: the tick uses UTC and records the fallback in the history."""
+    assert enable(sched_env)[0] == 200
+    _store_timezone(sched_env["account_id"], stored_tz)
+    _no_tz_database(monkeypatch)
+    assert pm_scheduler.run_tick(EARLY)["enqueued"] == 0  # 05:00 UTC: not yet due at 08:00 (UTC)
+    tick = pm_scheduler.run_tick(MORNING)
+    assert tick["enqueued"] == 2 and tick["failed"] == {}, tick
+    assert tick["timezone_fallbacks"] == 1
+    entries = schedule.history(sched_env["account_id"])
+    assert len(entries) == 2
+    for h in entries:
+        assert h["status"] == "enqueued"
+        assert h["timezone_fallback"] == {"configured": stored_tz, "used": "UTC"}
+    status, data = call("GET /v1/ai/pm/report-schedule")
+    assert status == 200 and all(h["timezone_fallback"] for h in data["data"]["history"])
+
+
+def test_resolved_timezone_records_no_fallback(sched_env):
+    assert enable(sched_env)[0] == 200
+    tick = pm_scheduler.run_tick(MORNING)
+    assert tick["enqueued"] == 2 and tick["timezone_fallbacks"] == 0
+    assert all(h["timezone_fallback"] is None for h in schedule.history(sched_env["account_id"]))
+
+
+def test_put_rejects_zones_the_runtime_cannot_resolve(sched_env, monkeypatch):
+    """PUT validates with the same lookup the tick uses: without a tz database only UTC is accepted."""
+    _no_tz_database(monkeypatch)
+    status, data = enable(sched_env, timezone="Europe/Berlin")
+    assert status == 422 and [d["field"] for d in data["error"]["details"]] == ["timezone"]
+    assert enable(sched_env, timezone="UTC")[0] == 200
+
+
+def test_resolve_zone_never_raises():
+    assert schedule.resolve_zone("UTC") == (UTC, False)
+    for bad in ("Mars/Olympus", "", "../etc/passwd", None, 5):
+        tz, fallback = schedule.resolve_zone(bad)
+        assert tz is UTC and fallback is True
+
+
 # ---------------------------------------------------------------- periods
 
 

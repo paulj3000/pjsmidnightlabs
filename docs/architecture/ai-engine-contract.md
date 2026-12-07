@@ -88,7 +88,7 @@ register_feature(
 | `input_schema` | yes | JSON Schema of the run input (validated at enqueue: 422 `ai_input_invalid`). Max 16 KB of input. |
 | `output_schema` | yes | JSON Schema of the structured result. Must be an object schema in the **strict subset** (section 4). |
 | `prompt` | yes | `PromptTemplate(template_id, version, system, task)`: *trusted* text only — never interpolate input or data into it. |
-| `context` | no | Tuple of `ContextNeed(kind, limit=None, params={}, required=False)` (section 3). |
+| `context` | no | Tuple of `ContextNeed(kind, limit=None, params={}, required=False, priority=None)` (section 3). |
 | `route_class` | no | Default model route class (default `balanced`). Owners may override per feature. |
 | `max_output_tokens` | no | Hard cap sent to the provider and used for the budget reservation (default 2000, max 32000). |
 | `max_context_tokens` | no | Budget for all data blocks (default 24000, max 200000). |
@@ -96,6 +96,7 @@ register_feature(
 | `evidence_field` | no | Name of the output key holding context references (default `evidence_refs`). Unknown references make the output invalid (repair, then typed failure) — the model cannot cite records it was not given. |
 | `simulated_output` | no | `callable(SimulationInput) -> dict` returning a deterministic schema-valid result for the Simulated provider. Without it the simulated provider synthesizes a minimal schema-valid object. |
 | `context_builder` | no | `callable(ContextRequest) -> list[ContextItem]` for extra, feature-specific context. It receives the *authenticated* account id; it must read only that account's data and return bounded, redacted items (they are still wrapped as untrusted data). |
+| `context_builder_priority` | no | Truncation priority (integer 0..100, default 50) of the `context_builder` block; higher is kept longer (section 3). Declare it when the builder returns small, high-value items (measured facts, approved requirements, agent profiles). |
 | `on_result` | no | `callable(RunOutcome) -> dict | None`, called in the worker **after** validation with the validated output. Use it to persist recommendations (status `pending`). It must not execute, dispatch, approve or merge anything. Its return value (small JSON) is stored as `run.links` (for example `{"recommendation_ids": [...]}`). Exceptions are caught, logged by type and stored as `links_error`; the run stays succeeded. |
 | `scheduled_allowed` | no | Default false. Scheduled (non-user) runs of this feature are refused unless true **and** the owner enabled scheduled AI. |
 | `subsystem` | no | Grouping label for usage reports (`pm`, `coordination`, `qa`, `review`, ...). |
@@ -194,9 +195,19 @@ set on every simulated run, usage record and API response; the UI must show the 
 `params` are passed to the snapshot function (for example `{"status": "blocked"}` for `tasks`, `{"open_only": False}`
 for `defects`). Every item becomes a **context item** with a stable `ref` (`task:tsk_…`, `requirement:req_…`,
 `defect:def_…`, `doc:kdoc_…`, `project:prj_…`, `snapshot:<kind>` for single-object snapshots). Refs are what
-`evidence_refs` must cite. All items are redacted again (secret masking) and wrapped as untrusted data. When the
-estimated size exceeds `max_context_tokens`, items are dropped from the end of the **last-listed** need first (list
-needs in priority order) and the provenance records `truncated: true`; the prompt tells the model the data is partial.
+`evidence_refs` must cite. All items are redacted again (secret masking) and wrapped as untrusted data.
+
+**Truncation priority.** When the estimated size exceeds `max_context_tokens`, items are dropped from the end of one
+block at a time, the lowest-priority block first, and the provenance records `truncated: true`; the prompt tells the
+model the data is partial. Each block has a priority (integer 0..100, higher is kept longer): `ContextNeed.priority`
+for a need and `FeatureSpec.context_builder_priority` for the `context_builder` block, both defaulting to 50. Order:
+
+1. non-required blocks by ascending priority; ties go **last declared first** (the builder block counts as declared
+   after every need, so without declared priorities the order is exactly the pre-priority behaviour: builder block
+   first, then needs from the last-listed up);
+2. then `required=True` needs (last declared first), whatever priority the builder declares.
+
+Blocks keep their declared order in the prompt; only the truncation order changes.
 A `context_builder` receives the authenticated account only (`ContextRequest.account_id`) and must not read other
 accounts; its items are redacted, at most 200 are kept and their refs must match `^[a-z_]+:[A-Za-z0-9_.:>-]{1,160}$`.
 
@@ -260,6 +271,11 @@ def test_status(aws):
 
 * The contract is versioned by `ai_engine.CONTRACT_VERSION` (`"1"`). Additive changes keep the version; breaking
   changes need PML01 and a lead decision.
+* Change log (all additive, `CONTRACT_VERSION` stays `"1"`):
+  * v0.6 fixes: `ContextNeed.priority` and `FeatureSpec.context_builder_priority` (section 3); the defaults keep the
+    previous truncation order. Stored run outputs now round-trip exactly, `null` members included (the run record
+    keeps the validated output as canonical JSON; older records stored as a map, which drops `null` members, are
+    still read).
 * Prompt wording changes bump `PromptTemplate.version`; output schema changes are breaking for stored results and need
   a new feature name or a version suffix.
 * Model identifiers never appear in feature code: they live in the platform catalog

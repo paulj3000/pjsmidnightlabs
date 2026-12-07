@@ -146,6 +146,7 @@ SPEC = register_feature(
             ContextNeed("agents", limit=10),
         ),
         context_builder=context,
+        context_builder_priority=90,  # small measured facts: never truncated before the record lists
         route_class="deep",
         max_output_tokens=5000,
         max_context_tokens=28000,

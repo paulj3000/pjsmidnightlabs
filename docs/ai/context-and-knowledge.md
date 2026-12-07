@@ -15,8 +15,9 @@ results, defects, release readiness, budget, workflow recommendations) plus two 
   another partition. Tests cover foreign ids, traversal-like ids, raw keys and foreign cursors.
 * **Redaction** — snapshot text is already redacted by the context service; the engine masks secrets again
   (`execution.redaction`) and replaces e-mail addresses before anything is sent.
-* **Size budget** — each feature sets `max_context_tokens`; items are dropped from the last-listed need first and
-  `truncated` is recorded and told to the model.
+* **Size budget** — each feature sets `max_context_tokens`; items are dropped from the lowest-priority block first
+  (`ContextNeed.priority` / `FeatureSpec.context_builder_priority`, default 50, ties: last declared first; required
+  needs last) and `truncated` is recorded and told to the model.
 * **Provenance** — each item has a ref (`task:tsk_…`, `defect:…`, `doc:kdoc_…`, `project:prj_…`), source, project,
   `retrieved_at` and `data_as_of`; the run stores up to 300 provenance entries. Outputs may only cite these refs.
 

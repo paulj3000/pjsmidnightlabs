@@ -243,6 +243,8 @@ export interface ReportSchedule {
     reason: string | null;
     run_id: string | null;
     at: string;
+    /** Set when the schedule's time zone could not be resolved and the period was computed in UTC. */
+    timezone_fallback?: { configured: string; used: string } | null;
   }[];
   notes: string[];
 }

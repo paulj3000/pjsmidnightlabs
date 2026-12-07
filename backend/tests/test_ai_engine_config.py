@@ -48,6 +48,61 @@ def test_settings_default_to_safe_values(acct):
     assert "never executes" in s["mode_note"]
 
 
+def test_ai_defaults_are_pinned_for_a_fresh_account(acct):
+    """Production-safe defaults (v0.6): read for an account that never wrote any AI setting or budget."""
+    from decimal import Decimal
+
+    from ai_engine import settings as ai_settings
+
+    assert (
+        db.platform_table().get_item(Key={"pk": ai_settings.partition(acct), "sk": ai_settings.SETTINGS_SK}).get("Item")
+        is None
+    )
+    s = ai_settings.get_settings(acct)
+    assert s["enabled"] is False and s["effective_enabled"] is False  # AI off for the account
+    assert s["mode"] == "advisory"
+    assert s["scheduled_enabled"] is False
+    assert s["prompt_retention_days"] == 30
+    assert s["run_retention_days"] == 90
+    assert s["max_concurrent_runs"] == 3
+    assert s["allowed_providers"] == [] and s["default_provider"] is None and s["fallback_providers"] == []
+    b = ai_settings.get_budget(acct)
+    assert b["daily_limit_usd"] is None and b["monthly_limit_usd"] is None
+    assert b["per_request_max_usd"] == Decimal("1")
+    assert b["per_request_max_tokens"] == 200000
+    assert b["feature_limits"] == {} and b["provider_limits"] == {} and b["project_limits"] == {}
+    # the same through the API
+    status, data, _ = call("GET /v1/ai/settings")
+    api = data["data"]
+    assert status == 200 and api["enabled"] is False and api["mode"] == "advisory"
+    assert (api["scheduled_enabled"], api["prompt_retention_days"], api["run_retention_days"]) == (False, 30, 90)
+    assert api["max_concurrent_runs"] == 3
+
+
+def test_ai_defaults_constants_are_pinned():
+    from decimal import Decimal
+
+    from ai_engine import settings as ai_settings
+
+    assert ai_settings.DEFAULT_SETTINGS["enabled"] is False
+    assert ai_settings.DEFAULT_SETTINGS["mode"] == "advisory"
+    assert ai_settings.DEFAULT_SETTINGS["scheduled_enabled"] is False
+    assert ai_settings.DEFAULT_SETTINGS["prompt_retention_days"] == 30
+    assert ai_settings.DEFAULT_SETTINGS["run_retention_days"] == 90
+    assert ai_settings.DEFAULT_SETTINGS["max_concurrent_runs"] == 3
+    assert ai_settings.DEFAULT_BUDGET["daily_limit_usd"] is None
+    assert ai_settings.DEFAULT_BUDGET["monthly_limit_usd"] is None
+    assert ai_settings.DEFAULT_BUDGET["per_request_max_usd"] == Decimal("1")
+    assert ai_settings.DEFAULT_BUDGET["per_request_max_tokens"] == 200000
+
+
+def test_ai_platform_flag_defaults_to_off(aws, monkeypatch):
+    from ai_engine import settings as ai_settings
+
+    monkeypatch.delenv("PML_AI_ENABLED", raising=False)
+    assert ai_settings.platform_enabled() is False
+
+
 def test_settings_validation_and_data_handling_acknowledgement(acct):
     status, data, _ = call("PUT /v1/ai/settings", body={"allowed_providers": ["openai"], "default_provider": "openai"})
     assert status == 422 and "acknowledge" in json.dumps(data)

@@ -35,7 +35,11 @@ draft ─▶ proposed ─▶ awaiting_approval ─▶ approved ─▶ executing 
 the stored status and version (two people cannot apply the same recommendation twice) and is written to the audit log
 as `ai.recommendation.<event>` (created, approved, rejected, dismissed, expired, superseded, executing, executed,
 failed, apply_refused). Recommendations expire after 14 days by default (at most 90); an expired item is shown as
-`expired` as soon as it is read.
+`expired` as soon as it is read. Retention: the stored item carries the platform table's TTL attribute (`expires_at`, a
+number of epoch seconds) set to the business expiry plus 180 days, reset to 180 days after any terminal transition,
+so DynamoDB deletes old recommendations. The business expiry is stored as `business_expires_at` and is what the API
+returns as `expires_at`; recommendations stored before the v0.6 fixes (ISO string in `expires_at`) are still read
+correctly and gain the numeric TTL on their next terminal transition.
 
 ## Preview
 

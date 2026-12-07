@@ -137,6 +137,81 @@ def test_size_budget_drops_items_and_marks_truncation(two_tenants):
     assert sum(context.estimate_tokens(i.data) + 8 for b in bundle.blocks for i in b.items) <= 1500
 
 
+def _facts_builder(req):
+    return [ContextItem(f"fact:{i}", "fact", "test", {"metric": i, "text": "f" * 200}) for i in range(3)]
+
+
+def _priority_spec(name, *, builder_priority=None, tasks_priority=None, project_required=True, budget=2500):
+    extra = {} if builder_priority is None else {"context_builder_priority": builder_priority}
+    tasks = ContextNeed("tasks", limit=100, priority=tasks_priority)
+    return FeatureSpec(
+        name=name,
+        title="Priority",
+        input_schema={"type": "object", "additionalProperties": False, "properties": {}},
+        output_schema=PROJECT_BRIEF.output_schema,
+        prompt=PromptTemplate(name, "1", "s", "t"),
+        context=(ContextNeed("project", required=project_required), tasks),
+        context_builder=_facts_builder,
+        max_context_tokens=budget,
+        **extra,
+    )
+
+
+def _many_tasks(t):
+    for i in range(30):
+        create_task(t["pa"], title=f"Task number {i} " + "x" * 150, description="d" * 2000)
+
+
+def test_context_builder_block_with_declared_priority_survives_truncation(two_tenants):
+    """A feature-declared builder priority keeps its (small, high-value) facts; lower-priority needs go first."""
+    t = two_tenants
+    _many_tasks(t)
+    bundle = context.build(t["a"], t["pa"], _priority_spec("test.prio", builder_priority=90), {})
+    blocks = {b.kind: b for b in bundle.blocks}
+    assert bundle.truncated_for_size is True
+    assert [i.ref for i in blocks["feature"].items] == ["fact:0", "fact:1", "fact:2"]
+    assert blocks["feature"].truncated is False
+    assert blocks["tasks"].truncated and len(blocks["tasks"].items) < 31
+    assert blocks["project"].items and blocks["project"].truncated is False
+    # data blocks keep their declared order in the prompt (only the truncation order changes)
+    assert [b.kind for b in bundle.blocks] == ["project", "tasks", "feature"]
+
+
+def test_context_need_priority_and_required_needs_are_truncated_last(two_tenants):
+    t = two_tenants
+    _many_tasks(t)
+    # an explicit need priority above the builder's: the builder block is truncated first
+    bundle = context.build(t["a"], t["pa"], _priority_spec("test.prio2", builder_priority=60, tasks_priority=70), {})
+    blocks = {b.kind: b for b in bundle.blocks}
+    assert blocks["feature"].items == [] and blocks["feature"].truncated
+    # required needs are always kept longest, whatever priority the builder declares
+    full = context.build(t["a"], t["pa"], _priority_spec("test.prio3", budget=200000), {})
+    project = next(b for b in full.blocks if b.kind == "project")
+    project_tokens = sum(context.estimate_tokens(i.data) + 8 for i in project.items)
+    tiny = _priority_spec("test.prio3", builder_priority=100, budget=project_tokens + 10)
+    bundle = context.build(t["a"], t["pa"], tiny, {})
+    blocks = {b.kind: b for b in bundle.blocks}
+    assert blocks["tasks"].items == [] and blocks["feature"].items == []
+    assert blocks["project"].items  # required: the last thing to go
+
+
+def test_default_builder_priority_keeps_the_previous_truncation_order(two_tenants):
+    """Backward compatible: without a declared priority the builder block (listed last) is truncated first."""
+    t = two_tenants
+    _many_tasks(t)
+    bundle = context.build(t["a"], t["pa"], _priority_spec("test.prio4", project_required=False), {})
+    blocks = {b.kind: b for b in bundle.blocks}
+    assert blocks["feature"].items == [] and blocks["feature"].truncated
+
+
+@pytest.mark.parametrize("bad", [-1, 101, "high", 1.5])
+def test_context_priority_is_validated(bad):
+    with pytest.raises(ValueError):
+        features.validate_spec(_priority_spec("test.bad", builder_priority=bad))
+    with pytest.raises(ValueError):
+        features.validate_spec(_priority_spec("test.bad", tasks_priority=bad))
+
+
 # ---------------------------------------------------------------- knowledge base
 
 

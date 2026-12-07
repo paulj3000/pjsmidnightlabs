@@ -76,5 +76,9 @@ def num(value: int, width: int = 10) -> str:
     return str(int(value)).zfill(width)
 
 
+# The platform table's DynamoDB TTL attribute (amplify/pml/resources.ts ``timeToLiveAttribute``). DynamoDB deletes an
+# item only when this attribute holds a NUMBER (epoch seconds); any other attribute or type is ignored.
+TTL_ATTRIBUTE = "expires_at"
+
 INSTALLATIONS_GSI = "gsi1"
 INSTALLATIONS_GSI_PK = "GHINST"

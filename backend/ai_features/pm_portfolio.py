@@ -202,6 +202,7 @@ SPEC = register_feature(
         prompt=PROMPT,
         context=(ContextNeed("account_projects", limit=50),),
         context_builder=context,
+        context_builder_priority=90,  # measured per-project facts: kept over the plain project list
         route_class="balanced",
         max_output_tokens=4000,
         max_context_tokens=20000,

@@ -316,6 +316,9 @@ function ScheduleForm({
                 {formatDateTime(h.at)} · {typeLabel(h.report_type)} · {projectName(h.project_id)} ·{' '}
                 <strong>{labelize(h.status)}</strong>
                 {h.reason ? ` (${labelize(h.reason)})` : ''}
+                {h.timezone_fallback
+                  ? ` · time zone ${h.timezone_fallback.configured} unavailable, scheduled in ${h.timezone_fallback.used}`
+                  : ''}
               </li>
             ))}
           </ul>

@@ -259,12 +259,25 @@ def _reaches(deps: dict[str, list[str]], start: str, target: str) -> bool:
     return False
 
 
-def _with_estimate(description: Any, estimate: dict[str, Any]) -> str:
+MAX_ESTIMATE_HOURS = 100000  # the task service's limit for estimate_hours
+
+
+def task_estimate(description: Any, estimate: dict[str, Any]) -> tuple[str, int | None]:
+    """``(description, estimate_hours)`` for a planned task.
+
+    The task service stores one number (``estimate_hours``). A point estimate (``low == high``) is passed as is. For
+    a range the conservative upper bound is passed (capacity planning never under-counts) and the range itself is
+    noted in the description, since a task has no range field. An invalid estimate (missing, not integers, ``low >
+    high`` or out of the task service's bounds) sets nothing."""
     text = str(description or "")
     low, high = estimate.get("low"), estimate.get("high")
-    if isinstance(low, int | float) and isinstance(high, int | float):
-        text = f"{text}\n\nAI estimate: {low:g}-{high:g} hours (an estimate, not a commitment)."
-    return text[:10000]
+    valid = all(isinstance(v, int) and not isinstance(v, bool) for v in (low, high))
+    if not valid or not 0 <= low <= high <= MAX_ESTIMATE_HOURS:
+        return text[:10000], None
+    if low != high:
+        note = "estimate_hours is the upper bound; an estimate, not a commitment"
+        text = f"{text}\n\nAI estimate: {low}-{high} hours ({note})."
+    return text[:10000], high
 
 
 def on_result(outcome: RunOutcome) -> dict[str, Any]:
@@ -287,12 +300,12 @@ def on_result(outcome: RunOutcome) -> dict[str, Any]:
             if r.startswith("requirement:") and r in outcome.refs
         ]
         estimate = task.get("estimate_hours") or {}
+        description, hours = task_estimate(task.get("description"), estimate)
         params = {
             "project_id": project_id,
             "title": task.get("title"),
-            # The estimate range travels in the description: the PML03 create_task executor passes stored (Decimal)
-            # numbers to the task service, which rejects a numeric estimate_hours (reported to PML03).
-            "description": _with_estimate(task.get("description"), estimate),
+            "description": description,
+            "estimate_hours": hours,
             "type": task.get("type"),
             "priority": task.get("priority"),
             "status": "backlog",
@@ -315,7 +328,7 @@ def on_result(outcome: RunOutcome) -> dict[str, Any]:
                 "title": f"[{task['key']}] {task.get('title')}",
                 "summary": str(task.get("description") or ""),
                 "action": {"type": "create_task", "params": params},
-                "targets": [],  # creates a new item; the project is the recommendation's own scope (project_id)
+                "targets": [pm.project_target(project_id)],
                 "evidence": list(task.get("evidence_refs") or []),
                 "risks": [],
                 "expected_outcome": "A backlog task created from the approved plan.",
@@ -342,7 +355,8 @@ SPEC = register_feature(
             ContextNeed("tasks", limit=30),
             ContextNeed("knowledge", limit=2),
         ),
-        context_builder=context,  # listed last by the engine: keep the needs above small so nothing is truncated
+        context_builder=context,
+        context_builder_priority=90,  # approved requirements are what is planned from: truncated after every need
         route_class="deep",
         max_output_tokens=8000,
         max_context_tokens=32000,

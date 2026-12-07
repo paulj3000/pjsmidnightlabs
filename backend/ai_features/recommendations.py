@@ -37,7 +37,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -48,6 +48,7 @@ from shared import db
 from shared.errors import ApiError, bad_request, conflict, not_found, validation_error
 from shared.ids import is_ulid, ulid
 from shared.pagination import decode_cursor, encode_cursor, parse_limit
+from shared.platform_keys import TTL_ATTRIBUTE
 from shared.timeutil import iso, now, now_iso, parse_iso
 
 KINDS = (
@@ -132,7 +133,11 @@ MAX_TARGETS = 50
 MAX_EVIDENCE = 50
 MAX_RISKS = 20
 MAX_HISTORY = 40
-RETENTION_DAYS = 180  # DynamoDB TTL (``ttl_epoch``) of terminal recommendations
+# Retention: the platform table's TTL attribute (``shared.platform_keys.TTL_ATTRIBUTE``, a NUMBER epoch) is set to
+# business expiry + RETENTION_DAYS at create and to now + RETENTION_DAYS on every terminal transition. The business
+# expiry (ISO) lives in ``business_expires_at``; items stored before the v0.6 fixes keep it as an ISO string in
+# ``expires_at`` (read through ``business_expiry``) and gain the numeric TTL on their next terminal transition.
+RETENTION_DAYS = 180
 LIST_PAGES = 5
 
 
@@ -257,10 +262,23 @@ def _effective_impact(kind: str, impact: str) -> str:
     return impact
 
 
+def business_expiry(item: dict[str, Any]) -> str | None:
+    """The recommendation's business expiry (ISO): ``business_expires_at``, or the legacy ISO ``expires_at``."""
+    value = item.get("business_expires_at")
+    if isinstance(value, str) and value:
+        return value
+    legacy = item.get(TTL_ATTRIBUTE)
+    return legacy if isinstance(legacy, str) and legacy else None
+
+
+def _retention_epoch(start: datetime) -> int:
+    return int(start.timestamp()) + RETENTION_DAYS * 86400
+
+
 def _is_expired(item: dict[str, Any]) -> bool:
     if item.get("status") not in OPEN_STATUSES:
         return False
-    raw = item.get("expires_at")
+    raw = business_expiry(item)
     if not raw:
         return False
     try:
@@ -292,7 +310,7 @@ def public(item: dict[str, Any]) -> dict[str, Any]:
         "source_run_id": item.get("source_run_id"),
         "feature": item.get("feature"),
         "status": status,
-        "expires_at": item.get("expires_at"),
+        "expires_at": business_expiry(item),  # API field: the business expiry (never the TTL epoch)
         "approval_hash": item.get("approval_hash"),
         "approval": plain(item.get("approval")) if item.get("approval") else None,
         "result": plain(item.get("result")) if item.get("result") else None,
@@ -524,7 +542,8 @@ def create(
         "source_run_id": source_run_id,
         "feature": feature,
         "status": status,
-        "expires_at": iso(expiry),
+        "business_expires_at": iso(expiry),
+        TTL_ATTRIBUTE: _retention_epoch(expiry),  # never deleted before its business expiry + retention
         "simulated": bool(simulated) if simulated is not None else _derive_simulated(account_id, source_run_id),
         "created_at": iso(at),
         "created_by": _clean(actor, 200) or "ai",
@@ -653,7 +672,10 @@ def _transition(
     history = [*list(item.get("history") or []), entry][-MAX_HISTORY:]
     values = {"status": to, "updated_at": at, "version": version + 1, "history": history, **(sets or {})}
     if to in TERMINAL:
-        values["ttl_epoch"] = int(now().timestamp()) + RETENTION_DAYS * 86400
+        legacy = business_expiry(item)
+        if legacy and not item.get("business_expires_at"):
+            values["business_expires_at"] = legacy  # keep a pre-fix item's business expiry before replacing it
+        values[TTL_ATTRIBUTE] = _retention_epoch(now())
     names = {f"#k{i}": k for i, k in enumerate(values)}
     expr = "SET " + ", ".join(f"#k{i} = :v{i}" for i in range(len(values)))
     attr_values = {f":v{i}": _dynamo(v) for i, v in enumerate(values.values())}

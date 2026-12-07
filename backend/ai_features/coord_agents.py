@@ -203,6 +203,7 @@ register_feature(
             ContextNeed("agents", limit=20),
         ),
         context_builder=_coord.profile_context,
+        context_builder_priority=_coord.PROFILE_CONTEXT_PRIORITY,
         route_class="structured",
         max_output_tokens=3000,
         max_context_tokens=24000,

@@ -449,7 +449,7 @@ def check_owner_qa(ctx: dict[str, Any]) -> dict[str, Any]:
     from qa.cases import load_cases
     from qa.keys import qa_partition
 
-    name, docs = "Required owner QA", "/docs/operations/owner-qa-v0.5.1"
+    name, docs = "Required owner QA", "/docs/operations/owner-qa-v0.6"
     account_id = ctx["account_id"]
     projects = [p for p in load_projects(account_id) if p.get("status") != "archived"][:MAX_PROJECTS_FOR_QA]
     cases: list[dict[str, Any]] = []

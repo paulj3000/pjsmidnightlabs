@@ -6167,7 +6167,7 @@ components:
       additionalProperties: false
       properties:
         enabled: { type: boolean, description: "Opt-in; refused with 409 while the platform flag is off" }
-        timezone: { type: string, description: "IANA time zone, e.g. UTC or Europe/Berlin" }
+        timezone: { type: string, description: "IANA time zone, e.g. UTC or Europe/Berlin; 422 when the runtime cannot resolve it (UTC always works)" }
         hour: { type: integer, minimum: 0, maximum: 23 }
         weekday: { type: integer, minimum: 0, maximum: 6, description: "0 = Monday (weekly entries)" }
         notify: { type: boolean, description: "Send an ai.report_ready notification when a scheduled report is ready" }
@@ -6202,6 +6202,12 @@ components:
                   reason: { type: [string, 'null'], description: "e.g. budget_exhausted, ai_disabled, scheduled_ai_disabled" }
                   run_id: { type: [string, 'null'] }
                   at: { type: string, format: date-time }
+                  timezone_fallback:
+                    type: [object, 'null']
+                    description: "Set when the schedule's time zone could not be resolved at tick time and the period was computed in UTC"
+                    properties:
+                      configured: { type: string }
+                      used: { type: string, enum: [UTC] }
             notes: { type: array, items: { type: string } }
     AiRecommendation:
       type: object

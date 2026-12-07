@@ -270,14 +270,10 @@ def _store():
     return recommendations
 
 
-def _drop_none(value: Any) -> Any:
-    """Recursively drop None values. The store persists items without None (DynamoDB), and its approval hash is
-    recomputed from the stored item, so a None in ``action``/``targets`` would make the recommendation unapprovable."""
-    if isinstance(value, dict):
-        return {k: _drop_none(v) for k, v in value.items() if v is not None}
-    if isinstance(value, list):
-        return [_drop_none(v) for v in value]
-    return value
+def project_target(project_id: str) -> dict[str, Any]:
+    """Target of a create-type proposal: the project the new item is created in. Unversioned on purpose (``version``
+    None: not drift-checked), so unrelated project edits never supersede a proposed draft task or requirement."""
+    return {"type": "project", "id": project_id, "version": None}
 
 
 def propose(
@@ -303,8 +299,8 @@ def propose(
         kind=kind,
         title=title[:200],
         summary=summary[:2000],
-        action=_drop_none(action),
-        targets=_drop_none(targets),
+        action=action,  # None members are fine: the store's approval hash canonicalises them (v0.6 fixes)
+        targets=targets,
         evidence=[{"ref": r} for r in evidence if r in allowed_evidence][:10],
         risks=[str(r)[:400] for r in (risks or [])][:10],
         costs=None,
