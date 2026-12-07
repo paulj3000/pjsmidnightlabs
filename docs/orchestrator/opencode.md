@@ -272,6 +272,10 @@ the generated configuration and the lockdown notices without running anything.
 
 ## Owner QA checklist
 
+These checks are also part of the v0.6 owner QA as **QA-V06-13 Native OpenCode Runtime** (cases 13.1 … 13.4,
+importable into the QA Manager): [v0.6 owner QA](../qa/v0.6-owner-qa.md#qa-v06-13-native-opencode-runtime). OC-7,
+OC-8, OC-9, OC-10 and OC-11 run real jobs and make paid model calls: run them only with owner authorization.
+
 | # | Check | Expected | Result |
 | --- | --- | --- | --- |
 | OC-1 | `doctor --provider opencode` with OpenCode disabled | no OpenCode lines; host page shows no OpenCode | Not run |

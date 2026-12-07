@@ -83,6 +83,22 @@ pml-orchestrator register --token-stdin     # paste the one-time enrollment toke
 pml-orchestrator doctor && pml-orchestrator start
 ```
 
+**v0.6 — AI Project Manager** adds a shared AI Engine and advisory AI features, all **off by default**:
+
+- **Shared AI Engine** — one place that talks to AI providers (Amazon Bedrock, OpenAI; Anthropic, Google Gemini,
+  Azure OpenAI and OpenAI-compatible adapters not yet verified against the real services; a Simulated provider for
+  CI, local development and demos), with credentials only in Secrets Manager, required daily and monthly budgets with
+  atomic reservations, tenant-scoped redacted context with source references, a per-project knowledge base and
+  schema-validated output.
+- **AI Project Manager** — project status, portfolio, prioritization, requirements, development planning, risks and
+  reports (scheduled reports opt-in); **agent coordination** — agent assignments, development prompts, multi-agent
+  plans and execution monitoring; the **AI Command Center** for questions in plain language.
+- **Recommendation Center** — everything AI proposes is a recommendation. Advisory mode (default) never applies
+  anything; in Assisted or Policy mode a person approves an action bound to its exact content and target versions.
+  AI never executes, approves or dispatches jobs: execution stays behind the Orchestrator's approvals, WIP limits,
+  budgets and emergency stop.
+- **OpenCode runtime** for the Orchestrator, disabled by default and locked down.
+
 **Stack:** React 19 · TypeScript · Vite · React Router · Amazon Cognito · API Gateway (HTTP API) · Lambda (Python 3.13,
 arm64) · SQS + DLQ · DynamoDB · AWS Amplify Gen 2 (CDK) · Tailwind CSS · CloudWatch · GitHub Actions CI.
 
@@ -108,6 +124,7 @@ PML_ENVIRONMENT=local python scripts/seed_qa_samples.py --email you@example.com 
 | Remote orchestration (v0.5) | [overview](docs/orchestrator/overview.md), [installation](docs/orchestrator/installation.md), [Linux/systemd](docs/orchestrator/linux-systemd.md), [WSL](docs/orchestrator/windows-wsl.md), [EC2](docs/orchestrator/aws-ec2.md), [Claude Code](docs/orchestrator/claude-code.md), [Codex](docs/orchestrator/codex.md), [OpenCode](docs/orchestrator/opencode.md), [jobs and approvals](docs/orchestrator/jobs-and-approvals.md), [worktrees](docs/orchestrator/worktrees.md), [rules](docs/orchestrator/rules-and-recommendations.md), [notifications](docs/orchestrator/notifications.md), [emergency shutdown](docs/orchestrator/emergency-shutdown.md), [threat model](docs/orchestrator/threat-model.md), [security](docs/orchestrator/security.md), [troubleshooting](docs/orchestrator/troubleshooting.md), [costs](docs/orchestrator/costs.md), [migration](docs/orchestrator/migration.md), [samples](docs/orchestrator/samples.md), [API contract](docs/orchestrator/api-contract.md), [owner QA checklist](docs/orchestrator/owner-qa-checklist.md), [owner QA test plans](docs/orchestrator/owner-qa-plans.md), [package README](orchestrator/README.md) |
 | v0.5.1: security, reliability, production readiness | [owner decisions (ADR-0029)](docs/architecture/adr/0029-v051-owner-decisions.md), [budgets](docs/orchestrator/budgets.md), [runtime safety](docs/orchestrator/runtime-safety.md), [concurrency](docs/orchestrator/concurrency.md), [WIP limits](docs/work/wip-limits.md), [task branches](docs/work/branches.md), [email notifications](docs/notifications/email.md), [readiness page](docs/operations/readiness.md), [installer platforms](docs/orchestrator/install-platforms.md), [upgrade and uninstall](docs/orchestrator/upgrade-and-uninstall.md), [deployment verification](docs/deployment/verification-v0.5.1.md), [Orchestrator pilot](docs/orchestrator/pilot-v0.5.1.md), [Trello pilot](docs/integrations/trello-pilot-v0.5.1.md), [consolidated owner QA](docs/qa/v0.5.1-owner-qa.md), [architecture review](docs/architecture/review-v0.5.1.md), [AI context interfaces (v0.6 preparation)](docs/architecture/ai-context-interfaces.md) |
 | v0.5.2: modular infrastructure and scalability | [modular infrastructure](docs/architecture/modular-infrastructure.md), [infrastructure inventory](docs/architecture/infrastructure-inventory.md), ADRs [0030](docs/architecture/adr/0030-modular-infrastructure.md)–[0036](docs/architecture/adr/0036-ai-infrastructure-foundation.md), [v0.6/v0.7 infrastructure requirements](docs/architecture/v0.6-v0.7-infrastructure.md), [CSP enforcement plan](docs/operations/csp-enforcement.md), [v0.5.2 owner QA](docs/qa/v0.5.2-owner-qa.md) |
+| v0.6: AI Project Manager and shared AI Engine | [AI overview](docs/ai/README.md), [AI Engine contract](docs/architecture/ai-engine-contract.md), [providers](docs/ai/providers.md), [credentials](docs/ai/credentials.md), [routing](docs/ai/routing.md), [budgets](docs/ai/budgets.md), [context and knowledge](docs/ai/context-and-knowledge.md), [security](docs/ai/security.md), [evaluation](docs/ai/evaluation.md), [operations](docs/ai/operations.md), [Command Center](docs/ai/command-center.md), [Recommendation Center](docs/ai/recommendations.md), [operating modes](docs/ai/operating-modes.md), [agent coordination](docs/ai/agent-coordination.md), [AI Project Manager](docs/ai/project-manager.md), [production defaults](docs/ai/production-defaults.md), [data privacy](docs/ai/privacy.md), [AI pilot](docs/ai/pilot.md), [ADR-0037](docs/architecture/adr/0037-ai-engine-architecture-and-safety-model.md), [OpenCode](docs/orchestrator/opencode.md), [v0.6 owner QA](docs/qa/v0.6-owner-qa.md) |
 | Reporting integration for existing orchestrators | [docs/orchestrator/integration-guide.md](docs/orchestrator/integration-guide.md) |
 | Local development | [docs/engineering/local-development.md](docs/engineering/local-development.md) |
 | Deployment (Amplify Gen 2, costs) | [docs/deployment/amplify.md](docs/deployment/amplify.md), [cost-estimate.md](docs/deployment/cost-estimate.md) |
@@ -125,7 +142,8 @@ PML_ENVIRONMENT=local python scripts/seed_qa_samples.py --email you@example.com 
 
 ```
 backend/      Lambda code (shared, authorizer, ingestion, processor, dashboard, accounts, api_keys, projects, github,
-              correlation, activity, qa, notifications, realtime, work, integrations, execution, hosts, orchestrator_api, rules) + tests (backend/tests/fake_github.py is an offline GitHub for tests/local dev)
+              correlation, activity, qa, notifications, realtime, work, integrations, execution, hosts, orchestrator_api, rules,
+              context, ai_api, ai_engine, ai_features) + tests (backend/tests/fake_github.py is an offline GitHub for tests/local dev)
 frontend/     React SPA (src/, e2e/)
 sdk/python/   pjsmidnightlabs reporting SDK
 orchestrator/ pml-orchestrator host service (Python, standard library), systemd unit, optional Dockerfile
@@ -182,3 +200,15 @@ replacement of a stateful resource ([modular infrastructure](docs/architecture/m
 diff guard, pytest with moto, Vitest). All resource and route counts are **synthesized**, not read from AWS. The AWS
 credentials available to this work are denied on the production account, so neither the Amplify deployment nor any
 deployed resource was verified. The owner QA items are all *Not run* ([v0.5.2 owner QA](docs/qa/v0.5.2-owner-qa.md)).
+
+v0.6 (AI Project Manager) adds the shared AI Engine, the AI Project Manager, agent coordination, the Recommendation
+Center, the AI Command Center and the native OpenCode runtime. Everything AI lives in the `ai` stack behind the AI API;
+the `pml` stack only gains two outputs. **All of it is off by default**: `PML_AI_ENABLED`, `PML_AI_BEDROCK_ENABLED`
+and `PML_AI_SCHEDULED_REPORTS_ENABLED` default to false, each account must turn AI on, allow a provider after
+acknowledging its data handling and set daily and monthly budgets, and the operating mode defaults to Advisory
+([production defaults](docs/ai/production-defaults.md)). **Verification level:** automated tests only. The Simulated
+provider is tested end to end; the Bedrock and OpenAI adapters only against the SDK service models and recorded
+responses; the other adapters only with mocked HTTP. **No real AI provider request was made during development**,
+OpenCode was tested with fake binaries only, and no AWS deployment of v0.6 was verified. The owner QA items are all
+*Not run* ([v0.6 owner QA](docs/qa/v0.6-owner-qa.md)); real-provider verification is the owner-authorized
+[AI pilot](docs/ai/pilot.md) ([changelog](CHANGELOG.md)).

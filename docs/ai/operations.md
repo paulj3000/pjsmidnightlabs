@@ -5,7 +5,7 @@ shared Lambda code asset and two CloudFormation outputs that export the agents t
 
 ## Resources
 
-* HTTP API (`services.ai_api_url`) with the shared Cognito JWT authorizer; 24 explicit routes (health public).
+* HTTP API (`services.ai_api_url`) with the shared Cognito JWT authorizer; 39 explicit routes in v0.6 (`AI_ROUTES` in `amplify/ai/resources.ts`; health public).
 * AI API Lambda (15 s) — validates and enqueues; never calls a provider; never reads secret values.
 * AI worker Lambda (600 s, 512 MB) — executes runs; SQS event source (batch 5, partial failures, max concurrency
   `PML_AI_WORKER_MAX_CONCURRENCY`, **disabled unless `PML_AI_ENABLED=true`**).

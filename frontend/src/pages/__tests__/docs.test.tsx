@@ -472,6 +472,68 @@ describe('AI documentation (v0.6)', () => {
     expect(AI_DOC_LINKS['../orchestrator/overview.md']).toBe('/docs/orchestrator');
   });
 
+  it('registers every AI guide, the AI Engine contract, ADR-0037 and the v0.6 owner QA', () => {
+    const aiFiles = AI_DOCS.map((d) => d.file);
+    for (const file of [
+      'ai/README.md',
+      'ai/providers.md',
+      'ai/credentials.md',
+      'ai/routing.md',
+      'ai/budgets.md',
+      'ai/context-and-knowledge.md',
+      'ai/security.md',
+      'ai/evaluation.md',
+      'ai/operations.md',
+      'ai/command-center.md',
+      'ai/recommendations.md',
+      'ai/operating-modes.md',
+      'ai/agent-coordination.md',
+      'ai/project-manager.md',
+      'ai/production-defaults.md',
+      'ai/privacy.md',
+      'ai/pilot.md',
+    ]) {
+      expect(aiFiles).toContain(file);
+    }
+    const paths = PLATFORM_DOCS.map((d) => d.path);
+    for (const path of [
+      'architecture/ai-engine-contract',
+      'architecture/adr-0037',
+      'operations/owner-qa-v0.6',
+    ]) {
+      expect(paths).toContain(path);
+    }
+    expect(AI_DOC_LINKS['README.md']).toBe('/docs/ai/overview');
+    expect(AI_DOC_LINKS['../qa/v0.6-owner-qa.md']).toBe('/docs/operations/owner-qa-v0.6');
+    expect(AI_DOC_LINKS['../architecture/ai-engine-contract.md']).toBe(
+      '/docs/architecture/ai-engine-contract',
+    );
+    expect(PLATFORM_DOC_LINKS['../ai/pilot.md']).toBe('/docs/ai/pilot');
+    expect(PLATFORM_DOC_LINKS['../../ai/privacy.md']).toBe('/docs/ai/privacy');
+    expect(PLATFORM_DOC_LINKS['0037-ai-engine-architecture-and-safety-model.md']).toBe(
+      '/docs/architecture/adr-0037',
+    );
+    expect(ORCHESTRATOR_DOC_LINKS['../qa/v0.6-owner-qa.md']).toBe('/docs/operations/owner-qa-v0.6');
+  });
+
+  it('renders the v0.6 owner QA with every item not run and the real-provider cases marked', async () => {
+    renderApp('/docs/operations/owner-qa-v0.6', { auth: createMockAuth() });
+    expect(
+      await screen.findByRole('heading', { level: 2, name: 'QA-V06-13 Native OpenCode Runtime' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Status: Passed/)).toBeNull();
+    expect(screen.getAllByText(/Not run/).length).toBeGreaterThan(20);
+    expect(screen.getAllByText(/Requires a real provider \(paid\)/).length).toBeGreaterThan(1);
+  });
+
+  it('states that no real provider request was made during development', async () => {
+    renderApp('/docs/ai/pilot', { auth: createMockAuth() });
+    await screen.findByRole('heading', { level: 1, name: 'Controlled real-world AI pilot (v0.6)' });
+    expect(
+      screen.getAllByText(/No real-provider request was made during development/).length,
+    ).toBeGreaterThan(0);
+  });
+
   it('states that AI never executes anything and that prompts are data', async () => {
     renderApp('/docs/ai/agent-coordination', { auth: createMockAuth() });
     await screen.findByRole('heading', { level: 1, name: 'AI agent coordination' });

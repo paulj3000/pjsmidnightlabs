@@ -576,18 +576,46 @@ export const PLATFORM_DOCS: MarkdownHelpDoc[] = [
     load: () => import('../../../../../docs/architecture/adr/0036-ai-infrastructure-foundation.md?raw'),
   },
   {
-    path: 'ai/project-manager',
-    file: 'ai/project-manager.md',
-    label: 'AI Project Manager',
-    title: 'AI Project Manager (v0.6)',
+    path: 'architecture/ai-engine-contract',
+    file: 'architecture/ai-engine-contract.md',
+    label: 'AI Engine contract',
+    title: 'AI Engine contract for feature modules (v0.6)',
     description:
-      'Advisory status, portfolio, prioritization, requirements, planning, risk and report analyses; opt-in scheduled reports.',
-    load: () => import('../../../../../docs/ai/project-manager.md?raw'),
+      'How AI features register, run, use context and validated output, and what the engine never does.',
+    load: () => import('../../../../../docs/architecture/ai-engine-contract.md?raw'),
+  },
+  {
+    path: 'architecture/adr-0037',
+    file: 'architecture/adr/0037-ai-engine-architecture-and-safety-model.md',
+    label: 'ADR-0037 AI Engine safety model',
+    title: 'ADR-0037: AI Engine architecture and safety model',
+    description:
+      'One shared engine, providers, credentials, budgets, recommendations only, operating modes and approval binding.',
+    load: () =>
+      import('../../../../../docs/architecture/adr/0037-ai-engine-architecture-and-safety-model.md?raw'),
+  },
+  {
+    path: 'operations/owner-qa-v0.6',
+    file: 'qa/v0.6-owner-qa.md',
+    label: 'Owner QA (v0.6)',
+    title: 'Owner QA checklist — v0.6 AI Project Manager',
+    description:
+      'QA-V06-01 … QA-V06-13: providers, Command Center, analyses, coordination, approvals, budgets, isolation, OpenCode; importable.',
+    load: () => import('../../../../../docs/qa/v0.6-owner-qa.md?raw'),
   },
 ];
 
-/** v0.6 AI guides (docs/ai/*.md): Command Center, Recommendation Center, operating modes and agent coordination. */
+/** v0.6 AI guides (docs/ai/*.md): the shared AI Engine, its features, defaults, privacy and the real-provider pilot. */
 export const AI_DOCS: MarkdownHelpDoc[] = [
+  {
+    path: 'ai/overview',
+    file: 'ai/README.md',
+    label: 'AI Engine overview',
+    title: 'Shared AI Engine (v0.6)',
+    description:
+      'Where the platform talks to AI providers: safe defaults, request flow and the guides below.',
+    load: () => import('../../../../../docs/ai/README.md?raw'),
+  },
   {
     path: 'ai/command-center',
     file: 'ai/command-center.md',
@@ -624,6 +652,111 @@ export const AI_DOCS: MarkdownHelpDoc[] = [
       'Agent coordinator, development prompt generator, multi-agent planning and execution monitoring.',
     load: () => import('../../../../../docs/ai/agent-coordination.md?raw'),
   },
+  {
+    path: 'ai/project-manager',
+    file: 'ai/project-manager.md',
+    label: 'AI Project Manager',
+    title: 'AI Project Manager (v0.6)',
+    description:
+      'Advisory status, portfolio, prioritization, requirements, planning, risk and report analyses; opt-in scheduled reports.',
+    load: () => import('../../../../../docs/ai/project-manager.md?raw'),
+  },
+  {
+    path: 'ai/providers',
+    file: 'ai/providers.md',
+    label: 'AI providers',
+    title: 'AI providers',
+    description: 'Support levels, what was verified, data handling per provider and the setup checklist.',
+    load: () => import('../../../../../docs/ai/providers.md?raw'),
+  },
+  {
+    path: 'ai/credentials',
+    file: 'ai/credentials.md',
+    label: 'AI credentials',
+    title: 'AI provider credentials',
+    description: 'Keys only in Secrets Manager, masked status, rotation, deletion and who can read them.',
+    load: () => import('../../../../../docs/ai/credentials.md?raw'),
+  },
+  {
+    path: 'ai/routing',
+    file: 'ai/routing.md',
+    label: 'AI model routing',
+    title: 'Routing, models and fallback',
+    description: 'Route classes, resolution order, the explicit fallback policy, custom models and prices.',
+    load: () => import('../../../../../docs/ai/routing.md?raw'),
+  },
+  {
+    path: 'ai/budgets',
+    file: 'ai/budgets.md',
+    label: 'AI budgets',
+    title: 'AI budgets and usage',
+    description:
+      'Required limits, atomic reservations settled exactly once, notifications and estimated costs.',
+    load: () => import('../../../../../docs/ai/budgets.md?raw'),
+  },
+  {
+    path: 'ai/context',
+    file: 'ai/context-and-knowledge.md',
+    label: 'AI context and knowledge',
+    title: 'Context retrieval and the knowledge base',
+    description:
+      'Tenant-scoped, redacted, size-budgeted context with provenance, and the per-project knowledge base.',
+    load: () => import('../../../../../docs/ai/context-and-knowledge.md?raw'),
+  },
+  {
+    path: 'ai/security',
+    file: 'ai/security.md',
+    label: 'AI security',
+    title: 'AI security model',
+    description:
+      'Prompt injection, no tools, evidence checks, secret handling, SSRF, cost and residual risks.',
+    load: () => import('../../../../../docs/ai/security.md?raw'),
+  },
+  {
+    path: 'ai/evaluation',
+    file: 'ai/evaluation.md',
+    label: 'AI evaluation',
+    title: 'AI evaluation',
+    description:
+      'Versioned datasets run against the simulated provider in CI; opt-in, capped real-provider runs.',
+    load: () => import('../../../../../docs/ai/evaluation.md?raw'),
+  },
+  {
+    path: 'ai/operations',
+    file: 'ai/operations.md',
+    label: 'AI operations',
+    title: 'AI infrastructure and operations',
+    description:
+      'AI stack resources, IAM, build environment, alarms and the runbook, including turning AI off.',
+    load: () => import('../../../../../docs/ai/operations.md?raw'),
+  },
+  {
+    path: 'ai/production-defaults',
+    file: 'ai/production-defaults.md',
+    label: 'AI production defaults',
+    title: 'v0.6 production defaults',
+    description:
+      'Every v0.6 default, where it is enforced and which test checks it (and which have no test).',
+    load: () => import('../../../../../docs/ai/production-defaults.md?raw'),
+  },
+  {
+    path: 'ai/privacy',
+    file: 'ai/privacy.md',
+    label: 'AI data privacy',
+    title: 'AI data privacy (v0.6)',
+    description:
+      'What is sent to providers, redaction, retention, deletion, tenant isolation and commercial-readiness gaps.',
+    load: () => import('../../../../../docs/ai/privacy.md?raw'),
+  },
+  {
+    path: 'ai/pilot',
+    file: 'ai/pilot.md',
+    label: 'AI pilot',
+    title: 'Controlled real-world AI pilot (v0.6)',
+    description:
+      'One project, one provider, one economical model, explicit budget, Advisory mode: steps, stop conditions, rollback.',
+    load: () => import('../../../../../docs/ai/pilot.md?raw'),
+  },
 ];
 
 function routes(docs: MarkdownHelpDoc[], prefix = ''): Record<string, string> {
@@ -651,6 +784,7 @@ export const INTEGRATION_DOC_LINKS: Record<string, string> = {
 /** Links inside docs/orchestrator/*.md (same directory, plus the task, integration and QA guides). */
 export const ORCHESTRATOR_DOC_LINKS: Record<string, string> = {
   ...routes(PLATFORM_DOCS, '../'),
+  ...routes(AI_DOCS, '../'),
   ...routes(ORCHESTRATOR_DOCS),
   ...routes(TASK_DOCS, '../work/'),
   ...routes(INTEGRATION_DOCS, '../integrations/'),
@@ -697,6 +831,7 @@ export const PLATFORM_DOC_LINKS: Record<string, string> = {
         ...routes(TASK_DOCS, `${up}work/`),
         ...routes(INTEGRATION_DOCS, `${up}integrations/`),
         ...routes(QA_DOCS, `${up}qa-manager/`),
+        ...routes(AI_DOCS, up),
       }),
     ),
   ),

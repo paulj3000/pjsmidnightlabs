@@ -2,9 +2,48 @@
 
 All notable changes to this project are documented here. Versions follow the product release names.
 
-## v0.6 (unreleased) — OpenCode runtime
+## v0.6 (unreleased) — AI Project Manager, shared AI Engine and native OpenCode runtime
+
+> **Verification level.** Automated tests only. The **Simulated** provider is tested end to end (API, worker, features,
+> Recommendation Center, Command Center, scheduler, frontend and Playwright against the local API). The **Amazon
+> Bedrock** and **OpenAI** adapters are verified only against the SDK service models (botocore Stubber) and recorded
+> responses; the **Anthropic, Google Gemini, Azure OpenAI and OpenAI-compatible** adapters only with mocked HTTP and
+> are unverified against the real services. **No real AI provider request was made during development.** OpenCode was
+> tested with fake 1.x/2.x binaries only; no real OpenCode run against a real model was performed. **No AWS
+> deployment of v0.6 was verified.** The owner QA items are all *Not run* ([v0.6 owner QA](docs/qa/v0.6-owner-qa.md));
+> real-provider verification is the separate, owner-authorized [AI pilot](docs/ai/pilot.md).
 
 ### Added
+- **Shared AI Engine** (`backend/ai_engine`, [docs](docs/ai/README.md), [contract](docs/architecture/ai-engine-contract.md),
+  [ADR-0037](docs/architecture/adr/0037-ai-engine-architecture-and-safety-model.md)): feature registration with
+  strict input/output schemas and versioned prompts; asynchronous runs (AI API enqueues, AI worker executes);
+  provider adapters for Amazon Bedrock (Converse, IAM role, `us.` profiles), OpenAI (Responses API, `store: false`),
+  Anthropic, Google Gemini, Azure OpenAI and OpenAI-compatible endpoints, plus a deterministic **Simulated** provider
+  that is never used implicitly and is always labelled *Simulated*; model routing by route class with an explicit
+  fallback policy; a model and price catalog with sources and read dates (owner-editable); tenant-scoped, redacted,
+  size-budgeted context with provenance; a per-project knowledge base; untrusted-data prompt envelopes; no tools;
+  schema and evidence validation with one repair; run records, usage records and audit events without prompt text.
+- **Credentials** only in Secrets Manager (`pjsmidnightlabs/<env>/ai/<account_id>/<provider>`), masked status,
+  immediate deletion; the AI API can write but never read secret values ([credentials](docs/ai/credentials.md)).
+- **Budgets** ([docs](docs/ai/budgets.md)): daily and monthly limits required before any paid call, per-request caps,
+  feature/provider/project limits, atomic reservations settled exactly once, `budget.warning`/`budget.exhausted`
+  notifications, estimated costs.
+- **AI Project Manager** ([docs](docs/ai/project-manager.md)): project status, cross-project portfolio, task
+  prioritization, requirements generation, development planning, risk and dependency analysis, daily/weekly reports;
+  dashboard at `/ai/pm`; **scheduled reports** opt-in at platform (`PML_AI_SCHEDULED_REPORTS_ENABLED`, default off;
+  no schedule resources while off) and account level.
+- **Agent coordination** ([docs](docs/ai/agent-coordination.md)): agent coordinator, development prompt generator
+  (prompts are data, never executed), multi-agent planning and execution monitoring.
+- **Recommendation Center** ([docs](docs/ai/recommendations.md)) and **operating modes**
+  ([docs](docs/ai/operating-modes.md)): every AI proposal is a recommendation with preview, evidence, risks and
+  impact; approval bound to a hash of the action and target versions; stale targets supersede; typed confirmation for
+  high impact; Advisory (default), Assisted and Policy (three low-impact auto-apply rules only). Applying uses the
+  existing code paths; execution jobs are created only as drafts; external writes are refused.
+- **AI Command Center** ([docs](docs/ai/command-center.md)) at `/ai`: questions routed to registered analyses with
+  deterministic rules; execution requests refused; searchable, exportable, deletable conversations.
+- **AI navigation group**, AI usage page and AI settings (general, providers, routing, budgets, knowledge base).
+- **Evaluation** ([docs](docs/ai/evaluation.md)): versioned datasets (engine core, PM features, coordination) run
+  against the Simulated provider in CI; an opt-in, capped real-provider runner that refuses to run in CI.
 - **OpenCode runtime** (`opencode`, template `opencode_run`; [docs](docs/orchestrator/opencode.md)), **disabled by
   default**: runs only when enabled in the host's Orchestrator config and selected in an agent profile. OpenCode 2.x
   2.2.6 to below 3.0.0 (verified 2.4.5, `--standalone` private server, full lockdown); 1.x only with `allow_v1`
@@ -16,9 +55,31 @@ All notable changes to this project are documented here. Versions follow the pro
 - **Runtime vs model provider:** agent profiles and jobs expose `runtime` and `model_provider` (anthropic, openai,
   google, bedrock, openrouter, ollama, other; configured or derived) next to `model`. Backward compatible: `provider`
   is unchanged. Hosts report OpenCode version, compatibility, lockdown level and unsupported controls.
+- **Documentation:** [production defaults](docs/ai/production-defaults.md) (every default with the code and test that
+  enforce it), [data privacy](docs/ai/privacy.md), [controlled AI pilot](docs/ai/pilot.md),
+  [ADR-0037](docs/architecture/adr/0037-ai-engine-architecture-and-safety-model.md), and the
+  [v0.6 owner QA](docs/qa/v0.6-owner-qa.md) QA-V06-01 … QA-V06-13 with 25 importable cases
+  (`docs/qa/v0.6-owner-qa-plans.json`, validated with the QA Manager importer against moto: 25 created, 0 skipped).
+  All registered in the docs center.
 
-> **Verification level.** Automated tests with fake OpenCode 1.x/2.x binaries only. **No real OpenCode run against
-> a real model was performed**; the OpenCode owner QA items are *Not run*.
+### Changed
+- AI API routes and resources stay in the `ai` stack and on the AI API; the `pml` stack gains only the two outputs the
+  AI worker needs (agents table name and ARN).
+- Local development: `python scripts/local_api.py --ai` serves every AI route with the Simulated provider.
+
+### Safety defaults
+- AI off at the platform (`PML_AI_ENABLED=false`, worker event source mapping disabled) and per account; Bedrock off
+  (`PML_AI_BEDROCK_ENABLED=false`); scheduled reports off; Advisory mode; no provider allowed; external writes off;
+  OpenCode off. AI never executes, approves or dispatches jobs. Details and tests:
+  [production defaults](docs/ai/production-defaults.md).
+
+### Known limitations
+- No real provider, AWS deployment or real OpenCode run verified (see the verification level above).
+- Terminal recommendations are not expired by DynamoDB TTL yet (the code sets `ttl_epoch`, the table's TTL attribute is
+  `expires_at`); there is no delete endpoint for runs or recommendations ([privacy](docs/ai/privacy.md)).
+- Some account defaults are enforced in code without a test that reads the untouched default
+  ([list](docs/ai/production-defaults.md#defaults-without-a-test-open-items)).
+- Provider failure-rate and spend alarms are not emitted yet; spend is enforced by budgets.
 
 ## v0.5.2 — Modular Infrastructure and Scalability
 

@@ -20,6 +20,11 @@ budgeted result; they never touch provider code, credentials or prices.
 | Operating modes (advisory, assisted, policy) | [operating-modes.md](operating-modes.md) |
 | Agent coordination, prompt generator, multi-agent planning, execution monitoring | [agent-coordination.md](agent-coordination.md) |
 | AI Project Manager features, reports and scheduling (PML02) | [project-manager.md](project-manager.md) |
+| Production defaults and the tests that enforce them | [production-defaults.md](production-defaults.md) |
+| Data privacy: what is sent, retention, deletion, commercial-readiness gaps | [privacy.md](privacy.md) |
+| Controlled real-world AI pilot (first real provider use) | [pilot.md](pilot.md) |
+| Architecture decision: AI Engine architecture and safety model | [ADR-0037](../architecture/adr/0037-ai-engine-architecture-and-safety-model.md) |
+| Owner QA (QA-V06-01 … QA-V06-13, importable) | [../qa/v0.6-owner-qa.md](../qa/v0.6-owner-qa.md) |
 
 ## Safe defaults
 

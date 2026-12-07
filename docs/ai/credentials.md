@@ -1,5 +1,7 @@
 # AI provider credentials
 
+## Storage and lifecycle
+
 * Stored **only** in AWS Secrets Manager under `pjsmidnightlabs/<env>/ai/<account_id>/<provider>` as
   `{"api_key": "..."}`. Never in DynamoDB, logs, SQS messages, run records or the frontend.
 * `PUT /v1/ai/providers/{provider}/credentials` with `{"api_key": "..."}` creates or rotates the secret
