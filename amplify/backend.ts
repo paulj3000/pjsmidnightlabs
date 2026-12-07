@@ -57,8 +57,8 @@ const pml = new PmlResources(pmlStack, 'Pml', {
 Tags.of(pmlStack).add('Application', 'pjsmidnightlabs');
 Tags.of(pmlStack).add('Environment', settings.environment);
 
-// ---------------------------------------------------------------- Shared AI Engine (v0.5.2)
-// Separate nested stack: depends on auth (user pool) and pml (platform table, alarm topic); pml never references it.
+// ---------------------------------------------------------------- Shared AI Engine (v0.5.2 foundation, v0.6 engine)
+// Separate nested stack: depends on auth (user pool) and pml (tables, alarm topic); pml never references it.
 const aiSettings = loadAiSettings(settings);
 const aiStack = backend.createStack('ai');
 const ai = new AiResources(aiStack, 'Ai', {
@@ -68,6 +68,7 @@ const ai = new AiResources(aiStack, 'Ai', {
   userPoolClient: backend.auth.resources.userPoolClient,
   platformTable: pml.platformTable,
   accountsTable: pml.accountsTable,
+  agentsTable: pml.agentsTable,
   alarmTopic: settings.alarmEmail ? pml.alarmTopic : undefined,
 });
 Tags.of(aiStack).add('Application', 'pjsmidnightlabs');

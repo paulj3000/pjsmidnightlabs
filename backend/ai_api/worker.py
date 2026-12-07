@@ -1,28 +1,32 @@
-"""AI request worker (v0.5.2): SQS batch handler for the AI request queue. Makes NO provider calls.
+"""AI request worker: SQS batch handler for the AI request queue (v0.5.2 envelope, v0.6 run execution).
 
 Message envelope (JSON body), version 1::
 
     {"version": 1, "account_id": "acct_...", "request_id": "...", "kind": "...", "created_at": "<ISO-8601>",
      "payload": {...optional, never logged}}
 
+v0.6 runs use ``kind = "ai.run"``, ``request_id = <run_id>`` and ``payload = {"run_id": <run_id>}``; the worker calls
+``ai_engine.engine.execute_run`` (idempotent: a redelivered message for a finished or running run does nothing, and
+a run is never executed twice). The run id in the payload must equal ``request_id`` and belong to ``account_id``.
+
 Outcomes per record:
 
-* **Malformed** (not JSON, wrong version, missing/invalid field, unknown top-level key, too large): reported in
-  ``batchItemFailures`` so SQS redelivers it and, after the queue's ``maxReceiveCount``, moves it to the DLQ where
-  operators can inspect it (the DLQ depth alarm fires).
-* **Valid, but AI is disabled or no provider is configured** (always true in v0.5.2): *refused*. The message is
-  acknowledged (not returned as a failure) because retrying cannot succeed and must not cycle through the DLQ
-  forever. One minimal, idempotent record is written to the shared platform table::
+* **Malformed** (not JSON, wrong version, missing/invalid field, unknown top-level key, too large, an ``ai.run``
+  without a matching run id): reported in ``batchItemFailures`` so SQS redelivers it and, after the queue's
+  ``maxReceiveCount``, moves it to the DLQ (the DLQ depth alarm fires).
+* **Valid, but AI is disabled** (platform flag off), or a kind other than ``ai.run``: *refused*. The message is
+  acknowledged and one minimal, idempotent record is written to the shared platform table::
 
       pk = ACCT#<account_id>#AIUSAGE   sk = REFUSED#<request_id>
-      event = "ai.request_refused", reason = "ai_disabled" | "no_provider", kind, cost_usd = 0, expires_at (TTL)
+      event = "ai.request_refused", reason = "ai_disabled" | "unsupported_kind", kind, cost_usd = 0, expires_at
 
-  A redelivered message hits the conditional write and is acknowledged without a second record. Nothing paid is
-  recorded. The refusal log line carries only request id, kind and reason (never the payload).
-* **Transient failure** writing the record (DynamoDB error): ``batchItemFailures`` (retried by SQS).
+  A run refused this way is also closed (failed, ``ai_disabled``) so it never stays queued.
+* **Transient failure** (DynamoDB error): ``batchItemFailures`` (retried by SQS; execution itself is idempotent).
 
-Environment: ``PLATFORM_TABLE``, ``PML_ENVIRONMENT``, ``PML_AI_ENABLED``, ``PML_AI_BEDROCK_ENABLED``
-(see ``ai_api/config.py``).
+Logs carry request id, kind and outcome only (never payloads, prompts or outputs).
+
+Environment: ``PLATFORM_TABLE``, ``PML_ENVIRONMENT``, ``PML_AI_ENABLED``, ``PML_AI_BEDROCK_ENABLED``,
+``PML_AI_SECRET_PREFIX``, ``PML_AI_BEDROCK_REGION`` (see ``ai_api/config.py``).
 """
 
 from __future__ import annotations
@@ -114,14 +118,42 @@ def record_refusal(message: dict[str, Any], reason: str) -> bool:
     return True
 
 
-def process(message: dict[str, Any]) -> str:
+RUN_KIND = "ai.run"
+
+
+def _run_id(message: dict[str, Any]) -> str | None:
+    if message["kind"] != RUN_KIND:
+        return None
+    run_id = (message.get("payload") or {}).get("run_id")
+    if not isinstance(run_id, str) or run_id != message["request_id"] or not run_id.startswith("airun_"):
+        raise Malformed("ai.run without a matching run id")
+    return run_id
+
+
+def process(message: dict[str, Any], deadline_seconds: float | None = None) -> str:
     settings = get_ai_settings()
-    if not settings.enabled:
-        reason = "ai_disabled"
-    elif not settings.configured_providers:
-        reason = "no_provider"
-    else:  # pragma: no cover - unreachable in v0.5.2: no provider integration ships
-        reason = "not_implemented"
+    run_id = _run_id(message)
+    if run_id is not None and settings.enabled:
+        from ai_engine.engine import DEFAULT_DEADLINE_SECONDS, execute_run
+
+        run = execute_run(
+            message["account_id"],
+            run_id,
+            deadline_seconds=deadline_seconds if deadline_seconds is not None else DEFAULT_DEADLINE_SECONDS,
+        )
+        log(logger, logging.INFO, "ai run processed", request_id=run_id, status=run.get("status"))
+        return f"run:{run.get('status')}"
+    reason = "ai_disabled" if not settings.enabled else "unsupported_kind"
+    if run_id is not None:
+        from ai_engine import runs
+
+        runs.finalize(
+            message["account_id"],
+            run_id,
+            "queued",
+            "failed",
+            {"error": runs._err("ai_disabled", "AI was disabled before the run started. Nothing was sent.")},
+        )
     created = record_refusal(message, reason)
     log(
         logger,
@@ -135,6 +167,13 @@ def process(message: dict[str, Any]) -> str:
     return f"refused:{reason}"
 
 
+def _deadline(context) -> float | None:
+    remaining = getattr(context, "get_remaining_time_in_millis", None)
+    if not callable(remaining):
+        return None
+    return max(30.0, remaining() / 1000.0 - 30.0)  # keep 30 s to record the outcome
+
+
 def handler(event, context):
     failures: list[dict[str, str]] = []
     for record in (event or {}).get("Records", []) or []:
@@ -142,7 +181,7 @@ def handler(event, context):
         try:
             if not isinstance(record, dict) or record.get("eventSource", "aws:sqs") != "aws:sqs":
                 raise Malformed("not an SQS record")
-            process(parse_envelope(record.get("body")))
+            process(parse_envelope(record.get("body")), _deadline(context))
         except Malformed as exc:
             failures.append({"itemIdentifier": sqs_id})
             log(logger, logging.WARNING, "ai message malformed", sqs_message_id=sqs_id, reason=str(exc))

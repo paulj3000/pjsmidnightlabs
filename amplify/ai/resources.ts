@@ -26,15 +26,77 @@ import type { AiSettings } from './settings';
 export const AI_ROUTES: ReadonlyArray<[apigwv2.HttpMethod, string, 'jwt' | 'none']> = [
   [apigwv2.HttpMethod.GET, '/v1/ai/health', 'none'],
   [apigwv2.HttpMethod.GET, '/v1/ai/status', 'jwt'],
+  // v0.6 Shared AI Engine (backend/ai_api/routes.py): account-scoped configuration, runs and knowledge base.
+  [apigwv2.HttpMethod.GET, '/v1/ai/settings', 'jwt'],
+  [apigwv2.HttpMethod.PUT, '/v1/ai/settings', 'jwt'],
+  [apigwv2.HttpMethod.GET, '/v1/ai/providers', 'jwt'],
+  [apigwv2.HttpMethod.GET, '/v1/ai/providers/{provider}/credentials', 'jwt'],
+  [apigwv2.HttpMethod.PUT, '/v1/ai/providers/{provider}/credentials', 'jwt'],
+  [apigwv2.HttpMethod.DELETE, '/v1/ai/providers/{provider}/credentials', 'jwt'],
+  [apigwv2.HttpMethod.POST, '/v1/ai/providers/{provider}/test', 'jwt'],
+  [apigwv2.HttpMethod.GET, '/v1/ai/routes', 'jwt'],
+  [apigwv2.HttpMethod.PUT, '/v1/ai/routes', 'jwt'],
+  [apigwv2.HttpMethod.GET, '/v1/ai/budgets', 'jwt'],
+  [apigwv2.HttpMethod.PUT, '/v1/ai/budgets', 'jwt'],
+  [apigwv2.HttpMethod.GET, '/v1/ai/usage', 'jwt'],
+  [apigwv2.HttpMethod.GET, '/v1/ai/features', 'jwt'],
+  [apigwv2.HttpMethod.POST, '/v1/ai/runs', 'jwt'],
+  [apigwv2.HttpMethod.GET, '/v1/ai/runs', 'jwt'],
+  [apigwv2.HttpMethod.GET, '/v1/ai/runs/{runId}', 'jwt'],
+  [apigwv2.HttpMethod.GET, '/v1/ai/runs/{runId}/body', 'jwt'],
+  [apigwv2.HttpMethod.GET, '/v1/ai/projects/{projectId}/knowledge', 'jwt'],
+  [apigwv2.HttpMethod.POST, '/v1/ai/projects/{projectId}/knowledge', 'jwt'],
+  [apigwv2.HttpMethod.GET, '/v1/ai/projects/{projectId}/knowledge/{docId}', 'jwt'],
+  [apigwv2.HttpMethod.PUT, '/v1/ai/projects/{projectId}/knowledge/{docId}', 'jwt'],
+  [apigwv2.HttpMethod.DELETE, '/v1/ai/projects/{projectId}/knowledge/{docId}', 'jwt'],
 ];
 
-/** Platform-table actions of the AI API function: read only (the account's AI usage/refusal records). */
-export const AI_API_PLATFORM_ACTIONS = ['dynamodb:GetItem', 'dynamodb:Query'];
-/** Platform-table actions of the AI worker: one conditional PutItem per refused message (no read, update, delete). */
-export const AI_WORKER_PLATFORM_ACTIONS = ['dynamodb:PutItem'];
+/**
+ * Platform-table actions of the AI API function: AI settings/routes/budgets, credential status records, run records,
+ * idempotency guards, the per-account in-flight counter and knowledge documents (all under ACCT#<account>#AI*), plus
+ * the project existence check and audit records. No Scan, no BatchWrite.
+ */
+export const AI_API_PLATFORM_ACTIONS = [
+  'dynamodb:GetItem',
+  'dynamodb:Query',
+  'dynamodb:PutItem',
+  'dynamodb:UpdateItem',
+  'dynamodb:DeleteItem',
+];
+/**
+ * Platform-table actions of the AI worker: run execution (run/body/usage/budget records, notifications, audit) and
+ * the read-only context service (Query/GetItem/BatchGetItem of project data). No Scan, no BatchWrite.
+ */
+export const AI_WORKER_PLATFORM_ACTIONS = [
+  'dynamodb:GetItem',
+  'dynamodb:Query',
+  'dynamodb:BatchGetItem',
+  'dynamodb:PutItem',
+  'dynamodb:UpdateItem',
+  'dynamodb:DeleteItem',
+];
+/** Agents table: read-only, worker only (the context service's agent snapshot, keyed by the run's account). */
+export const AI_WORKER_AGENTS_ACTIONS = ['dynamodb:GetItem'];
+/** Secrets Manager under the AI prefix: the API writes/rotates/revokes credentials and never reads a value. */
+export const AI_API_SECRET_ACTIONS = [
+  'secretsmanager:CreateSecret',
+  'secretsmanager:PutSecretValue',
+  'secretsmanager:DeleteSecret',
+  'secretsmanager:DescribeSecret',
+];
+/** The worker reads a credential value just before a provider call; it cannot write or delete secrets. */
+export const AI_WORKER_SECRET_ACTIONS = ['secretsmanager:GetSecretValue'];
 
-/** Bedrock actions granted only when PML_AI_BEDROCK_ENABLED=true. */
+/** Worker timeout: Bedrock structured-output first use can take ~90 s; the engine keeps 30 s to record the outcome. */
+export const AI_WORKER_TIMEOUT_SECONDS = 600;
+
+/** Bedrock actions granted only when PML_AI_BEDROCK_ENABLED=true (Converse is authorized as InvokeModel). */
 export const AI_BEDROCK_ACTIONS = ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream'];
+/**
+ * Destination Regions of the `us.` geographic inference profiles (AWS model cards): a profile call needs the
+ * foundation model in each of them. No region-less ARN is granted, so `global.` profiles are denied by IAM.
+ */
+export const BEDROCK_US_DESTINATION_REGIONS = ['us-east-1', 'us-east-2', 'us-west-1', 'us-west-2'];
 
 export interface AiResourcesProps {
   settings: PmlSettings;
@@ -49,6 +111,10 @@ export interface AiResourcesProps {
    * Cognito `sub` (the AI API never provisions or changes accounts; the dashboard does).
    */
   accountsTable: dynamodb.ITable;
+  /**
+   * Shared agents table (pml stack): GetItem only, worker only, for the read-only context service's agent snapshot.
+   */
+  agentsTable: dynamodb.ITable;
   /** pml's alarm topic; AI alarms are created only when an alarm e-mail is configured. */
   alarmTopic?: sns.ITopic;
   /** Override for tests; defaults to BACKEND_DIR. */
@@ -56,12 +122,14 @@ export interface AiResourcesProps {
 }
 
 /**
- * Shared AI Engine foundation (v0.5.2, docs/architecture/adr): its own HTTP API, request queue + DLQ, API and worker
- * functions, IAM credential boundary and alarms, in the `ai` nested stack. Depends on auth (user pool) and pml
- * (platform table, alarm topic); nothing in pml references this construct.
+ * Shared AI Engine (v0.5.2 foundation, v0.6 engine; docs/architecture/ai-engine-contract.md): its own HTTP API,
+ * request queue + DLQ, API and worker functions, IAM credential boundary and alarms, in the `ai` nested stack.
+ * Depends on auth (user pool) and pml (platform/accounts/agents tables, alarm topic); nothing in pml references it.
  *
  * Idle cost is ~zero: no NAT/VPC, no provisioned concurrency, and the worker's event source mapping is created
- * disabled unless PML_AI_ENABLED=true, so SQS is never polled while AI is off. No code path calls a paid provider.
+ * disabled unless PML_AI_ENABLED=true, so SQS is never polled while AI is off. Paid provider calls additionally need
+ * an account that enabled AI, allowed and acknowledged the provider, stored a credential (or the Bedrock platform
+ * flag) and set daily and monthly budgets.
  */
 export class AiResources extends Construct {
   readonly httpApi: apigwv2.HttpApi;
@@ -75,7 +143,7 @@ export class AiResources extends Construct {
 
   constructor(scope: Construct, id: string, props: AiResourcesProps) {
     super(scope, id);
-    const { settings: s, ai, userPool, userPoolClient, platformTable, accountsTable } = props;
+    const { settings: s, ai, userPool, userPoolClient, platformTable, accountsTable, agentsTable } = props;
     const prod = s.isProduction;
     const keep = prod ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY;
     const name = (fixed: string): string | undefined => (prod ? fixed : undefined);
@@ -92,7 +160,7 @@ export class AiResources extends Construct {
     });
     this.queue = new sqs.Queue(this, 'AiRequestsQueue', {
       queueName: name('pjsmidnightlabs-ai-requests'),
-      visibilityTimeout: Duration.seconds(360), // 6x the worker timeout
+      visibilityTimeout: Duration.seconds(AI_WORKER_TIMEOUT_SECONDS * 6), // AWS guidance: 6x the worker timeout
       retentionPeriod: Duration.days(4),
       receiveMessageWaitTime: Duration.seconds(20),
       encryption: sqs.QueueEncryption.SQS_MANAGED,
@@ -116,6 +184,7 @@ export class AiResources extends Construct {
       PML_AI_BEDROCK_ENABLED: String(ai.bedrockEnabled),
       PML_AI_SECRET_PREFIX: ai.secretPrefix,
     };
+    const bedrockRegion = ai.bedrockRegion || stack.region;
     const logGroups: logs.LogGroup[] = [];
     const makeFunction = (
       id: string,
@@ -144,8 +213,8 @@ export class AiResources extends Construct {
 
     this.apiFunction = makeFunction('AiApiFunction', 'ai-api', {
       handler: 'ai_api.handler.handler',
-      description: 'AI API (/v1/ai/*): health and account-scoped AI configuration status; never calls a provider',
-      timeout: 10,
+      description: 'AI API (/v1/ai/*): AI settings, credentials (write-only), budgets and runs; never calls a provider',
+      timeout: 15,
       env: {
         ACCOUNTS_TABLE: accountsTable.tableName,
         COGNITO_CLIENT_ID: userPoolClient.userPoolClientId,
@@ -155,26 +224,45 @@ export class AiResources extends Construct {
     });
     this.workerFunction = makeFunction('AiWorkerFunction', 'ai-worker', {
       handler: 'ai_api.worker.handler',
-      description:
-        'AI request worker: validates queued envelopes, refuses work while AI is disabled; no provider calls',
-      timeout: 60,
+      description: 'AI worker: executes queued AI runs (context, budget reservation, provider call, validation)',
+      timeout: AI_WORKER_TIMEOUT_SECONDS,
+      memory: 512,
+      env: {
+        AGENTS_TABLE: agentsTable.tableName,
+        PML_AI_BEDROCK_REGION: bedrockRegion,
+      },
     });
 
     // ------------------------------------------------------------------ IAM (least privilege + credential boundary)
-    // v0.5.2 code reads no secret and publishes no custom metric, so neither role is granted those today; the
-    // permissions boundary below already caps any future grant to ai/* secrets and the PML/AI namespace.
     platformTable.grant(this.apiFunction, ...AI_API_PLATFORM_ACTIONS);
     accountsTable.grant(this.apiFunction, 'dynamodb:GetItem'); // Cognito sub -> account (read-only)
     platformTable.grant(this.workerFunction, ...AI_WORKER_PLATFORM_ACTIONS);
-    // The worker's SQS consume permissions come with its event source below; failed messages reach the DLQ through
-    // the queue's redrive policy (no SendMessage needed).
+    agentsTable.grant(this.workerFunction, ...AI_WORKER_AGENTS_ACTIONS);
+    // The API enqueues runs; the worker's consume permissions come with its event source below. Failed messages reach
+    // the DLQ through the queue's redrive policy (no SendMessage for the worker).
+    this.queue.grant(this.apiFunction, 'sqs:SendMessage');
+    // Credentials: the API writes (never reads) secret values; the worker only reads them. Both scoped to the prefix.
+    this.apiFunction.addToRolePolicy(
+      new iam.PolicyStatement({ actions: AI_API_SECRET_ACTIONS, resources: [secretArnPattern] }),
+    );
+    this.workerFunction.addToRolePolicy(
+      new iam.PolicyStatement({ actions: AI_WORKER_SECRET_ACTIONS, resources: [secretArnPattern] }),
+    );
 
+    // `us.` inference profiles in the calling Region + the foundation models in every US destination Region.
     const bedrockResources = [
-      stack.formatArn({ service: 'bedrock', account: '', resource: 'foundation-model', resourceName: '*' }),
-      stack.formatArn({ service: 'bedrock', resource: 'inference-profile', resourceName: '*' }),
+      stack.formatArn({
+        service: 'bedrock',
+        region: bedrockRegion,
+        resource: 'inference-profile',
+        resourceName: 'us.*',
+      }),
+      ...BEDROCK_US_DESTINATION_REGIONS.map((region) =>
+        stack.formatArn({ service: 'bedrock', region, account: '', resource: 'foundation-model', resourceName: '*' }),
+      ),
     ];
     if (ai.bedrockEnabled) {
-      // Model ARNs of this region only (no cross-region, no management actions). Model ids are chosen at run time.
+      // Inference only: no management, discovery, Marketplace or global (region-less) model permissions.
       this.workerFunction.addToRolePolicy(
         new iam.PolicyStatement({ actions: AI_BEDROCK_ACTIONS, resources: bedrockResources }),
       );
@@ -185,13 +273,18 @@ export class AiResources extends Construct {
     const boundaryStatements = [
       new iam.PolicyStatement({
         sid: 'PlatformTable',
-        actions: [...AI_API_PLATFORM_ACTIONS, ...AI_WORKER_PLATFORM_ACTIONS],
+        actions: [...new Set([...AI_API_PLATFORM_ACTIONS, ...AI_WORKER_PLATFORM_ACTIONS])],
         resources: tableResources,
       }),
       new iam.PolicyStatement({
         sid: 'AccountsTableRead',
         actions: ['dynamodb:GetItem'],
         resources: [accountsTable.tableArn],
+      }),
+      new iam.PolicyStatement({
+        sid: 'AgentsTableRead',
+        actions: AI_WORKER_AGENTS_ACTIONS,
+        resources: [agentsTable.tableArn],
       }),
       new iam.PolicyStatement({
         sid: 'AiQueues',
@@ -207,7 +300,7 @@ export class AiResources extends Construct {
       }),
       new iam.PolicyStatement({
         sid: 'AiSecrets',
-        actions: ['secretsmanager:GetSecretValue'],
+        actions: [...AI_WORKER_SECRET_ACTIONS, ...AI_API_SECRET_ACTIONS],
         resources: [secretArnPattern],
       }),
       new iam.PolicyStatement({
@@ -228,7 +321,8 @@ export class AiResources extends Construct {
       );
     }
     this.permissionsBoundary = new iam.ManagedPolicy(this, 'AiPermissionsBoundary', {
-      description: 'Permissions boundary of the AI Engine roles: platform table, AI queues, ai/* secrets, own logs',
+      description:
+        'Permissions boundary of the AI Engine roles: platform table, agents/accounts read, AI queues, ai/* secrets, logs',
       statements: boundaryStatements,
     });
     for (const fn of [this.apiFunction, this.workerFunction]) {
@@ -335,6 +429,20 @@ export class AiResources extends Construct {
         this.apiFunction.metricErrors({ period: fiveMinutes }),
         0,
         'The AI API function is failing.',
+      );
+      alarm(
+        'AiWorkerThrottlesAlarm',
+        'ai-worker-throttles',
+        this.workerFunction.metricThrottles({ period: fiveMinutes }),
+        0,
+        'The AI worker is throttled (reserved or account concurrency exhausted).',
+      );
+      alarm(
+        'AiQueueAgeAlarm',
+        'ai-queue-oldest-message',
+        this.queue.metricApproximateAgeOfOldestMessage({ period: fiveMinutes, statistic: 'Maximum' }),
+        900,
+        'AI runs have waited more than 15 minutes in the queue (the worker is not keeping up or is disabled).',
       );
       alarm(
         'AiWorkerErrorsAlarm',

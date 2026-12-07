@@ -28,6 +28,7 @@ function synth(env: Record<string, string>) {
     userPoolClient,
     platformTable: pml.platformTable,
     accountsTable: pml.accountsTable,
+    agentsTable: pml.agentsTable,
     alarmTopic: settings.alarmEmail ? pml.alarmTopic : undefined,
   });
   return {
@@ -58,6 +59,10 @@ describe('AI settings', () => {
     expect(prod).toMatchObject({ enabled: false, bedrockEnabled: false, secretPrefix: 'pjsmidnightlabs/prod/ai/' });
     expect(loadAiSettings(loadSettings(DEV), DEV).secretPrefix).toBe('pjsmidnightlabs/feature-x/ai/');
     expect(loadAiSettings(loadSettings(BEDROCK), BEDROCK)).toMatchObject({ enabled: true, bedrockEnabled: true });
+    expect(prod.bedrockRegion).toBe('');
+    expect(loadAiSettings(loadSettings(PROD), { ...PROD, PML_AI_BEDROCK_REGION: 'us-west-2' }).bedrockRegion).toBe(
+      'us-west-2',
+    );
   });
 
   it('rejects ambiguous flags and out-of-range limits', () => {
@@ -66,6 +71,7 @@ describe('AI settings', () => {
     expect(() => loadAiSettings(s, { PML_AI_BEDROCK_ENABLED: 'maybe' })).toThrow(/PML_AI_BEDROCK_ENABLED/);
     expect(() => loadAiSettings(s, { PML_AI_WORKER_MAX_CONCURRENCY: '1' })).toThrow(/PML_AI_WORKER_MAX_CONCURRENCY/);
     expect(() => loadAiSettings(s, { PML_AI_API_THROTTLE_RATE_LIMIT: '0' })).toThrow(/PML_AI_API_THROTTLE_RATE_LIMIT/);
+    expect(() => loadAiSettings(s, { PML_AI_BEDROCK_REGION: 'eu-west-1' })).toThrow(/PML_AI_BEDROCK_REGION/);
   });
 });
 
@@ -129,8 +135,11 @@ describe('AiResources (production, defaults)', () => {
     const routes = Object.values(t.ai.findResources('AWS::ApiGatewayV2::Route')).map((r) => r.Properties);
     expect(routes.map((r) => r.RouteKey).sort()).toEqual(AI_ROUTES.map(([m, p]) => `${m} ${p}`).sort());
     const authOf = Object.fromEntries(routes.map((r) => [r.RouteKey, r.AuthorizationType]));
-    // Account-scoped status behind the JWT authorizer; only the data-free liveness probe is public.
-    expect(authOf).toEqual({ 'GET /v1/ai/status': 'JWT', 'GET /v1/ai/health': 'NONE' });
+    // Every account-scoped route is behind the JWT authorizer; only the data-free liveness probe is public.
+    expect(authOf['GET /v1/ai/health']).toBe('NONE');
+    for (const [key, type] of Object.entries(authOf)) if (key !== 'GET /v1/ai/health') expect(type, key).toBe('JWT');
+    expect(routes).toHaveLength(24);
+    expect(routes.some((r) => /ANY|proxy\+/.test(r.RouteKey))).toBe(false);
     for (const r of routes.filter((x) => x.AuthorizationType === 'JWT')) expect(r.AuthorizerId).toBeDefined();
   });
 
@@ -163,6 +172,17 @@ describe('AiResources (production, defaults)', () => {
     );
   });
 
+  it('gives the worker room for slow model calls and keeps the queue visibility at 6x its timeout', () => {
+    const fns = Object.values(t.ai.findResources('AWS::Lambda::Function')).map((r) => r.Properties);
+    const worker = fns.find((f) => f.Handler === 'ai_api.worker.handler')!;
+    expect(worker.Timeout).toBe(600);
+    expect(worker.Timeout).toBeLessThanOrEqual(900);
+    const queue = Object.values(t.ai.findResources('AWS::SQS::Queue'))
+      .map((r) => r.Properties)
+      .find((q) => q.RedrivePolicy)!;
+    expect(queue.VisibilityTimeout).toBe(worker.Timeout * 6);
+  });
+
   it('runs both functions on python3.13 / arm64 without provisioned concurrency or VPC', () => {
     for (const r of Object.values(t.ai.findResources('AWS::Lambda::Function'))) {
       expect(r.Properties).toMatchObject({ Runtime: 'python3.13', Architectures: ['arm64'] });
@@ -187,11 +207,12 @@ describe('AiResources (production, defaults)', () => {
     ).toHaveLength(2);
   });
 
-  it('grants least privilege: API reads platform + accounts (GetItem), worker PutItem + queue consume only', () => {
+  it('grants least privilege per function (tables, queue, secrets) and no wildcard actions', () => {
     const st = statementsOf(t.ai, 'AWS::IAM::Policy');
     for (const a of actions(st)) expect(a).not.toMatch(/(^\*$|:\*$)/);
     expect(actions(st)).not.toContain('dynamodb:Scan');
-    expect(actions(st).some((a) => /^(bedrock|secretsmanager|cloudwatch|s3|iam|sts):/.test(a))).toBe(false);
+    expect(actions(st)).not.toContain('dynamodb:BatchWriteItem');
+    expect(actions(st).some((a) => /^(bedrock|cloudwatch|s3|iam|sts|kms):/.test(a))).toBe(false);
     for (const s of st) expect(json(s.Resource)).not.toBe('"*"');
     const policies = Object.values(t.ai.findResources('AWS::IAM::Policy'));
     const policyOf = (fn: string) => policies.find((p) => json(p.Properties.Roles).includes(fn))!;
@@ -201,20 +222,53 @@ describe('AiResources (production, defaults)', () => {
         .filter((x) => json(x.Resource).includes(table))
         .flatMap((x) => arr(x.Action))
         .sort();
-    expect(tableActions('AiApiFunction', 'PlatformTable')).toEqual(['dynamodb:GetItem', 'dynamodb:Query']);
+    expect(tableActions('AiApiFunction', 'PlatformTable')).toEqual(
+      ['dynamodb:DeleteItem', 'dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:Query', 'dynamodb:UpdateItem'].sort(),
+    );
     expect(tableActions('AiApiFunction', 'AccountsTable')).toEqual(['dynamodb:GetItem']);
-    expect(tableActions('AiWorkerFunction', 'PlatformTable')).toEqual(['dynamodb:PutItem']);
+    expect(tableActions('AiApiFunction', 'AgentsTable')).toEqual([]);
+    expect(tableActions('AiWorkerFunction', 'PlatformTable')).toEqual(
+      [
+        'dynamodb:BatchGetItem',
+        'dynamodb:DeleteItem',
+        'dynamodb:GetItem',
+        'dynamodb:PutItem',
+        'dynamodb:Query',
+        'dynamodb:UpdateItem',
+      ].sort(),
+    );
+    // The context service reads the agents table (GetItem by account) and nothing else outside the platform table.
+    expect(tableActions('AiWorkerFunction', 'AgentsTable')).toEqual(['dynamodb:GetItem']);
     expect(tableActions('AiWorkerFunction', 'AccountsTable')).toEqual([]);
     for (const fn of ['AiApiFunction', 'AiWorkerFunction']) {
-      expect(json(stmts(fn))).not.toMatch(/ApiKeysTable|AgentsTable|MessagesTable/);
+      expect(json(stmts(fn))).not.toMatch(/ApiKeysTable|MessagesTable/);
     }
-    // The API function has no SQS access; the worker only consumes the AI queue (event source).
-    expect(actions(stmts('AiApiFunction')).some((a) => a.startsWith('sqs:'))).toBe(false);
+    // The API function only sends to the AI queue; the worker only consumes it (event source).
+    const sqsApi = stmts('AiApiFunction').filter((x) => arr(x.Action).some((a) => a.startsWith('sqs:')));
+    expect(actions(sqsApi)).toEqual(['sqs:SendMessage']);
+    expect(json(sqsApi[0].Resource)).toMatch(/AiRequestsQueue/);
+    expect(json(sqsApi[0].Resource)).not.toMatch(/DeadLetter/);
     const sqsWorker = stmts('AiWorkerFunction').filter((x) => arr(x.Action).some((a) => a.startsWith('sqs:')));
     expect(sqsWorker).toHaveLength(1);
     expect(actions(sqsWorker)).not.toContain('sqs:SendMessage');
     expect(json(sqsWorker[0].Resource)).toMatch(/AiRequestsQueue/);
     expect(json(sqsWorker[0].Resource)).not.toMatch(/DeadLetter/);
+    // Secrets: the API writes and never reads values; the worker only reads. Both only under the AI prefix.
+    const secretsOf = (fn: string) => stmts(fn).filter((x) => arr(x.Action).some((a) => a.startsWith('secretsmanager:')));
+    expect(actions(secretsOf('AiApiFunction')).sort()).toEqual(
+      [
+        'secretsmanager:CreateSecret',
+        'secretsmanager:DeleteSecret',
+        'secretsmanager:DescribeSecret',
+        'secretsmanager:PutSecretValue',
+      ].sort(),
+    );
+    expect(actions(secretsOf('AiWorkerFunction'))).toEqual(['secretsmanager:GetSecretValue']);
+    for (const fn of ['AiApiFunction', 'AiWorkerFunction']) {
+      const res = json(secretsOf(fn).map((x) => x.Resource));
+      expect(res).toContain(':secret:pjsmidnightlabs/prod/ai/*');
+      expect(res).not.toMatch(/secret:\*|secret:pjsmidnightlabs\/prod\/\*/);
+    }
   });
 
   it('applies the permissions boundary to both AI roles and keeps it within the AI resources', () => {
@@ -230,25 +284,40 @@ describe('AiResources (production, defaults)', () => {
     // (no resource-level permissions), conditioned on the PML/AI namespace.
     const secrets = boundary.filter((s) => arr(s.Action).some((a) => a.startsWith('secretsmanager:')));
     expect(secrets).toHaveLength(1);
-    expect(arr(secrets[0].Action)).toEqual(['secretsmanager:GetSecretValue']);
+    expect(arr(secrets[0].Action).sort()).toEqual(
+      [
+        'secretsmanager:CreateSecret',
+        'secretsmanager:DeleteSecret',
+        'secretsmanager:DescribeSecret',
+        'secretsmanager:GetSecretValue',
+        'secretsmanager:PutSecretValue',
+      ].sort(),
+    );
+    expect(actions(boundary)).not.toContain('secretsmanager:ListSecrets');
     expect(json(secrets[0].Resource)).toContain(':secret:pjsmidnightlabs/prod/ai/*');
     for (const s of boundary.filter((x) => json(x.Resource) === '"*"')) {
       expect(arr(s.Action)).toEqual(['cloudwatch:PutMetricData']);
       expect(s.Condition).toEqual({ StringEquals: { 'cloudwatch:namespace': 'PML/AI' } });
     }
     const dynamo = boundary.filter((s) => arr(s.Action).some((a) => a.startsWith('dynamodb:')));
-    expect(json(dynamo)).not.toMatch(/ApiKeysTable|AgentsTable|MessagesTable/);
+    expect(json(dynamo)).not.toMatch(/ApiKeysTable|MessagesTable/);
+    expect(actions(dynamo)).not.toContain('dynamodb:Scan');
     expect(json(dynamo.find((s) => json(s.Resource).includes('AccountsTable'))!.Action)).toBe('"dynamodb:GetItem"');
+    expect(json(dynamo.find((s) => json(s.Resource).includes('AgentsTable'))!.Action)).toBe('"dynamodb:GetItem"');
   });
 
-  it('grants Bedrock invoke only when enabled, scoped to this region', () => {
+  it('grants Bedrock invoke only when enabled: us. profiles of the source Region + US destination models', () => {
     const b = synth(BEDROCK).ai;
     const st = statementsOf(b, 'AWS::IAM::Policy').filter((s) => arr(s.Action).some((a) => a.startsWith('bedrock:')));
     expect(st).toHaveLength(1);
     expect(arr(st[0].Action).sort()).toEqual(['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream']);
     const resources = json(st[0].Resource);
-    expect(resources).toContain('bedrock:us-west-1::foundation-model/*');
-    expect(resources).toContain('bedrock:us-west-1:123456789012:inference-profile/*');
+    expect(resources).toContain('bedrock:us-west-1:123456789012:inference-profile/us.*');
+    for (const region of ['us-east-1', 'us-east-2', 'us-west-1', 'us-west-2']) {
+      expect(resources).toContain(`bedrock:${region}::foundation-model/*`);
+    }
+    // No global (region-less) model ARN, no global./other geo profiles, no non-US Region.
+    expect(resources).not.toMatch(/bedrock:::|inference-profile\/\*|inference-profile\/global|eu-|ap-/);
     expect(json(statementsOf(b, 'AWS::IAM::ManagedPolicy'))).toContain('bedrock:InvokeModel');
     // The worker holds it, the API function does not.
     const holders = Object.values(b.findResources('AWS::IAM::Policy')).filter((p) =>
@@ -256,6 +325,9 @@ describe('AiResources (production, defaults)', () => {
     );
     expect(holders).toHaveLength(1);
     expect(json(holders[0].Properties.Roles)).toMatch(/AiWorkerFunction/);
+    const other = synth({ ...BEDROCK, PML_AI_BEDROCK_REGION: 'us-west-2' }).ai;
+    const profile = json(statementsOf(other, 'AWS::IAM::Policy').filter((s) => json(s.Action).includes('bedrock:')));
+    expect(profile).toContain('bedrock:us-west-2:123456789012:inference-profile/us.*');
   });
 
   it('passes the AI configuration (never a secret value) to the functions', () => {
@@ -276,8 +348,17 @@ describe('AiResources (production, defaults)', () => {
       ].sort(),
     );
     expect(Object.keys(worker).sort()).toEqual(
-      ['PLATFORM_TABLE', 'PML_AI_BEDROCK_ENABLED', 'PML_AI_ENABLED', 'PML_AI_SECRET_PREFIX', 'PML_ENVIRONMENT'].sort(),
+      [
+        'AGENTS_TABLE',
+        'PLATFORM_TABLE',
+        'PML_AI_BEDROCK_ENABLED',
+        'PML_AI_BEDROCK_REGION',
+        'PML_AI_ENABLED',
+        'PML_AI_SECRET_PREFIX',
+        'PML_ENVIRONMENT',
+      ].sort(),
     );
+    expect(worker.PML_AI_BEDROCK_REGION).toBe('us-west-1');
     expect(api).toMatchObject({
       PML_AI_ENABLED: 'false',
       PML_AI_BEDROCK_ENABLED: 'false',
@@ -296,7 +377,9 @@ describe('AiResources (production, defaults)', () => {
         'pjsmidnightlabs-prod-ai-api-5xx',
         'pjsmidnightlabs-prod-ai-api-errors',
         'pjsmidnightlabs-prod-ai-dlq-not-empty',
+        'pjsmidnightlabs-prod-ai-queue-oldest-message',
         'pjsmidnightlabs-prod-ai-worker-errors',
+        'pjsmidnightlabs-prod-ai-worker-throttles',
       ].sort(),
     );
     t.ai.resourceCountIs('AWS::SNS::Topic', 0);

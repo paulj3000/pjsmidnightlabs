@@ -49,6 +49,13 @@ tags:
     description: Prompt templates, execution jobs, approvals, dispatch, recovery and logs (v0.5, Cognito)
   - name: Rules
     description: Deterministic workflow rules and recommendations (v0.5, Cognito)
+  - name: AI
+    description: |
+      Shared AI Engine (v0.6, Cognito). Served by the separate AI API (`services.ai_api_url`, see the path-level
+      `servers`), never by the core API. AI is off by default (platform flag `PML_AI_ENABLED` plus the account's own
+      switch); work requests then return `409 ai_disabled` and nothing is queued. Runs are queued (`202`) and executed
+      by the AI worker. Amounts are estimates. Simulated results are labelled `Simulated`. AI never executes anything:
+      outputs are advisory data. See docs/architecture/ai-engine-contract.md and docs/ai/.
   - name: Orchestrator API
     description: Host-facing API used by the Orchestrator (v0.5; host credential + X-PML-Request-Id/X-PML-Timestamp, own Lambda, no Cognito)
 security:
@@ -4802,6 +4809,345 @@ paths:
           $ref: '#/components/responses/OrchObject'
         '404':
           $ref: '#/components/responses/Error'
+  /v1/ai/health:
+    servers:
+      - url: https://{aiApiId}.execute-api.{region}.amazonaws.com
+        description: AI API (separate HTTP API in the ai stack; URL published as services.ai_api_url)
+        variables:
+          aiApiId: { default: ai123 }
+          region: { default: us-west-1 }
+    get:
+      tags: [AI]
+      summary: "Liveness (public, data-free)"
+      security: []
+      responses:
+        '200': { $ref: '#/components/responses/AiObject' }
+  /v1/ai/status:
+    servers:
+      - url: https://{aiApiId}.execute-api.{region}.amazonaws.com
+        description: AI API (separate HTTP API in the ai stack; URL published as services.ai_api_url)
+        variables:
+          aiApiId: { default: ai123 }
+          region: { default: us-west-1 }
+    get:
+      tags: [AI]
+      summary: "Platform and account AI status (flags, configured providers, mode, estimated monthly cost)"
+      responses:
+        '200': { $ref: '#/components/responses/AiObject' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /v1/ai/settings:
+    servers:
+      - url: https://{aiApiId}.execute-api.{region}.amazonaws.com
+        description: AI API (separate HTTP API in the ai stack; URL published as services.ai_api_url)
+        variables:
+          aiApiId: { default: ai123 }
+          region: { default: us-west-1 }
+    get:
+      tags: [AI]
+      summary: "Account AI settings (defaults: disabled, advisory, no providers)"
+      responses:
+        '200': { $ref: '#/components/responses/AiObject' }
+    put:
+      tags: [AI]
+      summary: "Update AI settings"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AiSettingsUpdate' }
+      responses:
+        '200': { $ref: '#/components/responses/AiObject' }
+        '400': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/ai/providers:
+    servers:
+      - url: https://{aiApiId}.execute-api.{region}.amazonaws.com
+        description: AI API (separate HTTP API in the ai stack; URL published as services.ai_api_url)
+        variables:
+          aiApiId: { default: ai123 }
+          region: { default: us-west-1 }
+    get:
+      tags: [AI]
+      summary: "Provider adapters: support level, data handling, masked credential status, models, capabilities"
+      responses:
+        '200': { $ref: '#/components/responses/AiObject' }
+  /v1/ai/providers/{provider}/credentials:
+    servers:
+      - url: https://{aiApiId}.execute-api.{region}.amazonaws.com
+        description: AI API (separate HTTP API in the ai stack; URL published as services.ai_api_url)
+        variables:
+          aiApiId: { default: ai123 }
+          region: { default: us-west-1 }
+    get:
+      tags: [AI]
+      summary: "Masked credential status (never the key, secret name or ARN)"
+      parameters:
+        - { $ref: '#/components/parameters/AiProvider' }
+      responses:
+        '200': { $ref: '#/components/responses/AiObject' }
+        '404': { $ref: '#/components/responses/Error' }
+    put:
+      tags: [AI]
+      summary: "Store or rotate an API key in Secrets Manager (write-only; the response is the masked status)"
+      parameters:
+        - { $ref: '#/components/parameters/AiProvider' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, required: [api_key], properties: { api_key: { type: string, minLength: 8, maxLength: 4096, writeOnly: true } } }
+      responses:
+        '200': { $ref: '#/components/responses/AiObject' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [AI]
+      summary: "Revoke (delete) the stored credential"
+      parameters:
+        - { $ref: '#/components/parameters/AiProvider' }
+      responses:
+        '200': { $ref: '#/components/responses/AiObject' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/ai/providers/{provider}/test:
+    servers:
+      - url: https://{aiApiId}.execute-api.{region}.amazonaws.com
+        description: AI API (separate HTTP API in the ai stack; URL published as services.ai_api_url)
+        variables:
+          aiApiId: { default: ai123 }
+          region: { default: us-west-1 }
+    post:
+      tags: [AI]
+      summary: "Queue a free connectivity check of the provider (no tokens); returns a run"
+      parameters:
+        - { $ref: '#/components/parameters/AiProvider' }
+      responses:
+        '202': { $ref: '#/components/responses/AiRun' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+  /v1/ai/routes:
+    servers:
+      - url: https://{aiApiId}.execute-api.{region}.amazonaws.com
+        description: AI API (separate HTTP API in the ai stack; URL published as services.ai_api_url)
+        variables:
+          aiApiId: { default: ai123 }
+          region: { default: us-west-1 }
+    get:
+      tags: [AI]
+      summary: "Route classes, account overrides, catalog defaults, fallback policy and prices (with source_url and read_date)"
+      responses:
+        '200': { $ref: '#/components/responses/AiObject' }
+    put:
+      tags: [AI]
+      summary: "Update routing: classes, features, projects, custom models and prices"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        '200': { $ref: '#/components/responses/AiObject' }
+        '400': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/ai/budgets:
+    servers:
+      - url: https://{aiApiId}.execute-api.{region}.amazonaws.com
+        description: AI API (separate HTTP API in the ai stack; URL published as services.ai_api_url)
+        variables:
+          aiApiId: { default: ai123 }
+          region: { default: us-west-1 }
+    get:
+      tags: [AI]
+      summary: "Budget limits and current day/month buckets per scope (estimates)"
+      responses:
+        '200': { $ref: '#/components/responses/AiObject' }
+    put:
+      tags: [AI]
+      summary: "Update budget limits"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        '200': { $ref: '#/components/responses/AiObject' }
+        '400': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/ai/usage:
+    servers:
+      - url: https://{aiApiId}.execute-api.{region}.amazonaws.com
+        description: AI API (separate HTTP API in the ai stack; URL published as services.ai_api_url)
+        variables:
+          aiApiId: { default: ai123 }
+          region: { default: us-west-1 }
+    get:
+      tags: [AI]
+      summary: "Usage records and totals by provider, model, feature and project (estimates)"
+      parameters:
+        - { name: days, in: query, schema: { type: integer, minimum: 1, maximum: 90, default: 30 } }
+        - { $ref: '#/components/parameters/Limit200' }
+      responses:
+        '200': { $ref: '#/components/responses/AiObject' }
+        '400': { $ref: '#/components/responses/Error' }
+  /v1/ai/features:
+    servers:
+      - url: https://{aiApiId}.execute-api.{region}.amazonaws.com
+        description: AI API (separate HTTP API in the ai stack; URL published as services.ai_api_url)
+        variables:
+          aiApiId: { default: ai123 }
+          region: { default: us-west-1 }
+    get:
+      tags: [AI]
+      summary: "Registered AI features (schemas, prompt template version, route class, context needs)"
+      responses:
+        '200': { $ref: '#/components/responses/AiObject' }
+  /v1/ai/runs:
+    servers:
+      - url: https://{aiApiId}.execute-api.{region}.amazonaws.com
+        description: AI API (separate HTTP API in the ai stack; URL published as services.ai_api_url)
+        variables:
+          aiApiId: { default: ai123 }
+          region: { default: us-west-1 }
+    get:
+      tags: [AI]
+      summary: "List runs (summaries, newest first)"
+      parameters:
+        - { name: feature, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { type: string, enum: [queued, running, succeeded, failed] } }
+        - { name: project_id, in: query, schema: { type: string } }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200': { $ref: '#/components/responses/AiObject' }
+        '400': { $ref: '#/components/responses/Error' }
+    post:
+      tags: [AI]
+      summary: "Queue an AI run (202 queued; 200 idempotent replay)"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AiRunRequest' }
+      responses:
+        '202': { $ref: '#/components/responses/AiRun' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /v1/ai/runs/{runId}:
+    servers:
+      - url: https://{aiApiId}.execute-api.{region}.amazonaws.com
+        description: AI API (separate HTTP API in the ai stack; URL published as services.ai_api_url)
+        variables:
+          aiApiId: { default: ai123 }
+          region: { default: us-west-1 }
+    get:
+      tags: [AI]
+      summary: "Run status and validated result"
+      parameters:
+        - { $ref: '#/components/parameters/AiRunId' }
+      responses:
+        '200': { $ref: '#/components/responses/AiRun' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/ai/runs/{runId}/body:
+    servers:
+      - url: https://{aiApiId}.execute-api.{region}.amazonaws.com
+        description: AI API (separate HTTP API in the ai stack; URL published as services.ai_api_url)
+        variables:
+          aiApiId: { default: ai123 }
+          region: { default: us-west-1 }
+    get:
+      tags: [AI]
+      summary: "Stored prompt and response bodies (only within the prompt retention period)"
+      parameters:
+        - { $ref: '#/components/parameters/AiRunId' }
+      responses:
+        '200': { $ref: '#/components/responses/AiObject' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/ai/projects/{projectId}/knowledge:
+    servers:
+      - url: https://{aiApiId}.execute-api.{region}.amazonaws.com
+        description: AI API (separate HTTP API in the ai stack; URL published as services.ai_api_url)
+        variables:
+          aiApiId: { default: ai123 }
+          region: { default: us-west-1 }
+    get:
+      tags: [AI]
+      summary: "List knowledge documents, or keyword search with q"
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+        - { name: q, in: query, schema: { type: string, maxLength: 200 } }
+        - { name: status, in: query, schema: { type: string, enum: [all] } }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200': { $ref: '#/components/responses/AiObject' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    post:
+      tags: [AI]
+      summary: "Add a document (up to 48 KB; secrets redacted at ingest; always untrusted data)"
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AiKnowledgeDoc' }
+      responses:
+        '201': { $ref: '#/components/responses/AiObject' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/ai/projects/{projectId}/knowledge/{docId}:
+    servers:
+      - url: https://{aiApiId}.execute-api.{region}.amazonaws.com
+        description: AI API (separate HTTP API in the ai stack; URL published as services.ai_api_url)
+        variables:
+          aiApiId: { default: ai123 }
+          region: { default: us-west-1 }
+    get:
+      tags: [AI]
+      summary: "Get a document"
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+        - { $ref: '#/components/parameters/AiDocId' }
+      responses:
+        '200': { $ref: '#/components/responses/AiObject' }
+        '404': { $ref: '#/components/responses/Error' }
+    put:
+      tags: [AI]
+      summary: "Update a document (optimistic version)"
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+        - { $ref: '#/components/parameters/AiDocId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AiKnowledgeDoc' }
+      responses:
+        '200': { $ref: '#/components/responses/AiObject' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [AI]
+      summary: "Delete a document"
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+        - { $ref: '#/components/parameters/AiDocId' }
+      responses:
+        '200': { $ref: '#/components/responses/AiObject' }
+        '404': { $ref: '#/components/responses/Error' }
+
 components:
   securitySchemes:
     apiKey:
@@ -4825,6 +5171,21 @@ components:
       bearerFormat: pmle_<token_id>_<secret>
       description: Short-lived single-use enrollment token, accepted only by POST /v1/orchestrator/register.
   parameters:
+    AiProvider:
+      name: provider
+      in: path
+      required: true
+      schema: { type: string, enum: [bedrock, openai, anthropic, gemini, azure_openai, openai_compatible, simulated] }
+    AiRunId:
+      name: runId
+      in: path
+      required: true
+      schema: { type: string, pattern: '^airun_[0-9a-z]{26}$' }
+    AiDocId:
+      name: docId
+      in: path
+      required: true
+      schema: { type: string, pattern: '^kdoc_[0-9a-z]{26}$' }
     AgentId: { name: agentId, in: path, required: true, schema: { type: string, pattern: '^agt_[0-9a-f]{32}$' } }
     KeyId: { name: keyId, in: path, required: true, schema: { type: string, pattern: '^[0-9a-z]{20}$' } }
     From: { name: from, in: query, schema: { type: string, format: date-time } }
@@ -4932,6 +5293,20 @@ components:
         type: string
         format: date-time
   responses:
+    AiObject:
+      description: AI API object
+      content:
+        application/json:
+          schema:
+            type: object
+            properties: { success: { const: true }, data: { type: object, additionalProperties: true } }
+    AiRun:
+      description: AI run
+      content:
+        application/json:
+          schema:
+            type: object
+            properties: { success: { const: true }, data: { $ref: '#/components/schemas/AiRun' } }
     Error:
       description: Error
       content:
@@ -5404,6 +5779,62 @@ components:
               execution_id: { type: string, description: 'qa_comment: QA execution id (or note)' }
               note: { type: string, description: 'qa_comment: note (or execution_id)' }
   schemas:
+    AiSettingsUpdate:
+      type: object
+      additionalProperties: false
+      properties:
+        enabled: { type: boolean }
+        mode: { type: string, enum: [advisory, assisted, policy], description: AI never executes anything in any mode }
+        allowed_providers: { type: array, items: { type: string } }
+        default_provider: { type: [string, 'null'] }
+        fallback_providers: { type: array, items: { type: string }, description: Other providers a run may fall back to (explicit opt-in) }
+        acknowledge_data_handling: { type: array, items: { type: string } }
+        provider_options: { type: object, additionalProperties: true }
+        prompt_retention_days: { type: integer, minimum: 1, maximum: 365 }
+        run_retention_days: { type: integer, minimum: 7, maximum: 730 }
+        max_concurrent_runs: { type: integer, minimum: 1, maximum: 20 }
+        scheduled_enabled: { type: boolean }
+        version: { type: integer, description: Optimistic concurrency (409 version_conflict when stale) }
+    AiRunRequest:
+      type: object
+      additionalProperties: false
+      required: [feature]
+      properties:
+        feature: { type: string, examples: [engine.project_brief] }
+        project_id: { type: string }
+        input: { type: object, additionalProperties: true, description: Validated against the feature input schema (max 16 KB) }
+        idempotency_key: { type: string, minLength: 1, maxLength: 128, description: The same key within 24 h returns the same run }
+    AiRun:
+      type: object
+      properties:
+        run_id: { type: string }
+        feature: { type: string }
+        project_id: { type: [string, 'null'] }
+        status: { type: string, enum: [queued, running, succeeded, failed] }
+        simulated: { type: boolean }
+        label: { type: [string, 'null'], description: Simulated for simulated results }
+        provider: { type: [string, 'null'] }
+        model: { type: [string, 'null'] }
+        route: { type: object, additionalProperties: true }
+        prompt: { type: object, properties: { template_id: { type: string }, version: { type: string } } }
+        output: { description: Validated JSON matching the feature output schema (plain-text values) }
+        validation: { type: object, additionalProperties: true }
+        usage: { type: object, additionalProperties: true }
+        cost: { type: object, properties: { amount_usd: { type: number }, kind: { type: string, enum: [calculated, estimated, simulated, none] }, label: { type: string } } }
+        provenance: { type: array, items: { type: object, additionalProperties: true } }
+        error: { type: object, properties: { code: { type: string }, message: { type: string } } }
+        idempotent_replay: { type: boolean }
+    AiKnowledgeDoc:
+      type: object
+      additionalProperties: false
+      properties:
+        title: { type: string, maxLength: 200 }
+        kind: { type: string, enum: [readme, architecture, adr, requirements, standards, api, qa, runbook, deployment, conventions, ai_instructions, other] }
+        content: { type: string, description: Plain text or Markdown, at most 48 KB }
+        source: { type: object, properties: { type: { type: string, enum: [upload, github] }, repository: { type: string }, path: { type: string }, commit_sha: { type: string }, url: { type: string } } }
+        status: { type: string, enum: [active, archived] }
+        retention_days: { type: [integer, 'null'], minimum: 1, maximum: 3650 }
+        version: { type: integer }
     JsonObject:
       type: object
       additionalProperties: true
