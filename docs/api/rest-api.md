@@ -8,7 +8,7 @@ Machine-readable spec: [openapi.yaml](openapi.yaml). Base URL: the `ApiUrl` stac
 | Route group | Credential |
 | --- | --- |
 | `POST /v1/report` | `X-API-Key: pml_live_<id>_<secret>` (ingestion only) |
-| everything under `/v1/me`, `/v1/dashboard`, `/v1/agents`, `/v1/messages`, `/v1/api-keys` | `Authorization: Bearer <Cognito access token>` |
+| `/v1/account`, everything under `/v1/dashboard`, `/v1/agents`, `/v1/messages`, `/v1/api-keys` | `Authorization: Bearer <Cognito access token>` |
 
 API keys never work on dashboard routes, and Cognito tokens never work on `/v1/report`.
 
@@ -41,8 +41,8 @@ dashboard a few seconds later.
 
 | Method & path | Description |
 | --- | --- |
-| `GET /v1/me` | Current account (id, email, display_name, preferences, limits, usage today) |
-| `PATCH /v1/me` | Update `display_name`, `preferences.{freshness_minutes,timezone,date_format}` |
+| `GET /v1/account` | Current account (id, email, display_name, preferences, limits, usage today) |
+| `PATCH /v1/account` | Update `display_name`, `preferences.{freshness_minutes,timezone,date_format}` |
 | `GET /v1/dashboard` | Totals (agents, active agents, messages today / 24 h, last report), recent messages, freshness |
 | `GET /v1/agents` | `q`, `status`, `project`, `freshness` (`fresh`/`stale`), `sort` (`last_reported`/`name`/`messages`), `limit`, `cursor` |
 | `GET /v1/agents/{agent_id}` | Agent details (latest message, latest data, counts, first/last report) |

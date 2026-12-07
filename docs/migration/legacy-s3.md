@@ -24,8 +24,8 @@ Requirements: deployed V2 stack, the owner's account already created (sign up in
    ```
 4. Re-running is safe: deterministic message ids mean already-imported reports count as duplicates.
 
-Options: `--bucket` (default `pjsmidnightlabs`), `--prefix` (default `agents/`), `--limit N`, `--environment dev` for
-the `-dev` tables. Imported messages have `source=legacy-s3` and `data.legacy = {s3_key, etag}`; agent "latest"
+Options: `--bucket` (default `pjsmidnightlabs`), `--prefix` (default `agents/`), `--limit N`. The script targets the
+production tables (`pml-*`, created by the `main` branch build). Imported messages have `source=legacy-s3` and `data.legacy = {s3_key, etag}`; agent "latest"
 information only changes if the legacy report is newer than existing V2 data.
 
 Removing the V1 bucket or its old public API is a separate decision for the owner and is not part of this migration.

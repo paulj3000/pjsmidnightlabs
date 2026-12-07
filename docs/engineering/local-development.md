@@ -26,8 +26,9 @@ curl -s -X POST http://127.0.0.1:8787/v1/report -H 'Content-Type: application/js
 | `make lint` | Ruff lint + format check, ESLint (0 warnings), Prettier, `tsc` |
 | `make test` | pytest (backend, SDK, migration) + Vitest |
 | `make test-e2e` | Playwright (desktop + mobile) against local API + Vite in e2e mode |
-| `make check` | lint + test + cfn-lint + production build with placeholder config |
-| `make sam-build` | `sam validate --lint` + `sam build` |
+| `make check` | lint + test (incl. CDK synth tests of `amplify/`) + production build with placeholder config |
+| `make infra-check` | Typecheck `amplify/` and run the CDK synth tests |
+| `make sandbox` | Optional personal Amplify cloud sandbox (real AWS, billable) |
 
 CI (`.github/workflows/ci.yml`) runs the same on every push/PR. Playwright uses the preinstalled Chromium; locally run
 `npx playwright install chromium` once if needed.

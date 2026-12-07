@@ -74,7 +74,8 @@ sandbox:
 	npm run sandbox
 
 audit:
-	npm audit --audit-level=high
+	npm audit --omit=dev --audit-level=high
+	npm audit --audit-level=critical
 	$(PYTHON) -m pip_audit -r requirements-dev.txt || true
 
 clean:

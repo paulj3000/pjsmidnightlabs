@@ -13,7 +13,7 @@ The dashboard (React SPA on Amplify Hosting, Cognito sign-in) shows agents, late
 and search, and refreshes every 60 seconds. Each account only ever sees its own data.
 
 **Stack:** React 19 · TypeScript · Vite · React Router · Amazon Cognito · API Gateway (HTTP API) · Lambda (Python 3.13,
-arm64) · SQS + DLQ · DynamoDB · AWS SAM · CloudWatch · GitHub Actions.
+arm64) · SQS + DLQ · DynamoDB · AWS Amplify Gen 2 (CDK) · Tailwind CSS · CloudWatch · GitHub Actions CI.
 
 ## Quick start (local, no AWS)
 
@@ -33,7 +33,7 @@ make test-e2e       # Playwright
 | Python SDK | [docs/sdk/python.md](docs/sdk/python.md) |
 | Orchestrator integration | [docs/orchestrator/integration-guide.md](docs/orchestrator/integration-guide.md) |
 | Local development | [docs/engineering/local-development.md](docs/engineering/local-development.md) |
-| Deployment (GitHub Actions, SAM, Amplify, costs) | [docs/deployment/github-actions.md](docs/deployment/github-actions.md), [aws.md](docs/deployment/aws.md), [amplify.md](docs/deployment/amplify.md), [cost-estimate.md](docs/deployment/cost-estimate.md) |
+| Deployment (Amplify Gen 2, costs) | [docs/deployment/amplify.md](docs/deployment/amplify.md), [cost-estimate.md](docs/deployment/cost-estimate.md) |
 | Security | [docs/security/security.md](docs/security/security.md) |
 | Operations | [monitoring](docs/operations/monitoring.md), [troubleshooting](docs/operations/troubleshooting.md) |
 | Legacy S3 reports | [docs/migration/legacy-s3.md](docs/migration/legacy-s3.md) |
@@ -50,11 +50,10 @@ scripts/      local_api.py (local dev server), migrate_s3_reports.py
 deploy/       Amplify rewrites and security headers
 docs/         documentation
 legacy/       V1 static site and read-only S3 reports Lambda (reference only, not deployed by V2)
-template.yaml AWS SAM template      amplify.yml  Amplify build
+amplify/      Amplify Gen 2 backend (Cognito + CDK resources)   amplify.yml  Amplify build (backend, then site)
 ```
 
 ## Status
 
-Implemented and verified locally (unit, integration-with-moto and browser tests). Pushes to `main` deploy the backend to `us-west-1` automatically once the one-time setup in
-[docs/deployment/github-actions.md](docs/deployment/github-actions.md) is done. Existing S3 reports are
-preserved and untouched.
+Deployed by AWS Amplify: every push to `main` deploys the backend (`amplify/`) and then the website, the same way as
+naughtychess ([docs/deployment/amplify.md](docs/deployment/amplify.md)). Existing S3 reports are preserved and untouched.

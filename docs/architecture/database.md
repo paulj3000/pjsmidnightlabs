@@ -1,7 +1,8 @@
 # Database design (DynamoDB, on-demand)
 
-Table names: production `pml-<name>`; other environments `pml-<name>-<env>`. All tables: SSE enabled,
-`DeletionPolicy/UpdateReplacePolicy: Retain`, deletion protection + PITR in prod.
+Table names: production (`main` branch) `pml-<name>`; other Amplify branches and sandboxes get generated names (see the
+`pml` nested stack outputs). All tables: SSE enabled; in production also deletion protection, PITR and
+`DeletionPolicy/UpdateReplacePolicy: Retain`. Defined in `amplify/pml/resources.ts`.
 
 ## pml-accounts — PK `pk` (S); TTL `expires_at`
 

@@ -12,7 +12,10 @@ Branch: `claude/pml-v2-platform-vhwdic` (mirrored to `feature/pml-v2-platform`).
 | 5 | Legacy S3 migration script (dry-run default) | Done | 0fa18f9 |
 | 6 | Playwright E2E (desktop + mobile) on local API | Done | 1b8205c |
 | 7 | Amplify config, security headers, Makefile, CI, OpenAPI, docs, ADRs | Done | (this commit) |
-| 8 | **AWS deployment + live verification** | **Pending owner authorization** | — |
+| 8 | Region us-west-1, production defaults | Done | 286bd65 |
+| 9 | Amplify Gen 2 backend (replaces SAM + GitHub deploy workflow), frontend reads amplify_outputs.json | Done | 16692be |
+| 10 | Tailwind CSS v4 styling | Done | (this commit) |
+| 11 | **First Amplify build + live verification** | **Pending (owner pushes / checks the build)** | — |
 
 ## Deferred / out of scope
 Billing, Stripe, Trello/GitHub sync, AI features, remote commands, WebSockets, OpenSearch, MFA, SES setup, custom

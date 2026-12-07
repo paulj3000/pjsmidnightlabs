@@ -10,8 +10,8 @@ A Cognito user pool (email as username, email verification by code, 12+ characte
   silent token refresh. Sign-in of an unconfirmed user redirects to `/confirm`.
 * The HTTP API's JWT authorizer validates the **access token** (signature, expiry, issuer, client). The dashboard Lambda
   re-checks `token_use == access`, `client_id` and `iss` (defence in depth).
-* A PostConfirmation trigger provisions the user's private account. The dashboard also provisions lazily (idempotent)
-  in case the trigger failed.
+* The dashboard API provisions the user's private account idempotently on the first authenticated request
+  (the former PostConfirmation trigger was removed in ADR-0010).
 
 ## Consequences
 + Managed credential storage, verification email, password reset and token handling.

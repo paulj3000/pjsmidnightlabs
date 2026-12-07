@@ -10,7 +10,9 @@
 | Dashboard "Could not load…" | Expired session, CORS origin missing, API down | Sign in again; add origin to `AllowedOrigins`; check `dashboard-errors` |
 | Sign-up e-mail not received | Cognito default e-mail limit / spam | Configure SES; use *Resend code* |
 | Blank page on deep link | Amplify SPA rewrite missing | Apply `deploy/amplify-rewrites.json` |
-| Build fails "Missing VITE_…" | Amplify env vars not set | Set the five variables from stack outputs |
+| Amplify Backend phase fails (access denied) | Service role lacks `AmplifyBackendDeployFullAccess` | Add the policy to the app's service role ([amplify.md](../deployment/amplify.md)) |
+| Backend phase fails on a `PML_*` value | Invalid optional environment variable | Fix or remove it; the error names the variable |
+| Frontend build: "amplify_outputs.json was not generated" | Backend phase did not run or failed | Check the Backend section of the build log first |
 
 ## Inspecting / redriving the DLQ
 

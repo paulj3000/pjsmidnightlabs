@@ -16,7 +16,7 @@ query is keyed by the authenticated account; cursors carry no partition keys; fo
 | --- | --- |
 | No plaintext keys in DynamoDB/SQS/S3/logs | Only hashes stored; SQS envelope carries `api_key_id` only; logger `redact()` scrubs `pml_live_…`, JWT-shaped strings and sensitive keys |
 | No raw keys/JWTs/full headers in logs | Handlers never log headers; API access log format excludes headers; tests assert keys absent from logs |
-| No secrets in frontend env | `check-env.mjs` rejects secret-looking `VITE_*` names; only public IDs/URLs used |
+| No secrets in frontend config | The site gets only public IDs/URLs from `amplify_outputs.json` (operator values stay in CloudFormation outputs); `check-env.mjs` rejects secret-looking `VITE_*` names |
 | No key in browser storage | The full key exists only in component state until the dialog closes |
 
 ## Input handling
@@ -34,7 +34,11 @@ rate limits/quotas, deletion protection/PITR in prod, alarms on errors and DLQ.
 * Configure SES for Cognito; consider MFA (TOTP) and advanced security features for production.
 * Consider AWS WAF on the API (IP rate rules) if abuse appears.
 * Optional `API_KEY_PEPPER` should come from Secrets Manager/SSM if enabled (not wired by default).
-* Dependabot / `npm audit` / `pip-audit` should run regularly (CI runs `npm audit`).
+* Dependabot / `npm audit` / `pip-audit` should run regularly. CI fails on high-severity advisories in runtime
+  (shipped) npm dependencies. Build-time Amplify CLI packages (`@aws-amplify/backend-cli` and its GraphQL code
+  generators) carry upstream advisories in `zod` and `@graphql-tools/utils` that need major upgrades inside Amplify's
+  own packages; they run only during the build and are not deployed. `package.json` `overrides` pin patched
+  `handlebars`, `lodash` and `immutable`. Re-check when Amplify releases new CLI versions.
 
 ## Reporting a vulnerability
 Contact the repository owner privately; do not open public issues containing keys or exploit details.

@@ -24,14 +24,15 @@ Amazon DynamoDB  pml-accounts · pml-api-keys · pml-agents · pml-messages
         ▲
 Dashboard Lambda  ◄── HTTP API JWT authorizer (Cognito access token) ◄── React SPA (Amplify Hosting)
                                                                               │
-Cognito User Pool (sign-up, email verification, reset) ── PostConfirmation ──► account provisioning
+Cognito User Pool (sign-up, email verification, reset); accounts are provisioned on the first dashboard request
 ```
 
 * Everything is serverless (no EC2, RDS, containers or always-on servers).
 * CloudWatch: one log group per function (retention parameter), API access logs without headers, alarms on DLQ depth,
   queue age, Lambda errors/throttles and API 5xx, routed to an SNS topic (optional e-mail subscription).
-* Environments: `Environment=dev|staging|prod` parameter; non-prod resource names get a suffix; prod enables deletion
-  protection and point-in-time recovery.
+* Deployment: AWS Amplify Gen 2 — every push deploys the backend (`amplify/`) and then the website for that branch
+  ([ADR-0010](adr/0010-amplify-gen2-backend.md), [deployment guide](../deployment/amplify.md)). `main` is production
+  (fixed names, deletion protection, point-in-time recovery); other branches get disposable copies.
 
 Decisions are recorded in [adr/](adr/). Database design: [database.md](database.md).
 
@@ -44,9 +45,10 @@ Decisions are recorded in [adr/](adr/). Database design: [database.md](database.
 | `backend/ingestion/` | `POST /v1/report` handler |
 | `backend/processor/` | SQS handler + idempotent store |
 | `backend/dashboard/` | authenticated REST API + read models |
-| `backend/accounts/` | provisioning, settings, Cognito PostConfirmation trigger |
+| `backend/accounts/` | provisioning, settings (plus an optional Cognito PostConfirmation handler, not deployed) |
 | `backend/api_keys/` | key generation/hashing and management service |
 | `frontend/` | React SPA |
 | `sdk/python/` | `pjsmidnightlabs` reporting SDK |
 | `scripts/` | local API server, legacy S3 migration |
-| `template.yaml` | AWS SAM/CloudFormation |
+| `amplify/` | Amplify Gen 2 backend: `auth/` (Cognito), `pml/resources.ts` (CDK: API, SQS, DynamoDB, Lambdas, alarms) |
+| `amplify.yml` | Amplify build: backend deploy, then frontend build |
