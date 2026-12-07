@@ -48,6 +48,51 @@ export const MODULES: AppModule[] = [
     ],
   },
   {
+    id: 'requirements',
+    label: 'Requirements',
+    to: '/requirements',
+    icon: '❏',
+    group: 'primary',
+    routes: [
+      { path: 'requirements', element: page(() => import('../pages/app/requirements/Requirements')) },
+      { path: 'requirements/new', element: page(() => import('../pages/app/requirements/RequirementForm')) },
+      {
+        path: 'requirements/traceability',
+        element: page(() => import('../pages/app/requirements/Traceability')),
+      },
+      {
+        path: 'requirements/:requirementId',
+        element: page(() => import('../pages/app/requirements/RequirementDetail')),
+      },
+      {
+        path: 'requirements/:requirementId/edit',
+        element: page(() => import('../pages/app/requirements/RequirementForm')),
+      },
+    ],
+  },
+  {
+    id: 'tasks',
+    label: 'Tasks',
+    to: '/tasks',
+    icon: '☑',
+    group: 'primary',
+    routes: [
+      { path: 'tasks', element: page(() => import('../pages/app/tasks/TaskDashboard')) },
+      { path: 'tasks/list', element: page(() => import('../pages/app/tasks/TaskList')) },
+      { path: 'tasks/board', element: page(() => import('../pages/app/tasks/TaskBoard')) },
+      { path: 'tasks/new', element: page(() => import('../pages/app/tasks/TaskForm')) },
+      { path: 'tasks/dependencies', element: page(() => import('../pages/app/tasks/Dependencies')) },
+      { path: 'tasks/milestones', element: page(() => import('../pages/app/tasks/Milestones')) },
+      {
+        path: 'tasks/milestones/:milestoneId',
+        element: page(() => import('../pages/app/tasks/MilestoneDetail')),
+      },
+      { path: 'tasks/settings', element: page(() => import('../pages/app/tasks/WorkSettings')) },
+      { path: 'tasks/:taskId', element: page(() => import('../pages/app/tasks/TaskDetail')) },
+      { path: 'tasks/:taskId/edit', element: page(() => import('../pages/app/tasks/TaskForm')) },
+    ],
+  },
+  {
     id: 'agents',
     label: 'Agents',
     to: '/agents',
@@ -106,6 +151,33 @@ export const MODULES: AppModule[] = [
     icon: '≋',
     group: 'primary',
     routes: [{ path: 'activity', element: page(() => import('../pages/app/Activity')) }],
+  },
+  {
+    id: 'integrations',
+    label: 'Integrations',
+    to: '/integrations',
+    icon: '⇆',
+    group: 'primary',
+    routes: [
+      { path: 'integrations', element: page(() => import('../pages/app/integrations/Integrations')) },
+      {
+        path: 'integrations/trello/new',
+        element: page(() => import('../pages/app/integrations/ConnectTrello')),
+      },
+      { path: 'integrations/conflicts', element: page(() => import('../pages/app/integrations/Conflicts')) },
+      {
+        path: 'integrations/github-issues',
+        element: page(() => import('../pages/app/integrations/GitHubIssues')),
+      },
+      {
+        path: 'integrations/:connectionId',
+        element: page(() => import('../pages/app/integrations/ConnectionDetail')),
+      },
+      {
+        path: 'integrations/:connectionId/bindings/:bindingId',
+        element: page(() => import('../pages/app/integrations/BindingDetail')),
+      },
+    ],
   },
   {
     id: 'settings',
