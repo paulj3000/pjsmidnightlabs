@@ -150,7 +150,10 @@ test('monitoring pages refresh automatically every 60 seconds', async ({ page, r
   await page.getByLabel('Filter by project').waitFor();
   await expect(page.getByText('No agents yet')).toBeVisible();
   await page.getByLabel('Search by agent name').fill('Auto');
+  // The search box is bound to the URL: let each change land before the next (a same-frame double edit races).
+  await expect(page).toHaveURL(/[?&]q=Auto/);
   await page.getByLabel('Search by agent name').fill('');
+  await expect(page).not.toHaveURL(/[?&]q=/);
   // Let the re-fetch triggered by clearing the search finish before reporting, so only the timer can reveal the agent.
   await expect(page.getByText('No agents yet')).toBeVisible();
   await page.waitForLoadState('networkidle');
