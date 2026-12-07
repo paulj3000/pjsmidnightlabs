@@ -13,14 +13,14 @@ Requirements: deployed V2 stack, the owner's account already created (sign up in
 2. Dry run (default — reads S3, writes nothing):
    ```bash
    python scripts/migrate_s3_reports.py --account-id acct_... --expected-email you@example.com \
-     --environment prod --region us-east-1 --verbose
+     --environment prod --region us-west-1 --verbose
    ```
    Review the summary line (`scanned`, `matched`, `converted`, `skipped` + reasons) and, with `--verbose`, each report
    that would be imported (agent and timestamp).
 3. Import:
    ```bash
    python scripts/migrate_s3_reports.py --account-id acct_... --expected-email you@example.com \
-     --environment prod --region us-east-1 --apply
+     --environment prod --region us-west-1 --apply
    ```
 4. Re-running is safe: deterministic message ids mean already-imported reports count as duplicates.
 

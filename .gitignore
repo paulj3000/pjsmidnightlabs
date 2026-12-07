@@ -19,7 +19,7 @@ htmlcov/
 
 # AWS SAM
 .aws-sam/
-samconfig.toml
+# samconfig.toml is committed: it holds no secrets or account ids
 packaged.yaml
 packaged.yml
 

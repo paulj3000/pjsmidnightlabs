@@ -12,7 +12,7 @@ servers:
   - url: https://{apiId}.execute-api.{region}.amazonaws.com
     variables:
       apiId: { default: abc123 }
-      region: { default: us-east-1 }
+      region: { default: us-west-1 }
 tags:
   - name: Reporting
   - name: Account

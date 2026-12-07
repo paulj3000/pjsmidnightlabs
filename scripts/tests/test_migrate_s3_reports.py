@@ -10,7 +10,7 @@ import pytest
 from moto import mock_aws
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
-os.environ.setdefault("AWS_DEFAULT_REGION", "us-east-1")
+os.environ.setdefault("AWS_DEFAULT_REGION", "us-west-1")
 os.environ.setdefault("AWS_ACCESS_KEY_ID", "testing")
 os.environ.setdefault("AWS_SECRET_ACCESS_KEY", "testing")
 
@@ -42,7 +42,10 @@ def env():
         db.reset_clients()
         create_tables(boto3.client("dynamodb"), get_settings())
         s3 = boto3.client("s3")
-        s3.create_bucket(Bucket="pjsmidnightlabs")
+        s3.create_bucket(
+            Bucket="pjsmidnightlabs",
+            CreateBucketConfiguration={"LocationConstraint": os.environ["AWS_DEFAULT_REGION"]},
+        )
         s3.put_object(Bucket="pjsmidnightlabs", Key="agents/LAI/LAI-15/report-1.json", Body=json.dumps(LEGACY))
         s3.put_object(
             Bucket="pjsmidnightlabs",

@@ -6,19 +6,19 @@
 ## Prerequisites
 AWS CLI v2 with credentials for the target account, SAM CLI ≥ 1.120, Python 3.13 (or `sam build --use-container`).
 
-## Steps (dev)
+## Steps (production, us-west-1)
+
+`samconfig.toml` holds the production defaults (stack `pjsmidnightlabs-prod`, region `us-west-1`, `Environment=prod`).
 
 ```bash
 make check && make sam-build
-sam deploy --guided --stack-name pjsmidnightlabs-dev --region us-east-1 \
-  --capabilities CAPABILITY_IAM \
-  --parameter-overrides Environment=dev AllowedOrigins=http://localhost:5173,https://<branch>.<app-id>.amplifyapp.com \
-                        AlarmEmail=<you@example.com>
+sam deploy --config-env prod \
+  --parameter-overrides Environment=prod AllowedOrigins=https://<branch>.<app-id>.amplifyapp.com AlarmEmail=<you@example.com>
 ```
 
-Save the answers to `samconfig.toml` (do not commit account-specific values if the repo is public).
-Production: a separate stack, `Environment=prod`, `AllowedOrigins=https://<your-domain>` — prod enables DynamoDB
-deletion protection + PITR and Cognito deletion protection.
+`--parameter-overrides` replaces the whole list in `samconfig.toml`, so always include `Environment=prod`.
+Prod enables DynamoDB deletion protection + PITR and Cognito deletion protection. A non-prod stack can be created
+later with `--stack-name pjsmidnightlabs-dev --parameter-overrides Environment=dev ...`.
 
 ## Outputs → frontend configuration
 

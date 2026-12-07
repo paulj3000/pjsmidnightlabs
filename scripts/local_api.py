@@ -32,7 +32,7 @@ sys.path.insert(0, str(ROOT / "backend"))
 
 os.environ.update(
     {
-        "AWS_DEFAULT_REGION": "us-east-1",
+        "AWS_DEFAULT_REGION": "us-west-1",
         "AWS_ACCESS_KEY_ID": "local",
         "AWS_SECRET_ACCESS_KEY": "local",
         "PML_ENVIRONMENT": "local",

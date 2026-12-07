@@ -9,7 +9,7 @@ from accounts.service import provision_account
 from api_keys.service import create_key
 
 CLIENT_ID = "test-client-id"
-ISSUER = "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_TEST"
+ISSUER = "https://cognito-idp.us-west-1.amazonaws.com/us-west-1_TEST"
 
 
 def claims(subject: str, **overrides: Any) -> dict[str, Any]:

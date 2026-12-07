@@ -39,10 +39,10 @@ jobs:
           use-installer: true
       - name: SAM validate & build
         run: |
-          sam validate --lint --region us-east-1
+          sam validate --lint --region us-west-1
           sam build
         env:
-          AWS_DEFAULT_REGION: us-east-1
+          AWS_DEFAULT_REGION: us-west-1
 
   frontend:
     name: Frontend
@@ -64,10 +64,10 @@ jobs:
       - name: Production build
         run: npm run build --workspace frontend
         env:
-          VITE_API_URL: https://example.execute-api.us-east-1.amazonaws.com
-          VITE_REPORT_API_URL: https://example.execute-api.us-east-1.amazonaws.com/v1/report
-          VITE_AWS_REGION: us-east-1
-          VITE_COGNITO_USER_POOL_ID: us-east-1_EXAMPLE
+          VITE_API_URL: https://example.execute-api.us-west-1.amazonaws.com
+          VITE_REPORT_API_URL: https://example.execute-api.us-west-1.amazonaws.com/v1/report
+          VITE_AWS_REGION: us-west-1
+          VITE_COGNITO_USER_POOL_ID: us-west-1_EXAMPLE
           VITE_COGNITO_USER_POOL_CLIENT_ID: exampleclientid
       - name: Dependency audit
         run: npm audit --audit-level=high

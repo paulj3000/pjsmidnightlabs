@@ -1,9 +1,9 @@
 # Pjs Midnight Labs V2 — developer commands.
 PYTHON ?= python3
 SAM ?= sam
-STACK ?= pjsmidnightlabs-dev
-ENV ?= dev
-REGION ?= us-east-1
+STACK ?= pjsmidnightlabs-prod
+ENV ?= prod
+REGION ?= us-west-1
 
 .PHONY: help install dev dev-api dev-web lint format test test-backend test-frontend test-e2e build check sam-validate sam-build audit clean
 
@@ -59,9 +59,9 @@ build:
 	npm run build --workspace frontend
 
 check: lint test sam-validate
-	cd frontend && VITE_API_URL=https://example.execute-api.us-east-1.amazonaws.com \
-	  VITE_REPORT_API_URL=https://example.execute-api.us-east-1.amazonaws.com/v1/report \
-	  VITE_AWS_REGION=us-east-1 VITE_COGNITO_USER_POOL_ID=us-east-1_EXAMPLE \
+	cd frontend && VITE_API_URL=https://example.execute-api.us-west-1.amazonaws.com \
+	  VITE_REPORT_API_URL=https://example.execute-api.us-west-1.amazonaws.com/v1/report \
+	  VITE_AWS_REGION=us-west-1 VITE_COGNITO_USER_POOL_ID=us-west-1_EXAMPLE \
 	  VITE_COGNITO_USER_POOL_CLIENT_ID=exampleclientid npm run build
 
 sam-validate:

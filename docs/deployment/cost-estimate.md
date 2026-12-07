@@ -1,4 +1,7 @@
-# Cost estimate (us-east-1, on-demand list prices, December 2026 — verify with the AWS Pricing Calculator)
+# Cost estimate (us-west-1 / N. California, on-demand, December 2026 — verify with the AWS Pricing Calculator)
+
+> Figures below were derived from us-east-1 list prices. us-west-1 is typically ~10–20% higher for Lambda, DynamoDB,
+> SQS and data transfer, so add that margin; the order of magnitude is unchanged.
 
 Per accepted report (approximate): 1 HTTP API request, 1 ingestion Lambda (256 MB arm64, ~30–60 ms), ~4 DynamoDB
 reads/writes at ingestion (key read, rate/quota counters), 1 SQS send + batched receive/delete, processor share of a

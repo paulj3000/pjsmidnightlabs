@@ -4,11 +4,11 @@ import { readFileSync, existsSync } from 'node:fs';
 
 const REQUIRED = {
   VITE_API_URL:
-    'Dashboard API base URL (SAM output ApiUrl), e.g. https://abc123.execute-api.us-east-1.amazonaws.com',
+    'Dashboard API base URL (SAM output ApiUrl), e.g. https://abc123.execute-api.us-west-1.amazonaws.com',
   VITE_REPORT_API_URL:
-    'Reporting endpoint (SAM output ReportUrl), e.g. https://abc123.execute-api.us-east-1.amazonaws.com/v1/report',
-  VITE_AWS_REGION: 'AWS region of the stack, e.g. us-east-1',
-  VITE_COGNITO_USER_POOL_ID: 'Cognito user pool ID (SAM output UserPoolId), e.g. us-east-1_AbCdEf123',
+    'Reporting endpoint (SAM output ReportUrl), e.g. https://abc123.execute-api.us-west-1.amazonaws.com/v1/report',
+  VITE_AWS_REGION: 'AWS region of the stack, e.g. us-west-1',
+  VITE_COGNITO_USER_POOL_ID: 'Cognito user pool ID (SAM output UserPoolId), e.g. us-west-1_AbCdEf123',
   VITE_COGNITO_USER_POOL_CLIENT_ID: 'Cognito app client ID (SAM output UserPoolClientId)',
 };
 

@@ -13,7 +13,7 @@ Safety:
     historical timestamp, so re-running never creates duplicates.
 
 Examples:
-  python scripts/migrate_s3_reports.py --account-id acct_... --region us-east-1
+  python scripts/migrate_s3_reports.py --account-id acct_... --region us-west-1
   python scripts/migrate_s3_reports.py --account-id acct_... --expected-email me@example.com --apply
 """
 
