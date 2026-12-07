@@ -19,6 +19,7 @@ budgeted result; they never touch provider code, credentials or prices.
 | Recommendation Center (preview, approval binding, executors) | [recommendations.md](recommendations.md) |
 | Operating modes (advisory, assisted, policy) | [operating-modes.md](operating-modes.md) |
 | Agent coordination, prompt generator, multi-agent planning, execution monitoring | [agent-coordination.md](agent-coordination.md) |
+| AI Project Manager features, reports and scheduling (PML02) | [project-manager.md](project-manager.md) |
 
 ## Safe defaults
 

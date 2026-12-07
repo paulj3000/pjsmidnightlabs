@@ -21,7 +21,8 @@ export const SCENARIOS: Scenario[] = [
   },
   {
     name: 'worst_case',
-    description: 'Production with every optional feature on: SES email notifications, AI enabled, Bedrock permissions.',
+    description:
+      'Production with every optional feature on: SES email notifications, AI enabled, Bedrock permissions, scheduled AI reports.',
     env: {
       AWS_BRANCH: 'main',
       AWS_APP_ID: 'd1963zeeaondu0',
@@ -30,6 +31,7 @@ export const SCENARIOS: Scenario[] = [
       PML_EMAIL_IDENTITY_ARN: 'arn:aws:ses:us-west-1:123456789012:identity/example.com',
       PML_AI_ENABLED: 'true',
       PML_AI_BEDROCK_ENABLED: 'true',
+      PML_AI_SCHEDULED_REPORTS_ENABLED: 'true',
     },
   },
 ];

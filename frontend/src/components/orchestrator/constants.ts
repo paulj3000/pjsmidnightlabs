@@ -110,6 +110,7 @@ export const NOTIFICATION_TYPES = [
   'budget.warning',
   'budget.exhausted',
   'rule.failed',
+  'ai.report_ready',
   'ai.recommendation',
 ] as const;
 

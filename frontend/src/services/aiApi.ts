@@ -25,6 +25,7 @@ import type {
 import { ApiError, type ApiClient, type ApiResult } from './apiClient';
 
 export type AiQuery = Record<string, string | number | undefined | null>;
+import { createAiPmApi, type AiPmApi } from './aiPmApi';
 
 export interface AiApi {
   /** False when this deployment publishes no AI API URL; calls then fail with `ai_not_configured`. */
@@ -73,6 +74,8 @@ export interface AiApi {
     body: { title: string; kind: string; content: string },
   ): Promise<KnowledgeDoc>;
   deleteKnowledge(projectId: string, docId: string): Promise<unknown>;
+  /** v0.6 AI Project Manager (PML02): pm.* runs and the report schedule. */
+  pm: AiPmApi;
 }
 
 const enc = encodeURIComponent;
@@ -131,5 +134,6 @@ export function createAiApi(client: ApiClient | null | undefined): AiApi {
       send<KnowledgeDoc>('POST', `/v1/ai/projects/${enc(projectId)}/knowledge`, body),
     deleteKnowledge: (projectId, docId) =>
       send('DELETE', `/v1/ai/projects/${enc(projectId)}/knowledge/${enc(docId)}`),
+    pm: createAiPmApi(client ?? null),
   };
 }

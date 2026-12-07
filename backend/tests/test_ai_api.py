@@ -163,6 +163,8 @@ def test_route_table_is_explicit(aws):
         "GET /v1/ai/projects/{projectId}/knowledge/{docId}",
         "PUT /v1/ai/projects/{projectId}/knowledge/{docId}",
         "DELETE /v1/ai/projects/{projectId}/knowledge/{docId}",
+        "GET /v1/ai/pm/report-schedule",
+        "PUT /v1/ai/pm/report-schedule",
         # v0.6 PML03: Recommendation Center, operating policy, Command Center
         "GET /v1/ai/recommendations",
         "GET /v1/ai/recommendations/{recommendationId}",

@@ -5148,6 +5148,52 @@ paths:
         '200': { $ref: '#/components/responses/AiObject' }
         '404': { $ref: '#/components/responses/Error' }
 
+  /v1/ai/pm/report-schedule:
+    servers:
+      - url: https://{aiApiId}.execute-api.{region}.amazonaws.com
+        description: AI API (separate HTTP API in the ai stack; URL published as services.ai_api_url)
+        variables:
+          aiApiId: { default: ai123 }
+          region: { default: us-west-1 }
+    get:
+      tags: [AI]
+      summary: "AI Project Manager: the account's scheduled-report opt-in, effective switches and recent outcomes"
+      description: >-
+        v0.6 (PML02). Scheduled reports run only when the platform flag PML_AI_SCHEDULED_REPORTS_ENABLED is on, AI
+        and scheduled AI are enabled for the account and this schedule is enabled; every run respects the AI budgets.
+        See docs/ai/project-manager.md.
+      responses:
+        '200':
+          description: Report schedule
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { success: { const: true }, data: { $ref: '#/components/schemas/AiReportSchedule' } }
+    put:
+      tags: [AI]
+      summary: "AI Project Manager: opt in to / change / turn off scheduled reports (optimistic version)"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AiReportScheduleUpdate' }
+      responses:
+        '200':
+          description: Updated report schedule
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { success: { const: true }, data: { $ref: '#/components/schemas/AiReportSchedule' } }
+        '400': { $ref: '#/components/responses/Error' }
+        '409':
+          description: "version_conflict, or ai_scheduled_reports_unavailable (platform flag off)"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+
   /v1/ai/recommendations:
     servers:
       - url: https://{aiApiId}.execute-api.{region}.amazonaws.com
@@ -6105,6 +6151,58 @@ components:
         provenance: { type: array, items: { type: object, additionalProperties: true } }
         error: { type: object, properties: { code: { type: string }, message: { type: string } } }
         idempotent_replay: { type: boolean }
+    AiReportScheduleEntry:
+      type: object
+      additionalProperties: false
+      required: [report_type, project_id, cadence]
+      properties:
+        report_type:
+          type: string
+          enum: [daily_summary, morning_plan, end_of_day, weekly_project, weekly_quality, weekly_qa,
+            agent_productivity, release_readiness, cross_project_executive]
+        project_id: { type: [string, 'null'], description: "Required for project reports; null for cross_project_executive" }
+        cadence: { type: string, enum: [daily, weekly] }
+    AiReportScheduleUpdate:
+      type: object
+      additionalProperties: false
+      properties:
+        enabled: { type: boolean, description: "Opt-in; refused with 409 while the platform flag is off" }
+        timezone: { type: string, description: "IANA time zone, e.g. UTC or Europe/Berlin" }
+        hour: { type: integer, minimum: 0, maximum: 23 }
+        weekday: { type: integer, minimum: 0, maximum: 6, description: "0 = Monday (weekly entries)" }
+        notify: { type: boolean, description: "Send an ai.report_ready notification when a scheduled report is ready" }
+        entries: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/AiReportScheduleEntry' } }
+        version: { type: integer, description: "Current version (optimistic concurrency)" }
+    AiReportSchedule:
+      allOf:
+        - { $ref: '#/components/schemas/AiReportScheduleUpdate' }
+        - type: object
+          properties:
+            updated_at: { type: [string, 'null'], format: date-time }
+            platform_enabled: { type: boolean }
+            ai_enabled: { type: boolean }
+            scheduled_ai_enabled: { type: boolean }
+            report_types:
+              type: array
+              items:
+                type: object
+                properties:
+                  report_type: { type: string }
+                  label: { type: string }
+                  scope: { type: string, enum: [project, account] }
+            history:
+              type: array
+              items:
+                type: object
+                properties:
+                  period: { type: string }
+                  report_type: { type: string }
+                  project_id: { type: [string, 'null'] }
+                  status: { type: string, enum: [claimed, enqueued, skipped, failed] }
+                  reason: { type: [string, 'null'], description: "e.g. budget_exhausted, ai_disabled, scheduled_ai_disabled" }
+                  run_id: { type: [string, 'null'] }
+                  at: { type: string, format: date-time }
+            notes: { type: array, items: { type: string } }
     AiRecommendation:
       type: object
       description: An AI proposal. Text fields are untrusted and must be rendered as plain text.

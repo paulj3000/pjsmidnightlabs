@@ -78,6 +78,7 @@ NOTIFICATION_TYPES = (
     "budget.warning",  # v0.5.1 budgets: a warning threshold was crossed
     "budget.exhausted",  # v0.5.1 budgets: a budget is exhausted or a job was cancelled for a limit
     "rule.failed",
+    "ai.report_ready",  # v0.6 AI Project Manager: a scheduled AI report was generated (opt-in schedules only)
     "ai.recommendation",  # v0.6: an AI report/recommendation an owner policy chose to notify about
 )
 SEVERITIES = ("info", "warning", "critical")

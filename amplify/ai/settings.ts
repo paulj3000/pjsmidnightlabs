@@ -29,6 +29,13 @@ export interface AiSettings {
   workerMaxConcurrency: number;
   /** CloudWatch namespace the AI functions may publish custom metrics to (permissions are conditioned on it). */
   metricNamespace: string;
+  /**
+   * PML_AI_SCHEDULED_REPORTS_ENABLED (v0.6 AI Project Manager): allows accounts to opt in to scheduled AI reports.
+   * Default false. The schedule rule and the scheduler function exist only when this AND PML_AI_ENABLED are true;
+   * otherwise the stack contains no schedule resources at all. Each account must still enable its own report
+   * schedule and scheduled AI, and every scheduled run is budgeted like any other AI run.
+   */
+  scheduledReportsEnabled: boolean;
 }
 
 type Env = Record<string, string | undefined>;
@@ -73,5 +80,6 @@ export function loadAiSettings(pml: PmlSettings, env: Env = process.env): AiSett
     apiThrottleBurstLimit: int(env, 'PML_AI_API_THROTTLE_BURST_LIMIT', 20, 1, 5000),
     workerMaxConcurrency: int(env, 'PML_AI_WORKER_MAX_CONCURRENCY', 2, 2, 50),
     metricNamespace: 'PML/AI',
+    scheduledReportsEnabled: flag(env, 'PML_AI_SCHEDULED_REPORTS_ENABLED'),
   };
 }

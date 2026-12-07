@@ -4,6 +4,8 @@ import { HttpJwtAuthorizer } from 'aws-cdk-lib/aws-apigatewayv2-authorizers';
 import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
 import * as cloudwatch from 'aws-cdk-lib/aws-cloudwatch';
 import * as cwActions from 'aws-cdk-lib/aws-cloudwatch-actions';
+import * as events from 'aws-cdk-lib/aws-events';
+import * as targets from 'aws-cdk-lib/aws-events-targets';
 import type * as cognito from 'aws-cdk-lib/aws-cognito';
 import type * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as iam from 'aws-cdk-lib/aws-iam';
@@ -49,6 +51,10 @@ export const AI_ROUTES: ReadonlyArray<[apigwv2.HttpMethod, string, 'jwt' | 'none
   [apigwv2.HttpMethod.GET, '/v1/ai/projects/{projectId}/knowledge/{docId}', 'jwt'],
   [apigwv2.HttpMethod.PUT, '/v1/ai/projects/{projectId}/knowledge/{docId}', 'jwt'],
   [apigwv2.HttpMethod.DELETE, '/v1/ai/projects/{projectId}/knowledge/{docId}', 'jwt'],
+  // v0.6 AI Project Manager (backend/ai_api/pm_routes.py): the account's opt-in report schedule. The PM analyses
+  // themselves run through POST /v1/ai/runs.
+  [apigwv2.HttpMethod.GET, '/v1/ai/pm/report-schedule', 'jwt'],
+  [apigwv2.HttpMethod.PUT, '/v1/ai/pm/report-schedule', 'jwt'],
   // v0.6 PML03 (backend/ai_api/coord_routes.py): Recommendation Center, operating policy, Command Center.
   [apigwv2.HttpMethod.GET, '/v1/ai/recommendations', 'jwt'],
   [apigwv2.HttpMethod.GET, '/v1/ai/recommendations/{recommendationId}', 'jwt'],
@@ -105,6 +111,20 @@ export const AI_API_SECRET_ACTIONS = [
 ];
 /** The worker reads a credential value just before a provider call; it cannot write or delete secrets. */
 export const AI_WORKER_SECRET_ACTIONS = ['secretsmanager:GetSecretValue'];
+/**
+ * Platform-table actions of the report scheduler (only deployed with PML_AI_SCHEDULED_REPORTS_ENABLED=true): Query
+ * of the sparse schedule index (gsi1), its own schedule/claim records and the engine's enqueue path (run record,
+ * idempotency guard, in-flight counter, audit). No Scan, no BatchWrite, no secrets, no provider access.
+ */
+export const AI_SCHEDULER_PLATFORM_ACTIONS = [
+  'dynamodb:GetItem',
+  'dynamodb:Query',
+  'dynamodb:PutItem',
+  'dynamodb:UpdateItem',
+  'dynamodb:DeleteItem',
+];
+/** How often the report scheduler looks for due reports (each period is claimed once; ticks are bounded). */
+export const AI_REPORT_SCHEDULE_RATE_HOURS = 1;
 
 /** Worker timeout: Bedrock structured-output first use can take ~90 s; the engine keeps 30 s to record the outcome. */
 export const AI_WORKER_TIMEOUT_SECONDS = 600;
@@ -159,6 +179,8 @@ export class AiResources extends Construct {
   readonly permissionsBoundary: iam.ManagedPolicy;
   readonly eventSourceMapping: lambda.CfnEventSourceMapping;
   readonly apiUrl: string;
+  /** Scheduled AI reports (v0.6): only when PML_AI_ENABLED and PML_AI_SCHEDULED_REPORTS_ENABLED are both true. */
+  readonly reportSchedulerFunction?: lambda.Function;
 
   constructor(scope: Construct, id: string, props: AiResourcesProps) {
     super(scope, id);
@@ -202,6 +224,7 @@ export class AiResources extends Construct {
       PML_AI_ENABLED: String(ai.enabled),
       PML_AI_BEDROCK_ENABLED: String(ai.bedrockEnabled),
       PML_AI_SECRET_PREFIX: ai.secretPrefix,
+      PML_AI_SCHEDULED_REPORTS_ENABLED: String(ai.enabled && ai.scheduledReportsEnabled),
     };
     const bedrockRegion = ai.bedrockRegion || stack.region;
     const logGroups: logs.LogGroup[] = [];
@@ -253,6 +276,18 @@ export class AiResources extends Construct {
       },
     });
 
+    // Scheduled AI reports (opt-in): an hourly tick that enqueues due, budgeted report runs of opted-in accounts.
+    // Not created at all unless both platform flags are on, so a default deployment has no schedule resources.
+    const scheduledReports = ai.enabled && ai.scheduledReportsEnabled;
+    if (scheduledReports) {
+      this.reportSchedulerFunction = makeFunction('AiReportSchedulerFunction', 'ai-report-scheduler', {
+        handler: 'ai_api.pm_scheduler.handler',
+        description: 'Scheduled AI reports: enqueues due report runs of opted-in accounts (bounded, budgeted)',
+        timeout: 60,
+        env: { PML_AI_QUEUE_URL: this.queue.queueUrl },
+      });
+    }
+
     // ------------------------------------------------------------------ IAM (least privilege + credential boundary)
     platformTable.grant(this.apiFunction, ...AI_API_PLATFORM_ACTIONS);
     accountsTable.grant(this.apiFunction, 'dynamodb:GetItem'); // Cognito sub -> account (read-only)
@@ -262,6 +297,10 @@ export class AiResources extends Construct {
     // The API enqueues runs; the worker's consume permissions come with its event source below. Failed messages reach
     // the DLQ through the queue's redrive policy (no SendMessage for the worker).
     this.queue.grant(this.apiFunction, 'sqs:SendMessage');
+    if (this.reportSchedulerFunction) {
+      platformTable.grant(this.reportSchedulerFunction, ...AI_SCHEDULER_PLATFORM_ACTIONS);
+      this.queue.grant(this.reportSchedulerFunction, 'sqs:SendMessage');
+    }
     // Credentials: the API writes (never reads) secret values; the worker only reads them. Both scoped to the prefix.
     this.apiFunction.addToRolePolicy(
       new iam.PolicyStatement({ actions: AI_API_SECRET_ACTIONS, resources: [secretArnPattern] }),
@@ -294,7 +333,9 @@ export class AiResources extends Construct {
     const boundaryStatements = [
       new iam.PolicyStatement({
         sid: 'PlatformTable',
-        actions: [...new Set([...AI_API_PLATFORM_ACTIONS, ...AI_WORKER_PLATFORM_ACTIONS])],
+        actions: [
+          ...new Set([...AI_API_PLATFORM_ACTIONS, ...AI_WORKER_PLATFORM_ACTIONS, ...AI_SCHEDULER_PLATFORM_ACTIONS]),
+        ],
         resources: tableResources,
       }),
       new iam.PolicyStatement({
@@ -346,8 +387,15 @@ export class AiResources extends Construct {
         'Permissions boundary of the AI Engine roles: platform table, agents/accounts read, AI queues, ai/* secrets, logs',
       statements: boundaryStatements,
     });
-    for (const fn of [this.apiFunction, this.workerFunction]) {
-      iam.PermissionsBoundary.of(fn.role!).apply(this.permissionsBoundary);
+    for (const fn of [this.apiFunction, this.workerFunction, this.reportSchedulerFunction]) {
+      if (fn) iam.PermissionsBoundary.of(fn.role!).apply(this.permissionsBoundary);
+    }
+    if (this.reportSchedulerFunction) {
+      new events.Rule(this, 'AiReportSchedule', {
+        description: 'Scheduled AI reports: hourly check for due, opted-in report runs (each period runs once)',
+        schedule: events.Schedule.rate(Duration.hours(AI_REPORT_SCHEDULE_RATE_HOURS)),
+        targets: [new targets.LambdaFunction(this.reportSchedulerFunction, { retryAttempts: 0 })],
+      });
     }
 
     // Worker event source: created DISABLED unless PML_AI_ENABLED=true, so a disabled AI Engine never polls SQS.
@@ -465,6 +513,15 @@ export class AiResources extends Construct {
         900,
         'AI runs have waited more than 15 minutes in the queue (the worker is not keeping up or is disabled).',
       );
+      if (this.reportSchedulerFunction) {
+        alarm(
+          'AiReportSchedulerErrorsAlarm',
+          'ai-report-scheduler-errors',
+          this.reportSchedulerFunction.metricErrors({ period: fiveMinutes }),
+          0,
+          'The scheduled AI report tick is failing.',
+        );
+      }
       alarm(
         'AiWorkerErrorsAlarm',
         'ai-worker-errors',
