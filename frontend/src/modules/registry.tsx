@@ -75,6 +75,14 @@ export const MODULES: AppModule[] = [
     routes: [],
   },
   {
+    id: 'ai-code-review',
+    label: 'Code review',
+    to: '/ai/review',
+    icon: '◎',
+    group: 'ai',
+    routes: [{ path: 'ai/review/*', element: page(() => import('../pages/app/ai/review/AiReview')) }],
+  },
+  {
     id: 'ai-usage',
     label: 'AI usage',
     to: '/ai/usage',

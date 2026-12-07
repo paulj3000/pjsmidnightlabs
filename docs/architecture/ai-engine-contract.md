@@ -276,6 +276,12 @@ def test_status(aws):
     previous truncation order. Stored run outputs now round-trip exactly, `null` members included (the run record
     keeps the validated output as canonical JSON; older records stored as a map, which drops `null` members, are
     still read).
+  * v0.7 (PML05, AI Code Review Manager): new features `review.code`, `review.security`, `review.architecture` and
+    `review.release_readiness` (subsystem `review`, see [AI code review](../ai/code-review.md)). No engine change.
+    These features have no `on_result` hook: findings are materialized from the stored, validated run output by the
+    review store when a review is read (`backend/ai_features/_review/store.py`), which validates every source
+    reference against the stored snapshot. Proposals from findings use the existing recommendation kinds `task`,
+    `qa_plan` and `defect` (no new kind, no new executor) and are created only when a person asks.
 * Prompt wording changes bump `PromptTemplate.version`; output schema changes are breaking for stored results and need
   a new feature name or a version suffix.
 * Model identifiers never appear in feature code: they live in the platform catalog

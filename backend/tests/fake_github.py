@@ -390,6 +390,11 @@ class FakeGitHub:
         if mp:
             # Changed files of a pull request (``data[full_name]["pull_files"][number]``).
             return 200, self._page(d.get("pull_files", {})[int(mp.group(1))], query)
+        mp = re.match(r"^/compare/([0-9a-f]{40})\.\.\.([0-9a-f]{40})$", rest)
+        if mp:
+            # Comparison of two commits (``data[full_name]["compare"][(base, head)]``, v0.7 AI reviews).
+            files = d.get("compare", {})[(mp.group(1), mp.group(2))]
+            return 200, {"status": "ahead", "files": files}
         mp = re.match(r"^/pulls/(\d+)/reviews$", rest)
         if mp:
             return 200, self._page(d.get("reviews", {}).get(int(mp.group(1)), []), query)

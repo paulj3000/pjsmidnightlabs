@@ -5457,6 +5457,209 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/AiObject' }
         '404': { $ref: '#/components/responses/Error' }
+  /v1/ai/reviews:
+    servers:
+      - url: https://{aiApiId}.execute-api.{region}.amazonaws.com
+        description: AI API (separate HTTP API in the ai stack; URL published as services.ai_api_url)
+        variables:
+          aiApiId: { default: ai123 }
+          region: { default: us-west-1 }
+    get:
+      tags: [AI]
+      summary: "List AI code reviews (advisory; newest first)"
+      parameters:
+        - { name: project_id, in: query, schema: { type: string, pattern: '^prj_[0-9a-z]{26}$' } }
+        - { name: repository, in: query, schema: { type: string, maxLength: 200 } }
+        - { name: pull_number, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: head_sha, in: query, schema: { type: string, pattern: '^[0-9a-f]{40}$' } }
+        - { name: kind, in: query, schema: { type: string, enum: [code, security, architecture] } }
+        - { name: status, in: query, schema: { type: string, enum: [queued, analyzing, completed, failed] } }
+        - { name: thread_id, in: query, schema: { type: string, pattern: '^airev_[0-9a-z]{26}$' } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100 } }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200': { $ref: '#/components/responses/AiObject' }
+        '400': { $ref: '#/components/responses/Error' }
+    post:
+      tags: [AI]
+      summary: "Request an AI review of an exact commit SHA over an authorized snapshot (linked repositories only; never posts to GitHub)"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AiReviewRequest' }
+      responses:
+        '201': { $ref: '#/components/responses/AiObject' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        '202': { $ref: '#/components/responses/AiObject' }
+  /v1/ai/reviews/{reviewId}:
+    servers:
+      - url: https://{aiApiId}.execute-api.{region}.amazonaws.com
+        description: AI API (separate HTTP API in the ai stack; URL published as services.ai_api_url)
+        variables:
+          aiApiId: { default: ai123 }
+          region: { default: us-west-1 }
+    get:
+      tags: [AI]
+      summary: "One review with its findings (validated source references), snapshot file list and staleness"
+      parameters:
+        - { $ref: '#/components/parameters/AiReviewId' }
+      responses:
+        '200': { $ref: '#/components/responses/AiObject' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/ai/reviews/{reviewId}/report:
+    servers:
+      - url: https://{aiApiId}.execute-api.{region}.amazonaws.com
+        description: AI API (separate HTTP API in the ai stack; URL published as services.ai_api_url)
+        variables:
+          aiApiId: { default: ai123 }
+          region: { default: us-west-1 }
+    get:
+      tags: [AI]
+      summary: "Review report separating current facts, history and AI recommendations (JSON or escaped Markdown)"
+      parameters:
+        - { $ref: '#/components/parameters/AiReviewId' }
+        - { name: format, in: query, schema: { type: string, enum: [json, markdown], default: json } }
+      responses:
+        '200': { $ref: '#/components/responses/AiObject' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/ai/reviews/{reviewId}/verification:
+    servers:
+      - url: https://{aiApiId}.execute-api.{region}.amazonaws.com
+        description: AI API (separate HTTP API in the ai stack; URL published as services.ai_api_url)
+        variables:
+          aiApiId: { default: ai123 }
+          region: { default: us-west-1 }
+    get:
+      tags: [AI]
+      summary: "Independent verification ledger of the reviewed SHA (AI opinions never count as independent verification)"
+      parameters:
+        - { $ref: '#/components/parameters/AiReviewId' }
+      responses:
+        '200': { $ref: '#/components/responses/AiObject' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/ai/reviews/{reviewId}/findings/{findingId}/source:
+    servers:
+      - url: https://{aiApiId}.execute-api.{region}.amazonaws.com
+        description: AI API (separate HTTP API in the ai stack; URL published as services.ai_api_url)
+        variables:
+          aiApiId: { default: ai123 }
+          region: { default: us-west-1 }
+    get:
+      tags: [AI]
+      summary: "Source context of a finding from the stored snapshot (only verified locations)"
+      parameters:
+        - { $ref: '#/components/parameters/AiReviewId' }
+        - { $ref: '#/components/parameters/AiFindingId' }
+      responses:
+        '200': { $ref: '#/components/responses/AiObject' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/ai/reviews/{reviewId}/findings/{findingId}/status:
+    servers:
+      - url: https://{aiApiId}.execute-api.{region}.amazonaws.com
+        description: AI API (separate HTTP API in the ai stack; URL published as services.ai_api_url)
+        variables:
+          aiApiId: { default: ai123 }
+          region: { default: us-west-1 }
+    post:
+      tags: [AI]
+      summary: "Change a finding's status or security confirmation (reason/evidence rules; audited; never automatic)"
+      parameters:
+        - { $ref: '#/components/parameters/AiReviewId' }
+        - { $ref: '#/components/parameters/AiFindingId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AiFindingStatusRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/AiObject' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/ai/reviews/{reviewId}/findings/{findingId}/propose:
+    servers:
+      - url: https://{aiApiId}.execute-api.{region}.amazonaws.com
+        description: AI API (separate HTTP API in the ai stack; URL published as services.ai_api_url)
+        variables:
+          aiApiId: { default: ai123 }
+          region: { default: us-west-1 }
+    post:
+      tags: [AI]
+      summary: "Propose corrective work for a finding as a pending recommendation (task, qa_plan or defect; applied only after owner approval)"
+      parameters:
+        - { $ref: '#/components/parameters/AiReviewId' }
+        - { $ref: '#/components/parameters/AiFindingId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AiFindingProposalRequest' }
+      responses:
+        '201': { $ref: '#/components/responses/AiObject' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/ai/review/dashboard:
+    servers:
+      - url: https://{aiApiId}.execute-api.{region}.amazonaws.com
+        description: AI API (separate HTTP API in the ai stack; URL published as services.ai_api_url)
+        variables:
+          aiApiId: { default: ai123 }
+          region: { default: us-west-1 }
+    get:
+      tags: [AI]
+      summary: "Code review dashboard: review and finding counts, critical/high, awaiting verification, history, settings"
+      parameters:
+        - { name: project_id, in: query, schema: { type: string, pattern: '^prj_[0-9a-z]{26}$' } }
+      responses:
+        '200': { $ref: '#/components/responses/AiObject' }
+        '400': { $ref: '#/components/responses/Error' }
+  /v1/ai/review/workflow-templates:
+    servers:
+      - url: https://{aiApiId}.execute-api.{region}.amazonaws.com
+        description: AI API (separate HTTP API in the ai stack; URL published as services.ai_api_url)
+        variables:
+          aiApiId: { default: ai123 }
+          region: { default: us-west-1 }
+    get:
+      tags: [AI]
+      summary: "Built-in review workflow templates and the development lifecycle (guidance only; never executed)"
+      responses:
+        '200': { $ref: '#/components/responses/AiObject' }
+  /v1/ai/projects/{projectId}/releases/{rcId}/readiness:
+    servers:
+      - url: https://{aiApiId}.execute-api.{region}.amazonaws.com
+        description: AI API (separate HTTP API in the ai stack; URL published as services.ai_api_url)
+        variables:
+          aiApiId: { default: ai123 }
+          region: { default: us-west-1 }
+    get:
+      tags: [AI]
+      summary: "Release readiness: deterministic gates (authoritative) next to the AI analysis (advisory, clamped to the gates)"
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+        - { $ref: '#/components/parameters/RcId' }
+      responses:
+        '200': { $ref: '#/components/responses/AiObject' }
+        '404': { $ref: '#/components/responses/Error' }
+    post:
+      tags: [AI]
+      summary: "Start an advisory AI readiness analysis (never an approval; never changes the release candidate)"
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+        - { $ref: '#/components/parameters/RcId' }
+      responses:
+        '202': { $ref: '#/components/responses/AiObject' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
 
 components:
   securitySchemes:
@@ -5501,6 +5704,16 @@ components:
       in: path
       required: true
       schema: { type: string, pattern: '^aiconv_[0-9a-z]{26}$' }
+    AiReviewId:
+      name: reviewId
+      in: path
+      required: true
+      schema: { type: string, pattern: '^airev_[0-9a-z]{26}$' }
+    AiFindingId:
+      name: findingId
+      in: path
+      required: true
+      schema: { type: string, pattern: '^aifnd_[0-9a-z]{26}$' }
     AiDocId:
       name: docId
       in: path
@@ -6270,6 +6483,50 @@ components:
         status: { type: string, enum: [active, archived] }
         retention_days: { type: [integer, 'null'], minimum: 1, maximum: 3650 }
         version: { type: integer }
+    AiReviewRequest:
+      type: object
+      additionalProperties: false
+      required: [project_id, repository, target]
+      description: 'A review of one exact commit. Only repositories linked to the project are reviewable. With source github the server reads the pull request, commit, comparison or files read-only (refused when the pull request head moved past head_sha); with source supplied the diff/files are reviewed as given (verified_against_github false). base_review_id makes the review incremental (only files changed since the base review head). Body at most 1 MB.'
+      properties:
+        project_id: { type: string, pattern: '^prj_[0-9a-z]{26}$' }
+        kind: { type: string, enum: [code, security, architecture], default: code }
+        repository: { type: string, maxLength: 200, description: owner/name of a tracked repository linked to the project }
+        target: { type: string, enum: [pull_request, commit, compare, files] }
+        pull_number: { type: integer, minimum: 1 }
+        head_sha: { type: string, pattern: '^[0-9a-f]{40}$' }
+        base_sha: { type: string, pattern: '^[0-9a-f]{40}$' }
+        base_review_id: { type: string, pattern: '^airev_[0-9a-z]{26}$' }
+        paths: { type: array, maxItems: 100, items: { type: string, maxLength: 400 } }
+        focus: { type: string, enum: [general, architecture, dependencies, infrastructure], default: general }
+        source:
+          type: object
+          additionalProperties: false
+          required: [type]
+          properties:
+            type: { type: string, enum: [github, supplied] }
+            diff: { type: string, description: Unified diff (git diff format) }
+            files: { type: array, maxItems: 20, items: { type: object, additionalProperties: false, required: [path, content], properties: { path: { type: string }, content: { type: string } } } }
+        tool_findings: { type: array, maxItems: 40, description: Security reviews only; static-analysis results treated as untrusted data, items: { type: object, additionalProperties: true } }
+        idempotency_key: { type: string, minLength: 1, maxLength: 120 }
+    AiFindingStatusRequest:
+      type: object
+      additionalProperties: false
+      description: 'dismissed, accepted_risk, verified and superseded need a reason; verified needs evidence; assigned needs the task_id of an existing task of the project; confirming a suspected vulnerability needs evidence.'
+      properties:
+        status: { type: string, enum: [open, acknowledged, assigned, addressed, awaiting_verification, verified, dismissed, accepted_risk, superseded] }
+        reason: { type: string, maxLength: 2000 }
+        evidence: { type: string, maxLength: 4000 }
+        task_id: { type: string, pattern: '^tsk_[0-9a-z]{26}$' }
+        superseded_by: { type: string, pattern: '^aifnd_[0-9a-z]{26}$' }
+        confirmation: { type: string, enum: [suspected, confirmed], description: Security findings only }
+        expected_version: { type: integer, minimum: 1 }
+    AiFindingProposalRequest:
+      type: object
+      additionalProperties: false
+      required: [action]
+      properties:
+        action: { type: string, enum: [corrective_task, qa_plan, defect], description: 'Creates a pending recommendation of kind task, qa_plan or defect; applied only through the recommendation approval flow' }
     JsonObject:
       type: object
       additionalProperties: true

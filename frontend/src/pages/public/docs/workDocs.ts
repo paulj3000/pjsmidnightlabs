@@ -662,6 +662,41 @@ export const AI_DOCS: MarkdownHelpDoc[] = [
     load: () => import('../../../../../docs/ai/project-manager.md?raw'),
   },
   {
+    path: 'ai/code-review',
+    file: 'ai/code-review.md',
+    label: 'AI Code Review',
+    title: 'AI Code Review Manager (v0.7)',
+    description:
+      'Advisory code, security and architecture reviews of exact commits over authorized snapshots; nothing is posted to GitHub.',
+    load: () => import('../../../../../docs/ai/code-review.md?raw'),
+  },
+  {
+    path: 'ai/code-review-findings',
+    file: 'ai/code-review-findings.md',
+    label: 'Code review findings',
+    title: 'AI code review findings',
+    description:
+      'Finding schema, categories, reference validation, status workflow, incremental reviews and proposals.',
+    load: () => import('../../../../../docs/ai/code-review-findings.md?raw'),
+  },
+  {
+    path: 'ai/code-review-workflows',
+    file: 'ai/code-review-workflows.md',
+    label: 'Code review workflows',
+    title: 'Code review reports, verification and workflows',
+    description:
+      'Reports, the independent verification ledger, lifecycle, workflow templates and self-management.',
+    load: () => import('../../../../../docs/ai/code-review-workflows.md?raw'),
+  },
+  {
+    path: 'ai/release-readiness',
+    file: 'ai/release-readiness.md',
+    label: 'AI release readiness',
+    title: 'AI release readiness (v0.7)',
+    description: 'Advisory AI readiness analysis next to the authoritative deterministic quality gates.',
+    load: () => import('../../../../../docs/ai/release-readiness.md?raw'),
+  },
+  {
     path: 'ai/providers',
     file: 'ai/providers.md',
     label: 'AI providers',

@@ -20,6 +20,8 @@ budgeted result; they never touch provider code, credentials or prices.
 | Operating modes (advisory, assisted, policy) | [operating-modes.md](operating-modes.md) |
 | Agent coordination, prompt generator, multi-agent planning, execution monitoring | [agent-coordination.md](agent-coordination.md) |
 | AI Project Manager features, reports and scheduling (PML02) | [project-manager.md](project-manager.md) |
+| AI Code Review Manager: reviews of exact commits, findings, verification, workflows (v0.7, PML05) | [code-review.md](code-review.md), [code-review-findings.md](code-review-findings.md), [code-review-workflows.md](code-review-workflows.md) |
+| AI release readiness (deterministic gates authoritative, AI advisory) | [release-readiness.md](release-readiness.md) |
 | Production defaults and the tests that enforce them | [production-defaults.md](production-defaults.md) |
 | Data privacy: what is sent, retention, deletion, commercial-readiness gaps | [privacy.md](privacy.md) |
 | Controlled real-world AI pilot (first real provider use) | [pilot.md](pilot.md) |

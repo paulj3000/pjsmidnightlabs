@@ -13,6 +13,7 @@ import type {
   RisksOutput,
   StatusOutput,
 } from '../types/aiPm';
+import { fakeAiApi as fakeCenterApi } from './aiFixtures';
 import { PROJECT_ID } from './platformFixtures';
 
 /** An AI-controlled string that must render as text, never as markup. */
@@ -288,6 +289,7 @@ export function fakeAiApi(
   configured = true,
 ): AiApi {
   return {
+    ...fakeCenterApi(),
     configured,
     getAiStatus: vi.fn().mockResolvedValue(sampleAiStatus(status)),
     pm: fakePmApi(pm),
