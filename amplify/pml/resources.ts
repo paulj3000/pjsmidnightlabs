@@ -199,6 +199,19 @@ const DASHBOARD_ROUTES_V4: Array<[apigwv2.HttpMethod, string]> = [
   [apigwv2.HttpMethod.POST, '/v1/projects/{projectId}/tasks/{taskId}/request-retest'],
   [apigwv2.HttpMethod.GET, '/v1/projects/{projectId}/tasks/{taskId}/github'],
   [apigwv2.HttpMethod.GET, '/v1/projects/{projectId}/tasks/{taskId}/github-issue-draft'],
+  // v0.5.1: task branch associations (work/branches.py). `.../branches/remove` and `.../branches/sync-github`
+  // are POSTs on literal segments (no `{branchId}` route exists beside them).
+  [apigwv2.HttpMethod.GET, '/v1/projects/{projectId}/tasks/{taskId}/branches'],
+  [apigwv2.HttpMethod.POST, '/v1/projects/{projectId}/tasks/{taskId}/branches'],
+  [apigwv2.HttpMethod.POST, '/v1/projects/{projectId}/tasks/{taskId}/branches/remove'],
+  [apigwv2.HttpMethod.POST, '/v1/projects/{projectId}/tasks/{taskId}/branches/sync-github'],
+  [apigwv2.HttpMethod.GET, '/v1/projects/{projectId}/branches'],
+  // v0.5.1: work-in-progress limits (work/wip.py)
+  [apigwv2.HttpMethod.GET, '/v1/projects/{projectId}/work/wip'],
+  [apigwv2.HttpMethod.POST, '/v1/projects/{projectId}/work/wip/reconcile'],
+  [apigwv2.HttpMethod.GET, '/v1/wip'],
+  [apigwv2.HttpMethod.GET, '/v1/wip/settings'],
+  [apigwv2.HttpMethod.PUT, '/v1/wip/settings'],
   // Integration Engine (backend/integrations/routes.py INTEGRATION_ROUTES)
   [apigwv2.HttpMethod.GET, '/v1/integrations'],
   [apigwv2.HttpMethod.POST, '/v1/integrations/trello'],
@@ -309,6 +322,36 @@ const DASHBOARD_ROUTES_V5: Array<[apigwv2.HttpMethod, string]> = [
   [apigwv2.HttpMethod.POST, '/v1/notifications/read-all'],
   [apigwv2.HttpMethod.GET, '/v1/notifications/preferences'],
   [apigwv2.HttpMethod.PUT, '/v1/notifications/preferences'],
+  // v0.5.1: durable rule executions (rules/api.py). `GET /v1/rules/executions` is a literal beside `{ruleId}`.
+  [apigwv2.HttpMethod.GET, '/v1/rules/executions'],
+  [apigwv2.HttpMethod.POST, '/v1/rules/{ruleId}/executions/{executionId}/retry'],
+  // v0.5.1: optional email notifications (notifications/email_api.py, served through rules/api.py ROUTES).
+  // `/v1/notifications/email...` literals are never captured by the `{notificationId}` routes.
+  [apigwv2.HttpMethod.GET, '/v1/notifications/email'],
+  [apigwv2.HttpMethod.PUT, '/v1/notifications/email'],
+  [apigwv2.HttpMethod.PUT, '/v1/notifications/email/projects/{projectId}'],
+  [apigwv2.HttpMethod.DELETE, '/v1/notifications/email/projects/{projectId}'],
+  [apigwv2.HttpMethod.GET, '/v1/notifications/email/deliveries'],
+  [apigwv2.HttpMethod.POST, '/v1/notifications/email/test'],
+  // v0.5.1: budgets and cost controls (execution/budgets.py)
+  [apigwv2.HttpMethod.GET, '/v1/budgets/settings'],
+  [apigwv2.HttpMethod.PUT, '/v1/budgets/settings'],
+  [apigwv2.HttpMethod.GET, '/v1/budgets/status'],
+  [apigwv2.HttpMethod.GET, '/v1/budgets/events'],
+  [apigwv2.HttpMethod.GET, '/v1/projects/{projectId}/budget-policy'],
+  [apigwv2.HttpMethod.PUT, '/v1/projects/{projectId}/budget-policy'],
+  [apigwv2.HttpMethod.GET, '/v1/agent-profiles/{agentProfileId}/budget'],
+  [apigwv2.HttpMethod.PUT, '/v1/agent-profiles/{agentProfileId}/budget'],
+  [apigwv2.HttpMethod.GET, '/v1/jobs/{jobId}/budget'],
+];
+
+/**
+ * v0.5.1 dashboard routes that are not part of execution.routes.V5_ROUTES (production readiness page,
+ * backend/readiness/service.py). Same dashboard function, Cognito JWT authorizer and API-scoped permission.
+ * backend/tests/test_qa_routes.py checks every dashboard list against dashboard.handler.ROUTES.
+ */
+const DASHBOARD_ROUTES_V51: Array<[apigwv2.HttpMethod, string]> = [
+  [apigwv2.HttpMethod.GET, '/v1/readiness'],
 ];
 
 /**
@@ -404,6 +447,8 @@ export class PmlResources extends Construct {
   readonly executionMaintenanceFunction: lambda.Function;
   readonly hostHealthFunction: lambda.Function;
   readonly orchestratorApiUrl: string;
+  // v0.5.1: optional email notifications (only when the owner configured an SES identity)
+  readonly emailWorkerFunction?: lambda.Function;
 
   constructor(scope: Construct, id: string, props: PmlResourcesProps) {
     super(scope, id);
@@ -656,6 +701,20 @@ export class PmlResources extends Construct {
       AUDIT_RETENTION_DAYS: String(s.auditRetentionDays),
       GITHUB_DATA_RETENTION_DAYS: String(s.githubDataRetentionDays),
     };
+    // v0.5.1 email notifications: notifications.store.notify() (called from every function that creates
+    // notifications) plans email delivery from these variables, so they are set on every function or on none.
+    // Not configured (the default): no PML_EMAIL_* variable exists anywhere and every account reads
+    // `not_configured`. Configuration values, not secrets (docs/notifications/email.md).
+    if (s.email.configured) {
+      Object.assign(commonEnv, {
+        PML_EMAIL_SENDER: s.email.sender!,
+        PML_EMAIL_IDENTITY_ARN: s.email.identityArn!,
+        PML_EMAIL_HOURLY_LIMIT: String(s.email.hourlyLimit),
+        PML_EMAIL_DAILY_LIMIT: String(s.email.dailyLimit),
+        PML_EMAIL_HISTORY_DAYS: String(s.email.historyDays),
+        ...(s.email.appBaseUrl ? { PML_APP_BASE_URL: s.email.appBaseUrl } : {}),
+      });
+    }
 
     const makeFunction = (
       id: string,
@@ -877,6 +936,24 @@ export class PmlResources extends Construct {
     // v0.4 requirements/milestones/traceability resolve linked items with bounded BatchGetItem calls.
     this.platformTable.grant(this.dashboardFunction, 'dynamodb:BatchGetItem');
 
+    // v0.5.1 readiness page (backend/readiness/service.py): reads the depth of the four dead-letter queues and
+    // checks that the report queue is configured. Read-only: GetQueueAttributes on exactly these DLQs, no
+    // receive/delete/purge, and no permission at all on the report queue (its URL is configuration only).
+    this.dashboardFunction.addEnvironment('QUEUE_URL', this.queue.queueUrl);
+    const readinessDlqs: Array<[string, sqs.Queue]> = [
+      ['DLQ_URL', this.deadLetterQueue],
+      ['GITHUB_DLQ_URL', this.githubDeadLetterQueue],
+      ['QA_DLQ_URL', this.qaDeadLetterQueue],
+      ['INTEGRATION_DLQ_URL', this.integrationDeadLetterQueue],
+    ];
+    for (const [key, dlq] of readinessDlqs) this.dashboardFunction.addEnvironment(key, dlq.queueUrl);
+    this.dashboardFunction.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ['sqs:GetQueueAttributes'],
+        resources: readinessDlqs.map(([, dlq]) => dlq.queueArn),
+      }),
+    );
+
     // ---- v0.4: Universal Integration Engine
     // Per-connection credentials live in Secrets Manager as <prefix>/integrations/<account>/<connection>
     // (backend/integrations/credentials.py). Every role is limited to this deployment's prefix; no role
@@ -992,10 +1069,12 @@ export class PmlResources extends Construct {
     );
 
     // Scheduled every minute: lease expiry, waiting-job expiry and automatic dispatch (which only acts when
-    // both the account and the project enabled it; both default to off).
+    // both the account and the project enabled it; both default to off). v0.5.1: the same run also drives the
+    // workflow-rule processor (rules.runner.run_due: outbox replay, retries with backoff, lease reclaim, dead
+    // letters). Rule executions are platform-table items (gsi1 `RULEDUE#<shard>`), so no queue is involved.
     this.executionMaintenanceFunction = makeFunction('ExecutionMaintenanceFunction', 'execution-maintenance', {
       handler: 'execution.maintenance.handler',
-      description: 'Scheduled: expires job leases and waiting jobs, runs opted-in automatic dispatch',
+      description: 'Scheduled: expires job leases and waiting jobs, runs opted-in automatic dispatch and rule retries',
       timeout: 60,
     });
     this.platformTable.grant(this.executionMaintenanceFunction, ...PLATFORM_RW);
@@ -1025,6 +1104,61 @@ export class PmlResources extends Construct {
         }),
       ],
     });
+
+    // ---- v0.5.1: optional email notifications (Amazon SES), docs/notifications/email.md
+    // Created only when the owner configured PML_EMAIL_SENDER and PML_EMAIL_IDENTITY_ARN: without them there is
+    // no worker, no schedule and no SES permission (the backend also no-ops: owner_config()["configured"]).
+    // This is the only function with SES access; notifications only write queue entries to the platform table.
+    if (s.email.configured) {
+      const identityArn = s.email.identityArn!;
+      const [, partition, , sesRegion, sesAccount] = identityArn.split(':');
+      this.emailWorkerFunction = makeFunction('EmailWorkerFunction', 'email-worker', {
+        handler: 'notifications.email_worker.handler',
+        description: 'Scheduled: sends queued notification emails (every minute) and daily summaries via SES',
+        timeout: 120,
+        env: {
+          ...(s.email.region ? { PML_EMAIL_REGION: s.email.region } : {}),
+          ...(s.email.configurationSet ? { PML_EMAIL_CONFIGURATION_SET: s.email.configurationSet } : {}),
+        },
+      });
+      // Leased queue entries, history, counters and markers; summaries delete their entries in batches.
+      this.platformTable.grant(this.emailWorkerFunction, ...PLATFORM_RW, 'dynamodb:BatchWriteItem');
+      // SESv2 SendEmail authorizes the sending identity and, when one is used, the configuration set.
+      // ses:SendRawEmail is not granted: the worker sends simple (non-raw) content only.
+      const sesResources = [identityArn];
+      if (s.email.configurationSet) {
+        sesResources.push(
+          `arn:${partition}:ses:${sesRegion}:${sesAccount}:configuration-set/${s.email.configurationSet}`,
+        );
+      }
+      this.emailWorkerFunction.addToRolePolicy(
+        new iam.PolicyStatement({ actions: ['ses:SendEmail'], resources: sesResources }),
+      );
+      // At most once per queued email (leases + send_started_at), so a failed minute is not retried by
+      // EventBridge; the next minute picks up what is due.
+      new events.Rule(this, 'EmailWorkerSchedule', {
+        description: 'Email notifications: send queued immediate emails',
+        schedule: events.Schedule.rate(Duration.minutes(1)),
+        targets: [
+          new targets.LambdaFunction(this.emailWorkerFunction, {
+            event: events.RuleTargetInput.fromObject({}),
+            retryAttempts: 0,
+          }),
+        ],
+      });
+      // Daily summaries of previous days; each account/day marker is claimed conditionally, so a retry or an
+      // overlapping run never sends a summary twice.
+      new events.Rule(this, 'EmailDailySummarySchedule', {
+        description: 'Email notifications: send daily summaries',
+        schedule: events.Schedule.cron({ minute: '0', hour: '7' }),
+        targets: [
+          new targets.LambdaFunction(this.emailWorkerFunction, {
+            event: events.RuleTargetInput.fromObject({ mode: 'daily_summary' }),
+            retryAttempts: 2,
+          }),
+        ],
+      });
+    }
 
     // ------------------------------------------------------------------ WebSocket API (v0.3)
     // Real-time change hints (no customer data on the socket; see backend/realtime/service.py).
@@ -1156,7 +1290,12 @@ export class PmlResources extends Construct {
     const dashboardIntegrationV3 = new HttpLambdaIntegration('DashboardIntegrationV3', this.dashboardFunction, {
       scopePermissionToRoute: false,
     });
-    for (const [method, routePath] of [...DASHBOARD_ROUTES_V3, ...DASHBOARD_ROUTES_V4, ...DASHBOARD_ROUTES_V5]) {
+    for (const [method, routePath] of [
+      ...DASHBOARD_ROUTES_V3,
+      ...DASHBOARD_ROUTES_V4,
+      ...DASHBOARD_ROUTES_V5,
+      ...DASHBOARD_ROUTES_V51,
+    ]) {
       this.httpApi.addRoutes({
         path: routePath,
         methods: [method],
@@ -1475,6 +1614,16 @@ export class PmlResources extends Construct {
       1,
       'A job maintenance step (lease expiry, deadline expiry or automatic dispatch) is failing.',
     );
+    if (this.emailWorkerFunction) {
+      alarm(
+        'EmailWorkerErrorsAlarm',
+        'email-worker-errors',
+        this.emailWorkerFunction.metricErrors({ period: fiveMinutes }),
+        0,
+        1,
+        'The email worker is failing; queued notification emails are not being sent.',
+      );
+    }
     alarm('RealtimeErrorsAlarm', 'realtime-errors', this.realtimeFunction.metricErrors({ period: fiveMinutes }), 0, 1);
 
     // Operator-facing values (CloudFormation console). Not part of amplify_outputs.json,

@@ -30,8 +30,10 @@ The app is already connected to GitHub. Check these once:
 3. **Build image** — the default Amazon Linux 2023 image works (Node 22 is selected by `amplify.yml`).
 4. **Rewrites and redirects** → *Manage redirects* → *Open text editor* → paste `deploy/amplify-rewrites.json`
    (SPA fallback: all non-file paths → `/index.html` with 200). Required for deep links like `/agents/...`.
-5. **Custom headers** → paste `deploy/amplify-custom-headers.yml` (HSTS, CSP, `frame-ancestors 'none'`, nosniff,
-   long caching for `/assets/*`).
+5. **Custom headers** → nothing to paste: `customHttp.yml` at the repository root (HSTS, report-only CSP, nosniff,
+   `X-Frame-Options: DENY`, Referrer-Policy, Permissions-Policy, long caching for `/assets/*`, `no-cache` for
+   `index.html`) is applied by Amplify Hosting on every build. Leave *Hosting → Custom headers* in the console empty
+   (or identical) so there is a single source. Details: [verification-v0.5.1.md §3](verification-v0.5.1.md#3-security-headers-rewrites-and-redirects).
 6. Optional **environment variables** (*Hosting → Environment variables*). None are secrets.
 
 | Variable | Default | Purpose |
@@ -53,6 +55,10 @@ The app is already connected to GitHub. Check these once:
 | `PML_GITHUB_DATA_RETENTION_DAYS` | 180 | Synced commits, workflow runs and checks expire after N days (7–3650) — v0.2 |
 | `PML_GITHUB_RECONCILE_HOURS` | 6 | Interval of the GitHub reconciliation schedule (1–24) — v0.2 |
 | `PML_GITHUB_PROCESSOR_MAX_CONCURRENCY` | 2 | Max concurrent GitHub processor invocations (2–50) — v0.2 |
+| `PML_EMAIL_SENDER` + `PML_EMAIL_IDENTITY_ARN` | — | Optional email notifications (v0.5.1). Both or neither: sender address (`a@x` or `Name <a@x>`) of a **verified** SES identity and that identity's ARN. Unset = email off: no email worker, no schedules, no SES permission. See [email notifications](../notifications/email.md) |
+| `PML_EMAIL_REGION` / `PML_EMAIL_CONFIGURATION_SET` | — | Optional SES region (must match the identity ARN) and configuration set (also added to the worker's `ses:SendEmail` resources) |
+| `PML_APP_BASE_URL` | — | Optional https origin for links in emails, e.g. `https://pjsmidnightlabs.com` |
+| `PML_EMAIL_HOURLY_LIMIT` / `PML_EMAIL_DAILY_LIMIT` / `PML_EMAIL_HISTORY_DAYS` | 20 / 100 / 30 | Per-account email limits and delivery-history retention |
 
 Invalid values fail the Backend phase with a clear message.
 
@@ -135,5 +141,21 @@ schedule, or use a separate test App pointing at that branch's webhook URL.
 `npm run sandbox` (`ampx sandbox`) deploys a private copy of the backend with your local AWS credentials and writes
 `frontend/amplify_outputs.json`, so `npm run dev` talks to real AWS. `npm run sandbox:delete` removes it. This creates
 billable resources. For day-to-day work without AWS, use `make dev` (local API + mock sign-in).
+
+## v0.5.1: infrastructure changes
+
+All additive; deployed by the normal Amplify build. Built and tested with CDK synth tests only — **not deployed or
+verified against AWS by this change**.
+
+| Change | Details |
+| --- | --- |
+| 28 new dashboard routes (Cognito JWT, shared dashboard integration and API-scoped permission) | Budgets (9), rule executions (2), email notifications (6) in `DASHBOARD_ROUTES_V5`; WIP limits (5) and task branches (5) in `DASHBOARD_ROUTES_V4`; `GET /v1/readiness` in `DASHBOARD_ROUTES_V51`. The HTTP API now has 274 routes (HTTP API quota: 300 per API, adjustable). |
+| Dashboard Lambda | Env `DLQ_URL`, `GITHUB_DLQ_URL`, `QA_DLQ_URL`, `INTEGRATION_DLQ_URL`, `QUEUE_URL`; `sqs:GetQueueAttributes` on the four DLQ ARNs only ([readiness](../operations/readiness.md)) |
+| Rule processor | Runs inside the existing every-minute `execution-maintenance` function (`rules.runner.run_due`); no queue or new permission |
+| Email worker (only when `PML_EMAIL_SENDER` and `PML_EMAIL_IDENTITY_ARN` are set) | Lambda `pjsmidnightlabs-prod-email-worker` (`notifications.email_worker.handler`, 256 MB, 120 s); EventBridge `rate(1 minute)` with input `{}` (no retries) and `cron(0 7 * * ? *)` with input `{"mode":"daily_summary"}` (2 retries); `ses:SendEmail` on the identity ARN (+ configuration set ARN) on this function only; platform table read/write + `BatchWriteItem`; alarm `pjsmidnightlabs-<env>-email-worker-errors`. The `PML_EMAIL_*` / `PML_APP_BASE_URL` variables are set on every function because any function that creates a notification plans its email. |
+| Hosting headers | `customHttp.yml` (repository root) replaces the manual paste of `deploy/amplify-custom-headers.yml` (now a pointer) |
+
+The `pml` stack has about 462 CloudFormation resources (471 with email configured); the CloudFormation limit is
+500 per stack, so the next large batch of routes should move to a nested stack or a separate API.
 
 Costs: [cost-estimate.md](cost-estimate.md).

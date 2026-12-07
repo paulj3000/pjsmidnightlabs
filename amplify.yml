@@ -7,7 +7,9 @@ version: 1
 #
 # Optional build environment variables (Amplify Console > Hosting > Environment variables):
 #   PML_ALARM_EMAIL, PML_ALLOWED_ORIGINS (e.g. a custom domain), PML_PRODUCTION_BRANCH (default main)
+#   PML_EMAIL_SENDER + PML_EMAIL_IDENTITY_ARN (optional SES email notifications, off when unset)
 #   and the limits documented in docs/deployment/amplify.md. None of them are secrets.
+# Hosting security/cache headers: customHttp.yml (repository root), applied by Amplify Hosting.
 backend:
   phases:
     build:

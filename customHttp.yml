@@ -1,0 +1,44 @@
+# Amplify Hosting custom headers (read from the repository root at build time).
+# Applies to every branch of the app. Source of truth for the website's security and cache headers;
+# docs/deployment/verification-v0.5.1.md section 3 explains each value and how to verify it after a deploy.
+#
+# Patterns are disjoint for Cache-Control (assets/** vs index.html) so no response gets two values.
+# Content-Security-Policy is report-only for now: violations are reported in the browser console and nothing is
+# blocked. Switch the key to Content-Security-Policy once a signed-in session (API, Cognito, realtime, avatars,
+# QA evidence uploads) shows no "[Report Only] Refused to ..." messages. frame-ancestors is ignored in report-only
+# mode; X-Frame-Options DENY is what prevents framing until then.
+customHeaders:
+  - pattern: '**/*'
+    headers:
+      - key: Strict-Transport-Security
+        value: max-age=31536000; includeSubDomains
+      - key: X-Content-Type-Options
+        value: nosniff
+      - key: X-Frame-Options
+        value: DENY
+      - key: Referrer-Policy
+        value: strict-origin-when-cross-origin
+      - key: Permissions-Policy
+        value: >-
+          accelerometer=(), autoplay=(), camera=(), display-capture=(), geolocation=(), gyroscope=(),
+          magnetometer=(), microphone=(), midi=(), payment=(), usb=(), xr-spatial-tracking=()
+      - key: Content-Security-Policy-Report-Only
+        value: >-
+          default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
+          img-src 'self' data: https://gravatar.com https://www.gravatar.com https://secure.gravatar.com;
+          font-src 'self';
+          connect-src 'self' https://*.execute-api.us-west-1.amazonaws.com
+          wss://*.execute-api.us-west-1.amazonaws.com https://cognito-idp.us-west-1.amazonaws.com
+          https://cognito-identity.us-west-1.amazonaws.com https://*.s3.amazonaws.com
+          https://*.s3.us-west-1.amazonaws.com;
+          object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'
+  # Vite content-hashed bundles: a changed file gets a new name, so they can be cached for a year.
+  - pattern: 'assets/**'
+    headers:
+      - key: Cache-Control
+        value: public, max-age=31536000, immutable
+  # The SPA shell must always be revalidated so a deploy is picked up on the next load.
+  - pattern: 'index.html'
+    headers:
+      - key: Cache-Control
+        value: no-cache
