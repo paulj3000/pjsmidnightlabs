@@ -6,12 +6,13 @@ interface Props {
   lastUpdated: Date | null;
   refreshing: boolean;
   error: Error | null;
-  onRefresh: () => void;
+  /** Unused: pages refresh themselves (live updates, with polling as the fallback). Kept so callers need not change. */
+  onRefresh?: () => void;
   intervalSeconds?: number;
 }
 
-/** Shows auto-refresh status: last successful refresh, in-flight indicator and refresh errors. */
-export function RefreshBar({ lastUpdated, refreshing, error, onRefresh, intervalSeconds = 60 }: Props) {
+/** Shows auto-refresh status: in-flight indicator, live/polling mode and refresh errors. */
+export function RefreshBar({ lastUpdated, refreshing, error, intervalSeconds = 60 }: Props) {
   const live = !!useRealtime()?.connected;
   return (
     <div className="flex flex-wrap items-center gap-x-[0.9rem] gap-y-2 text-[0.82rem]" aria-live="polite">
@@ -20,9 +21,7 @@ export function RefreshBar({ lastUpdated, refreshing, error, onRefresh, interval
           <>
             <Spinner small /> Refreshing…
           </>
-        ) : lastUpdated ? (
-          <>Updated {lastUpdated.toLocaleTimeString()}</>
-        ) : (
+        ) : lastUpdated ? null : (
           'Not loaded yet'
         )}
       </span>
@@ -39,9 +38,6 @@ export function RefreshBar({ lastUpdated, refreshing, error, onRefresh, interval
       ) : (
         <span className="text-muted">Auto-refresh every {intervalSeconds}s</span>
       )}
-      <button type="button" className="btn btn-secondary btn-sm" onClick={onRefresh} disabled={refreshing}>
-        Refresh now
-      </button>
     </div>
   );
 }

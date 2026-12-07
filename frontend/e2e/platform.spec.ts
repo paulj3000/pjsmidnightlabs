@@ -159,5 +159,6 @@ test('monitoring pages refresh automatically every 60 seconds', async ({ page, r
   await expect(page.getByText('No agents yet')).toBeVisible();
   await page.clock.fastForward(61_000);
   await expect(page.getByTestId('agent-card').filter({ hasText: 'Auto-Refresh-Agent' })).toBeVisible();
-  await expect(page.getByTestId('refresh-status')).toContainText('Updated');
+  await expect(page.getByTestId('refresh-status')).not.toContainText('Updated');
+  await expect(page.getByRole('button', { name: 'Refresh now' })).toHaveCount(0);
 });
