@@ -220,13 +220,7 @@ export interface TaskComment {
 }
 
 export type BulkAction =
-  | 'transition'
-  | 'assign'
-  | 'set_priority'
-  | 'set_milestone'
-  | 'add_labels'
-  | 'remove_labels'
-  | 'archive';
+  'transition' | 'assign' | 'set_priority' | 'set_milestone' | 'add_labels' | 'remove_labels' | 'archive';
 
 export interface BulkRequest {
   task_ids: string[];

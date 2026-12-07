@@ -394,6 +394,8 @@ export interface Defect {
   retest_result?: TestResult;
   retest_run_id?: string;
   duplicate_of?: string;
+  /** v0.4: the corrective task created from this defect (one per defect), if any. */
+  corrective_task_id?: string | null;
   tags: string[];
   metadata?: Record<string, string>;
   version: number;

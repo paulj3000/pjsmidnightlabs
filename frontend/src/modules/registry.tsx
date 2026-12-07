@@ -205,7 +205,7 @@ export const MODULES: AppModule[] = [
   },
   {
     id: 'integration',
-    label: 'Integration',
+    label: 'Reporting setup',
     to: '/integration',
     icon: '⇄',
     group: 'secondary',
