@@ -2,6 +2,12 @@
  * Remote Orchestrator dashboard API client (v0.5). See docs/orchestrator/api-contract.md §B.
  * The host-facing /v1/orchestrator/* API is never called from the browser.
  */
+import type {
+  EmailDelivery,
+  EmailProjectOverride,
+  EmailSettings,
+  EmailSettingsInput,
+} from '../types/notificationsEmail';
 import type { Notification } from '../types/platform';
 import type {
   AgentProfile,
@@ -128,6 +134,13 @@ export interface OrchestratorApi {
   ): Promise<WorkflowRule>;
   dryRunRule(ruleId: string, input: { event: Record<string, unknown> }): Promise<{ would: string[] }>;
   listRuleExecutions(ruleId: string, query: Query, signal?: AbortSignal): Page<RuleExecution>;
+  /** Executions of every rule (newest first) with per-state counts; filter by ``state`` / ``rule_id``. */
+  listAllRuleExecutions(
+    query: Query,
+    signal?: AbortSignal,
+  ): Promise<ApiResult<{ items: RuleExecution[]; counts: Record<string, number> }>>;
+  /** Put a failed or dead-lettered execution back to pending and run it (audited). */
+  retryRuleExecution(ruleId: string, executionId: string): Promise<RuleExecution>;
   /** The fixed trigger/action catalogue the rule editor offers (the backend validates against the same one). */
   getRuleCatalogue(signal?: AbortSignal): Promise<RuleCatalogue>;
   listRecommendations(query: Query, signal?: AbortSignal): Page<Recommendation>;
@@ -138,6 +151,12 @@ export interface OrchestratorApi {
   markAllNotificationsRead(): Promise<{ updated: number }>;
   getNotificationPreferences(signal?: AbortSignal): Promise<NotificationPreferences>;
   updateNotificationPreferences(input: NotificationPreferences): Promise<NotificationPreferences>;
+  getEmailSettings(signal?: AbortSignal): Promise<EmailSettings>;
+  updateEmailSettings(input: EmailSettingsInput): Promise<EmailSettings>;
+  updateEmailProject(projectId: string, input: Partial<EmailProjectOverride>): Promise<EmailSettings>;
+  resetEmailProject(projectId: string): Promise<EmailSettings>;
+  listEmailDeliveries(query: Query, signal?: AbortSignal): Page<EmailDelivery>;
+  sendTestEmail(): Promise<{ queued: boolean; delivery: string }>;
 
   getCommandCenter(projectId: string, signal?: AbortSignal): Promise<CommandCenter>;
 }
@@ -222,6 +241,9 @@ export function createOrchestratorApi(client: ApiClient): OrchestratorApi {
     dryRunRule: (ruleId, input) => send('POST', `/v1/rules/${enc(ruleId)}/dry-run`, input),
     listRuleExecutions: (ruleId, query, signal) =>
       client.request(`/v1/rules/${enc(ruleId)}/executions`, { query, signal }),
+    listAllRuleExecutions: (query, signal) => client.request('/v1/rules/executions', { query, signal }),
+    retryRuleExecution: (ruleId, executionId) =>
+      send('POST', `/v1/rules/${enc(ruleId)}/executions/${enc(executionId)}/retry`, {}),
     getRuleCatalogue: (signal) => get('/v1/rules/catalogue', signal),
     listRecommendations: (query, signal) => client.request('/v1/recommendations', { query, signal }),
     applyRecommendation: (recommendationId) =>
@@ -234,6 +256,14 @@ export function createOrchestratorApi(client: ApiClient): OrchestratorApi {
     markAllNotificationsRead: () => send('POST', '/v1/notifications/read-all', {}),
     getNotificationPreferences: (signal) => get('/v1/notifications/preferences', signal),
     updateNotificationPreferences: (input) => send('PUT', '/v1/notifications/preferences', input),
+    getEmailSettings: (signal) => get('/v1/notifications/email', signal),
+    updateEmailSettings: (input) => send('PUT', '/v1/notifications/email', input),
+    updateEmailProject: (projectId, input) =>
+      send('PUT', `/v1/notifications/email/projects/${enc(projectId)}`, input),
+    resetEmailProject: (projectId) => send('DELETE', `/v1/notifications/email/projects/${enc(projectId)}`),
+    listEmailDeliveries: (query, signal) =>
+      client.request('/v1/notifications/email/deliveries', { query, signal }),
+    sendTestEmail: () => send('POST', '/v1/notifications/email/test', {}),
 
     getCommandCenter: (projectId, signal) => get(`/v1/projects/${enc(projectId)}/command-center`, signal),
   };

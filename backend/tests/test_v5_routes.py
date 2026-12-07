@@ -123,5 +123,6 @@ def test_maintenance_handler_runs_with_an_eventbridge_event(aws):
     from execution import maintenance
 
     result = maintenance.handler({"source": "aws.events"}, None)
-    assert set(result) == {"leases", "expired", "auto_dispatch"}
+    # v0.5.1: the schedule also runs the workflow-rule processor (outbox replay, retries, reconciliation).
+    assert set(result) == {"leases", "expired", "auto_dispatch", "rules"}
     assert not any(isinstance(v, dict) and "error" in v for v in result.values())

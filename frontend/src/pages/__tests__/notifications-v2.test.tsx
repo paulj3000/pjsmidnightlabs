@@ -116,7 +116,9 @@ describe('Notifications v2', () => {
     const severity = await screen.findByLabelText('Minimum severity');
     await user.selectOptions(severity, 'warning');
     await user.click(screen.getByRole('checkbox', { name: 'Job started' }));
-    expect(screen.getByRole('checkbox', { name: /Email notifications/ })).toBeDisabled();
+    // v0.5.1: email moved to its own section (optional SES delivery); the old disabled checkbox is gone.
+    expect(screen.queryByRole('checkbox', { name: /Email notifications/ })).toBeNull();
+    expect(screen.getByText(/Email notifications are configured separately/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Save preferences' }));
     expect(updateNotificationPreferences).toHaveBeenCalledWith({
       muted_types: ['job.started'],

@@ -121,42 +121,94 @@ def record_activity(
     item["search_lc"] = " ".join(
         str(item.get(f) or "") for f in ("title", "summary", "agent_name", "repo_name", "actor")
     ).lower()[:2000]
-    if not dedupe_key:
+    outbox = _rule_outbox(account_id, item)
+    if not dedupe_key and outbox is None:
         db.platform_table().put_item(Item=item, ConditionExpression="attribute_not_exists(sk)")
-        _notify(account_id, item["type"])
-        _evaluate_rules(account_id, item)
+        _after_write(account_id, item)
         return event_id
-    guard = {
-        "pk": item["pk"],
-        "sk": "DEDUPE#" + hashlib.sha256(dedupe_key.encode("utf-8")).hexdigest()[:40],
-        "account_id": account_id,
-        "event_id": event_id,
-        "expires_at": item["expires_at"],
-    }
-    try:
-        db.dynamodb_client().transact_write_items(
-            TransactItems=[
-                {
-                    "Put": {
-                        "TableName": settings.platform_table,
-                        "Item": _attr(guard),
-                        "ConditionExpression": "attribute_not_exists(sk)",
-                    }
-                },
-                {"Put": {"TableName": settings.platform_table, "Item": _attr(item)}},
-            ]
+    puts: list[dict[str, Any]] = []
+    if dedupe_key:
+        guard = {
+            "pk": item["pk"],
+            "sk": "DEDUPE#" + hashlib.sha256(dedupe_key.encode("utf-8")).hexdigest()[:40],
+            "account_id": account_id,
+            "event_id": event_id,
+            "expires_at": item["expires_at"],
+        }
+        puts.append(
+            {
+                "Put": {
+                    "TableName": settings.platform_table,
+                    "Item": _attr(guard),
+                    "ConditionExpression": "attribute_not_exists(sk)",
+                }
+            }
         )
+    puts.append(
+        {
+            "Put": {
+                "TableName": settings.platform_table,
+                "Item": _attr(item),
+                "ConditionExpression": "attribute_not_exists(sk)",
+            }
+        }
+    )
+    if outbox is not None:
+        # Transactional outbox: the event and its pending rule work commit together (see rules.runner).
+        puts.append(
+            {
+                "Put": {
+                    "TableName": settings.platform_table,
+                    "Item": _attr(outbox),
+                    "ConditionExpression": "attribute_not_exists(sk)",
+                }
+            }
+        )
+    try:
+        db.dynamodb_client().transact_write_items(TransactItems=puts)
     except ClientError as exc:
-        if exc.response.get("Error", {}).get("Code") == "TransactionCanceledException":
+        if dedupe_key and exc.response.get("Error", {}).get("Code") == "TransactionCanceledException":
             from processor.store import _cancellation_codes
 
             codes = _cancellation_codes(exc)
             if codes and codes[0] == "ConditionalCheckFailed":
                 return None
         raise
-    _notify(account_id, item["type"])
-    _evaluate_rules(account_id, item)
+    _after_write(account_id, item)
     return event_id
+
+
+def _after_write(account_id: str, item: dict[str, Any]) -> None:
+    _notify(account_id, item["type"])
+    _derived_notifications(account_id, item)
+    _evaluate_rules(account_id, item)
+
+
+def _rule_outbox(account_id: str, item: dict[str, Any]) -> dict[str, Any] | None:
+    """The rule outbox entry to commit with this event, or None. Never raises."""
+    if item.get("origin") == "rule":
+        return None
+    try:
+        from rules import runner
+
+        return runner.outbox_item(account_id, item) if runner.needs_outbox(account_id, item) else None
+    except Exception:  # fall back to inline evaluation only
+        import logging
+
+        logging.getLogger("pml.activity").exception("rule outbox check failed")
+        return None
+
+
+def _derived_notifications(account_id: str, item: dict[str, Any]) -> None:
+    """Stored notifications derived from a few activity types (see ``notifications.from_activity``)."""
+    try:
+        from notifications.from_activity import notify_for
+
+        notify_for(account_id, item)
+    except Exception:
+        import logging
+
+        logging.getLogger("pml.activity").exception("derived notification failed")
 
 
 def _evaluate_rules(account_id: str, item: dict[str, Any]) -> None:

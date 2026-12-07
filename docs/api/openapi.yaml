@@ -3829,6 +3829,50 @@ paths:
         '200':
           $ref: '#/components/responses/OrchPage'
         '404': *id001
+  /v1/rules/executions:
+    get:
+      tags:
+      - Rules
+      summary: Executions of every rule with per-state counts (v0.5.1)
+      parameters:
+      - name: state
+        in: query
+        schema:
+          type: string
+          enum:
+          - pending
+          - processing
+          - completed
+          - failed
+          - dead_letter
+      - name: rule_id
+        in: query
+        schema:
+          type: string
+      - $ref: '#/components/parameters/Limit100'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchPage'
+        '422': *id001
+  /v1/rules/{ruleId}/executions/{executionId}/retry:
+    post:
+      tags:
+      - Rules
+      summary: Retry a failed or dead-lettered execution (user action, audited; v0.5.1)
+      parameters:
+      - $ref: '#/components/parameters/WorkflowRuleId'
+      - name: executionId
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^rux_[0-9a-z]{26}$
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchObject'
+        '404': *id001
+        '409': *id001
   /v1/recommendations:
     get:
       tags:
@@ -3930,13 +3974,127 @@ paths:
                   - critical
                 email:
                   type: boolean
-                  description: 'Email is not available in v0.5: true is 422'
+                  description: 'true is 422: email is configured with PUT /v1/notifications/email (v0.5.1)'
                 expected_version: *id003
       responses:
         '200':
           $ref: '#/components/responses/OrchObject'
         '409': *id001
         '422': *id001
+  /v1/notifications/email:
+    get:
+      tags:
+      - Notifications
+      summary: Optional email (Amazon SES) status and settings; not_configured until the owner configures SES (v0.5.1)
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchObject'
+    put:
+      tags:
+      - Notifications
+      summary: Update email settings; the recipient is the owner's verified account email, never the request (audited)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                enabled:
+                  type: boolean
+                min_severity:
+                  type: string
+                  enum:
+                  - info
+                  - warning
+                  - critical
+                types:
+                  type: array
+                  items:
+                    type: string
+                mode:
+                  type: string
+                  enum:
+                  - immediate
+                  - daily_summary
+                expected_version: *id003
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchObject'
+        '409': *id001
+        '422': *id001
+  /v1/notifications/email/projects/{projectId}:
+    put:
+      tags:
+      - Notifications
+      summary: Per-project email override (audited)
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                enabled:
+                  type: boolean
+                min_severity:
+                  type: string
+                  enum:
+                  - info
+                  - warning
+                  - critical
+                mode:
+                  type: string
+                  enum:
+                  - immediate
+                  - daily_summary
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchObject'
+        '404': *id001
+        '422': *id001
+    delete:
+      tags:
+      - Notifications
+      summary: Remove a per-project email override (audited)
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchObject'
+        '404': *id001
+  /v1/notifications/email/deliveries:
+    get:
+      tags:
+      - Notifications
+      summary: Email delivery history (TTL, default 30 days)
+      parameters:
+      - $ref: '#/components/parameters/Limit100'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchPage'
+  /v1/notifications/email/test:
+    post:
+      tags:
+      - Notifications
+      summary: Queue a test email (requires status enabled; audited)
+      responses:
+        '202':
+          $ref: '#/components/responses/OrchObject'
+        '409': *id001
   /v1/orchestrator/register:
     post:
       tags:

@@ -250,8 +250,11 @@ def test_dependency_completed_reevaluates_blocked_tasks(aws):
     runs = executions(rule["rule_id"])
     assert [r["outcome"] for r in runs] == ["applied"], runs
     assert runs[0]["result"]["unblockable_task_ids"] == [dependent["task_id"]]
-    notes = [n for n in stored(inbox()) if n["type"] == "task.blocked"]
-    assert len(notes) == 1 and notes[0]["project_id"] == pid
+    # v0.5.1: moving a task to Blocked also stores a derived ``task.blocked`` notification
+    # (notifications.from_activity); the rule's own notification is the "prerequisites complete" one.
+    blocked = [n for n in stored(inbox()) if n["type"] == "task.blocked"]
+    notes = [n for n in blocked if "prerequisites are now complete" in n["title"]]
+    assert len(blocked) == 2 and len(notes) == 1 and notes[0]["project_id"] == pid
     assert notes[0]["link"] == f"/tasks/{dependent['task_id']}?project={pid}"
     assert _task(pid, dependent["task_id"])["status"] == "blocked"  # notified, never moved by the rule
 

@@ -403,12 +403,26 @@ export interface RuleCatalogue {
   modes: Array<'recommend' | 'automatic'>;
 }
 
+export type RuleExecutionState = 'pending' | 'processing' | 'completed' | 'failed' | 'dead_letter';
+
 export interface RuleExecution {
   execution_id: string;
   rule_id: string;
   event_id: string;
   at: string;
-  outcome: 'recommended' | 'applied' | 'skipped' | 'failed';
+  /** Set once an attempt finished; absent while pending/processing. */
+  outcome?: 'recommended' | 'applied' | 'skipped' | 'failed' | null;
+  /** v0.5.1 durable execution state (records from before v0.5.1 read as ``completed``). */
+  state?: RuleExecutionState;
+  attempts?: number;
+  max_attempts?: number;
+  retry_count?: number;
+  retryable?: boolean;
+  next_attempt_at?: string | null;
+  last_error?: string | null;
+  dead_letter_reason?: 'max_attempts' | 'permanent_error' | null;
+  rule_name?: string | null;
+  event_title?: string | null;
   details?: string | null;
   event_type?: string | null;
   trigger?: string | null;

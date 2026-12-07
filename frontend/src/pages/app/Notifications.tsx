@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
+import { EmailSettingsPanel } from '../../components/notifications/EmailSettingsPanel';
 import { NOTIFICATION_SEVERITIES, NOTIFICATION_TYPES } from '../../components/orchestrator/constants';
 import { useOrchestratorOptions } from '../../components/orchestrator/useOrchestratorOptions';
 import { ExternalLink, FILTER_ROW, PageHeader } from '../../components/Platform';
@@ -175,6 +176,7 @@ export default function Notifications() {
         )}
       </section>
       <PreferencesPanel />
+      <EmailSettingsPanel />
     </div>
   );
 }
@@ -372,10 +374,9 @@ function PreferencesPanel() {
               ))}
             </div>
           </fieldset>
-          <label className="mb-3 flex items-center gap-1.5 text-[0.88rem]">
-            <input type="checkbox" checked={false} disabled readOnly />
-            Email notifications (not available yet)
-          </label>
+          <p className="mb-3 text-[0.85rem] text-muted">
+            Email notifications are configured separately, in the Email notifications section below.
+          </p>
           {saveError ? <Notice kind="error">Could not save: {errorMessage(saveError)}</Notice> : null}
           {saved && <Notice kind="success">Preferences saved.</Notice>}
           <button type="submit" className="btn btn-primary" disabled={busy}>
