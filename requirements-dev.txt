@@ -1,6 +1,7 @@
 # Development / CI dependencies (Lambda runtime dependencies are in backend/requirements.txt)
 boto3>=1.40,<2
 moto[dynamodb,sqs,s3]>=5.1,<6
+cryptography>=44 # test-only: throwaway GitHub App keys (tests, scripts/local_api.py)
 pytest>=8,<10
 pytest-cov>=6
 ruff>=0.15,<1

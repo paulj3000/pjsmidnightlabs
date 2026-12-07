@@ -17,3 +17,19 @@ test('public pages render on mobile', async ({ page }) => {
   await page.goto('/docs');
   await expect(page.getByRole('heading', { name: 'Documentation' })).toBeVisible();
 });
+
+test('v0.2 modules are reachable and usable on mobile', async ({ page }) => {
+  await registerAndSignIn(page, uniqueEmail('mobile-v02'));
+  const toggle = page.getByRole('button', { name: 'Toggle navigation' });
+  for (const name of ['Projects', 'GitHub', 'Activity', 'Settings']) {
+    await toggle.click();
+    await page
+      .getByRole('navigation', { name: 'Dashboard' })
+      .getByRole('link', { name, exact: true })
+      .click();
+    await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+    // No horizontal page overflow at phone width.
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow).toBeLessThanOrEqual(1);
+  }
+});
