@@ -27,13 +27,17 @@ import type {
   RepositorySummary,
 } from '../types/platform';
 import type { ApiClient, ApiResult } from './apiClient';
+import { createIntegrationsApi, type IntegrationsApi } from './integrationsApi';
 import { createQaApi, type QaApi } from './qaApi';
+import { createWorkApi, type WorkApi } from './workApi';
 
 export type Query = Record<string, string | number | undefined | null>;
 
 export interface PmlApi {
   /** v0.3 QA Manager. */
   qa: QaApi;
+  work: WorkApi;
+  integrations: IntegrationsApi;
   getAccount(signal?: AbortSignal): Promise<Account>;
   updateAccount(patch: { display_name?: string; preferences?: Partial<Preferences> }): Promise<Account>;
   getDashboard(query: Query, signal?: AbortSignal): Promise<DashboardSummary>;
@@ -112,6 +116,8 @@ const enc = encodeURIComponent;
 export function createApi(client: ApiClient): PmlApi {
   return {
     qa: createQaApi(client),
+    work: createWorkApi(client),
+    integrations: createIntegrationsApi(client),
     getAccount: async (signal) => (await client.request<Account>('/v1/account', { signal })).data,
     updateAccount: async (patch) =>
       (await client.request<Account>('/v1/account', { method: 'PATCH', body: patch })).data,

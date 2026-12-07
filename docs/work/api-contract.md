@@ -179,7 +179,7 @@ links: {…filtered view query strings…}}`.
 
 | Method | Path | Notes |
 | --- | --- | --- |
-| POST | `/v1/projects/{projectId}/qa/defects/{defectId}/corrective-task` | 201 new / 200 existing (`created:false`) |
+| POST | `/v1/qa/projects/{projectId}/defects/{defectId}/corrective-task` | 201 new / 200 existing (`created:false`) |
 | GET | `/v1/projects/{projectId}/tasks/{taskId}/retest` | recommendation |
 | POST | `/v1/projects/{projectId}/tasks/{taskId}/request-retest` | moves linked defect(s) to `ready_for_retest` |
 
@@ -222,7 +222,7 @@ until a user links them (PATCH lists).
 | GET | `/v1/integrations/conflicts` | conflicts: `project_id`, `status` |
 | POST | `/v1/integrations/conflicts/{conflictId}/resolve` | conflicts: `{resolution}` |
 | POST | `/v1/projects/{projectId}/tasks/{taskId}/external-actions` | external_actions |
-| POST | `/v1/projects/{projectId}/qa/defects/{defectId}/external-actions` | external_actions |
+| POST | `/v1/qa/projects/{projectId}/defects/{defectId}/external-actions` | external_actions |
 | GET | `/v1/projects/{projectId}/github-issues` | github_issues: synced issues of the project's repos + link state |
 | POST | `/v1/projects/{projectId}/tasks/import/github-issues` | github_issues: `{repo_id, numbers[]}` → tasks (deduped) |
 | HEAD/POST | `/v1/integrations/trello/webhooks/{connectionId}` | **public**, `integrations/webhook.py`, own Lambda |
