@@ -327,6 +327,24 @@ export const ORCHESTRATOR_DOCS: MarkdownHelpDoc[] = [
     load: () => import('../../../../../docs/orchestrator/budgets.md?raw'),
   },
   {
+    path: 'orchestrator/runtime-safety',
+    file: 'runtime-safety.md',
+    label: 'Runtime safety and limits',
+    title: 'Runtime safety: non-root execution, watchdog and resource limits (v0.5.1)',
+    description:
+      'Why jobs never run as root, disconnected-host cancellation, process-tree termination and local resource limits.',
+    load: () => import('../../../../../docs/orchestrator/runtime-safety.md?raw'),
+  },
+  {
+    path: 'orchestrator/concurrency',
+    file: 'concurrency.md',
+    label: 'Concurrency guarantees',
+    title: 'Concurrency guarantees and race testing (v0.5.1)',
+    description:
+      'Conditional writes for claims, leases, cancellation and dispatch, and the DynamoDB Local race suite.',
+    load: () => import('../../../../../docs/orchestrator/concurrency.md?raw'),
+  },
+  {
     path: 'orchestrator/migration',
     file: 'migration.md',
     label: 'Migration',
