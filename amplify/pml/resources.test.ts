@@ -28,7 +28,11 @@ describe('settings', () => {
     const s = loadSettings(PROD);
     expect(s.isProduction).toBe(true);
     expect(s.environment).toBe('prod');
-    expect(s.allowedOrigins).toEqual(['https://main.d1963zeeaondu0.amplifyapp.com']);
+    expect(s.allowedOrigins).toEqual([
+      'https://main.d1963zeeaondu0.amplifyapp.com',
+      'https://pjsmidnightlabs.com',
+      'https://www.pjsmidnightlabs.com',
+    ]);
   });
 
   it('treats other branches and sandboxes as non-production and allows localhost', () => {
@@ -217,7 +221,13 @@ describe('PmlResources (production)', () => {
     }
     expect(routes.map((r) => r.RouteKey)).toContain('PUT /v1/projects/{projectId}/repositories/{repoId}');
     t.hasResourceProperties('AWS::ApiGatewayV2::Api', {
-      CorsConfiguration: Match.objectLike({ AllowOrigins: ['https://main.d1963zeeaondu0.amplifyapp.com'] }),
+      CorsConfiguration: Match.objectLike({
+        AllowOrigins: [
+          'https://main.d1963zeeaondu0.amplifyapp.com',
+          'https://pjsmidnightlabs.com',
+          'https://www.pjsmidnightlabs.com',
+        ],
+      }),
     });
     t.hasResourceProperties('AWS::ApiGatewayV2::Stage', {
       StageName: '$default',

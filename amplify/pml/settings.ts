@@ -57,6 +57,9 @@ const RETENTION: Record<number, RetentionDays> = {
   365: RetentionDays.ONE_YEAR,
 };
 
+/** Custom domain of the production site (Amplify Hosting domain management). */
+export const PRODUCTION_ORIGINS = ['https://pjsmidnightlabs.com', 'https://www.pjsmidnightlabs.com'];
+
 /** Amplify turns a branch like "feature/x" into the subdomain "feature-x". */
 export function branchSubdomain(branch: string): string {
   return branch.replace(/[^A-Za-z0-9-]/g, '-');
@@ -70,6 +73,8 @@ export function loadSettings(env: Env = process.env): PmlSettings {
 
   const origins = new Set<string>();
   if (branch && appId) origins.add(`https://${branchSubdomain(branch)}.${appId}.amplifyapp.com`);
+  // The production site's custom domain (apex and www), so sign-in works on it without extra configuration.
+  if (isProduction) PRODUCTION_ORIGINS.forEach((o) => origins.add(o));
   if (!isProduction) origins.add('http://localhost:5173');
   for (const origin of (env.PML_ALLOWED_ORIGINS ?? '').split(',')) {
     const trimmed = origin.trim().replace(/\/+$/, '');
