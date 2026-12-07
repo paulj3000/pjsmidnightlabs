@@ -223,6 +223,114 @@ const DASHBOARD_ROUTES_V4: Array<[apigwv2.HttpMethod, string]> = [
   [apigwv2.HttpMethod.POST, '/v1/projects/{projectId}/tasks/import/github-issues'],
 ];
 
+/**
+ * v0.5 dashboard routes (Remote Orchestrator: execution settings, profiles, prompt templates, jobs, dispatch,
+ * logs, command center, hosts, workflow rules, recommendations, notifications v2). Served by the same dashboard
+ * function, Cognito JWT authorizer and single API-scoped Lambda permission as DASHBOARD_ROUTES_V3/V4.
+ * Literal segments win over path variables in HTTP APIs, so `GET /v1/jobs/overview`, `GET /v1/rules/catalogue`,
+ * `GET|POST /v1/hosts/enrollment-tokens`, `POST /v1/notifications/read-all` and
+ * `GET|PUT /v1/notifications/preferences` are never captured by the `{jobId}`/`{ruleId}`/`{hostId}`/
+ * `{notificationId}` routes beside them.
+ * backend/tests/test_v5_routes.py checks this list against execution.routes.V5_ROUTES.
+ */
+const DASHBOARD_ROUTES_V5: Array<[apigwv2.HttpMethod, string]> = [
+  // Execution settings (backend/execution/settings.py)
+  [apigwv2.HttpMethod.GET, '/v1/execution/settings'],
+  [apigwv2.HttpMethod.PUT, '/v1/execution/settings'],
+  [apigwv2.HttpMethod.POST, '/v1/execution/emergency-stop'],
+  [apigwv2.HttpMethod.POST, '/v1/execution/emergency-stop/clear'],
+  [apigwv2.HttpMethod.GET, '/v1/projects/{projectId}/execution-policy'],
+  [apigwv2.HttpMethod.PUT, '/v1/projects/{projectId}/execution-policy'],
+  // Agent and execution profiles (execution/profiles.py)
+  [apigwv2.HttpMethod.GET, '/v1/agent-profiles'],
+  [apigwv2.HttpMethod.POST, '/v1/agent-profiles'],
+  [apigwv2.HttpMethod.GET, '/v1/agent-profiles/{agentProfileId}'],
+  [apigwv2.HttpMethod.PATCH, '/v1/agent-profiles/{agentProfileId}'],
+  [apigwv2.HttpMethod.GET, '/v1/execution-profiles'],
+  [apigwv2.HttpMethod.POST, '/v1/execution-profiles'],
+  [apigwv2.HttpMethod.GET, '/v1/execution-profiles/{executionProfileId}'],
+  [apigwv2.HttpMethod.PATCH, '/v1/execution-profiles/{executionProfileId}'],
+  // Prompt templates (execution/prompts.py)
+  [apigwv2.HttpMethod.GET, '/v1/prompt-templates'],
+  [apigwv2.HttpMethod.POST, '/v1/prompt-templates'],
+  [apigwv2.HttpMethod.GET, '/v1/prompt-templates/{templateId}'],
+  [apigwv2.HttpMethod.PATCH, '/v1/prompt-templates/{templateId}'],
+  [apigwv2.HttpMethod.GET, '/v1/prompt-templates/{templateId}/versions'],
+  [apigwv2.HttpMethod.POST, '/v1/prompt-templates/{templateId}/render'],
+  // Jobs (execution/jobs.py)
+  [apigwv2.HttpMethod.GET, '/v1/jobs'],
+  [apigwv2.HttpMethod.GET, '/v1/jobs/overview'],
+  [apigwv2.HttpMethod.POST, '/v1/projects/{projectId}/tasks/{taskId}/jobs'],
+  [apigwv2.HttpMethod.GET, '/v1/jobs/{jobId}'],
+  [apigwv2.HttpMethod.PATCH, '/v1/jobs/{jobId}'],
+  [apigwv2.HttpMethod.POST, '/v1/jobs/{jobId}/submit'],
+  [apigwv2.HttpMethod.POST, '/v1/jobs/{jobId}/approve'],
+  [apigwv2.HttpMethod.POST, '/v1/jobs/{jobId}/reject'],
+  [apigwv2.HttpMethod.POST, '/v1/jobs/{jobId}/cancel'],
+  [apigwv2.HttpMethod.POST, '/v1/jobs/{jobId}/reschedule'],
+  [apigwv2.HttpMethod.POST, '/v1/jobs/{jobId}/retry'],
+  [apigwv2.HttpMethod.POST, '/v1/jobs/{jobId}/reconcile'],
+  [apigwv2.HttpMethod.GET, '/v1/jobs/{jobId}/history'],
+  // Dispatch (execution/dispatch.py)
+  [apigwv2.HttpMethod.POST, '/v1/jobs/{jobId}/dispatch'],
+  [apigwv2.HttpMethod.GET, '/v1/jobs/{jobId}/dispatch-preview'],
+  // Job logs (execution/logs.py)
+  [apigwv2.HttpMethod.GET, '/v1/jobs/{jobId}/events'],
+  [apigwv2.HttpMethod.GET, '/v1/jobs/{jobId}/log-download'],
+  // Command center (execution/command_center.py)
+  [apigwv2.HttpMethod.GET, '/v1/projects/{projectId}/command-center'],
+  // Host enrollment (hosts/enrollment.py)
+  [apigwv2.HttpMethod.POST, '/v1/hosts/enrollment-tokens'],
+  [apigwv2.HttpMethod.GET, '/v1/hosts/enrollment-tokens'],
+  [apigwv2.HttpMethod.DELETE, '/v1/hosts/enrollment-tokens/{tokenId}'],
+  // Hosts (hosts/hosts.py)
+  [apigwv2.HttpMethod.GET, '/v1/hosts'],
+  [apigwv2.HttpMethod.GET, '/v1/hosts/{hostId}'],
+  [apigwv2.HttpMethod.PATCH, '/v1/hosts/{hostId}'],
+  [apigwv2.HttpMethod.POST, '/v1/hosts/{hostId}/revoke-credentials'],
+  [apigwv2.HttpMethod.POST, '/v1/hosts/{hostId}/deregister'],
+  [apigwv2.HttpMethod.GET, '/v1/hosts/{hostId}/audit'],
+  [apigwv2.HttpMethod.GET, '/v1/hosts/{hostId}/worktrees'],
+  // Host health and infrastructure (hosts/health.py)
+  [apigwv2.HttpMethod.GET, '/v1/hosts/{hostId}/heartbeats'],
+  [apigwv2.HttpMethod.GET, '/v1/infrastructure/overview'],
+  // Workflow rules, recommendations and notifications v2 (rules/api.py)
+  [apigwv2.HttpMethod.GET, '/v1/rules'],
+  [apigwv2.HttpMethod.POST, '/v1/rules'],
+  [apigwv2.HttpMethod.GET, '/v1/rules/catalogue'],
+  [apigwv2.HttpMethod.GET, '/v1/rules/{ruleId}'],
+  [apigwv2.HttpMethod.PATCH, '/v1/rules/{ruleId}'],
+  [apigwv2.HttpMethod.POST, '/v1/rules/{ruleId}/dry-run'],
+  [apigwv2.HttpMethod.GET, '/v1/rules/{ruleId}/executions'],
+  [apigwv2.HttpMethod.GET, '/v1/recommendations'],
+  [apigwv2.HttpMethod.POST, '/v1/recommendations/{recommendationId}/apply'],
+  [apigwv2.HttpMethod.POST, '/v1/recommendations/{recommendationId}/dismiss'],
+  [apigwv2.HttpMethod.POST, '/v1/notifications/{notificationId}/read'],
+  [apigwv2.HttpMethod.POST, '/v1/notifications/read-all'],
+  [apigwv2.HttpMethod.GET, '/v1/notifications/preferences'],
+  [apigwv2.HttpMethod.PUT, '/v1/notifications/preferences'],
+];
+
+/**
+ * v0.5 host-facing Orchestrator API (backend/orchestrator_api/handler.py ROUTES), as route keys.
+ * No Cognito authorizer: hosts authenticate with a host credential (`pmlh_...`) or, for `register`, a
+ * single-use enrollment token, checked inside the function, which also rejects reporting API keys and Cognito
+ * tokens and enforces per-route body limits. Kept as plain route keys (not `[HttpMethod, path]` pairs) so
+ * the dashboard route checks never mistake them for dashboard routes.
+ */
+const ORCHESTRATOR_ROUTES: readonly string[] = [
+  'POST /v1/orchestrator/register',
+  'GET /v1/orchestrator/config',
+  'POST /v1/orchestrator/heartbeat',
+  'POST /v1/orchestrator/worktrees',
+  'POST /v1/orchestrator/credentials/rotate',
+  'POST /v1/orchestrator/unregister',
+  'POST /v1/orchestrator/jobs/claim',
+  'POST /v1/orchestrator/jobs/{jobId}/lease',
+  'POST /v1/orchestrator/jobs/{jobId}/events',
+  'POST /v1/orchestrator/jobs/{jobId}/complete',
+];
+
 /** DynamoDB actions on the platform table for code that reads and writes projects, activity and GitHub data. */
 const PLATFORM_RW = [
   'dynamodb:GetItem',
@@ -291,6 +399,11 @@ export class PmlResources extends Construct {
   readonly integrationReconcileFunction: lambda.Function;
   readonly integrationWebhookFunction: lambda.Function;
   readonly integrationWebhookBaseUrl: string;
+  // v0.5: Remote Orchestrator
+  readonly orchestratorApiFunction: lambda.Function;
+  readonly executionMaintenanceFunction: lambda.Function;
+  readonly hostHealthFunction: lambda.Function;
+  readonly orchestratorApiUrl: string;
 
   constructor(scope: Construct, id: string, props: PmlResourcesProps) {
     super(scope, id);
@@ -454,7 +567,10 @@ export class PmlResources extends Construct {
       receiveMessageWaitTime: Duration.seconds(20),
       encryption: sqs.QueueEncryption.SQS_MANAGED,
       enforceSSL: true,
-      deadLetterQueue: { queue: this.integrationDeadLetterQueue, maxReceiveCount: 5 },
+      deadLetterQueue: {
+        queue: this.integrationDeadLetterQueue,
+        maxReceiveCount: 5,
+      },
       removalPolicy: RemovalPolicy.DESTROY,
     });
 
@@ -480,8 +596,15 @@ export class PmlResources extends Construct {
         },
       ],
       lifecycleRules: [
-        { id: 'expire-qa-objects', prefix: 'acct/', expiration: Duration.days(s.qaEvidenceRetentionDays) },
-        { id: 'abort-incomplete-multipart-uploads', abortIncompleteMultipartUploadAfter: Duration.days(1) },
+        {
+          id: 'expire-qa-objects',
+          prefix: 'acct/',
+          expiration: Duration.days(s.qaEvidenceRetentionDays),
+        },
+        {
+          id: 'abort-incomplete-multipart-uploads',
+          abortIncompleteMultipartUploadAfter: Duration.days(1),
+        },
       ],
     });
 
@@ -795,7 +918,10 @@ export class PmlResources extends Construct {
       description: 'Consumes integration sync jobs and provider webhooks and applies them to tasks',
       memory: 512,
       timeout: 120,
-      env: { ...integrationEnv, INTEGRATION_DLQ_URL: this.integrationDeadLetterQueue.queueUrl },
+      env: {
+        ...integrationEnv,
+        INTEGRATION_DLQ_URL: this.integrationDeadLetterQueue.queueUrl,
+      },
     });
     this.platformTable.grant(this.integrationProcessorFunction, ...PLATFORM_RW, 'dynamodb:BatchGetItem');
     this.agentsTable.grant(this.integrationProcessorFunction, 'dynamodb:GetItem');
@@ -824,7 +950,11 @@ export class PmlResources extends Construct {
     new events.Rule(this, 'IntegrationReconcileSchedule', {
       description: 'Periodic integration reconciliation',
       schedule: events.Schedule.rate(Duration.hours(s.integrationReconcileHours)),
-      targets: [new targets.LambdaFunction(this.integrationReconcileFunction, { retryAttempts: 2 })],
+      targets: [
+        new targets.LambdaFunction(this.integrationReconcileFunction, {
+          retryAttempts: 2,
+        }),
+      ],
     });
 
     // Public provider webhook (Trello): authenticated by the provider signature inside the function,
@@ -837,6 +967,64 @@ export class PmlResources extends Construct {
     this.platformTable.grant(this.integrationWebhookFunction, 'dynamodb:GetItem');
     this.integrationWebhookFunction.addToRolePolicy(integrationSecretRead);
     this.integrationQueue.grant(this.integrationWebhookFunction, 'sqs:SendMessage');
+
+    // ---- v0.5: Remote Orchestrator
+    // Nothing here enables execution: remote execution, automatic dispatch and project execution are stored
+    // account/project settings that default to off (backend/execution/common.py) and no environment variable
+    // can switch them on. Job log downloads are written by the dashboard under acct/<account>/jobs/... in the
+    // private QA evidence bucket (same acct/* grants, lifecycle and pre-signed GETs as QA evidence).
+    this.dashboardFunction.addEnvironment('JOB_LOGS_BUCKET', this.qaEvidenceBucket.bucketName);
+
+    // Host-facing Orchestrator API: host credential / enrollment-token auth and body limits are enforced in
+    // code. Platform table only (host keys, hosts, jobs, leases, job logs, activity, notifications); worktree
+    // reports replace a host's worktree items in batches. No agents table, S3, queue or secret access.
+    this.orchestratorApiFunction = makeFunction('OrchestratorApiFunction', 'orchestrator-api', {
+      handler: 'orchestrator_api.handler.handler',
+      description: '/v1/orchestrator/* - host-credential authenticated API for enrolled orchestrator hosts',
+      memory: 512,
+      timeout: 15,
+    });
+    this.platformTable.grant(
+      this.orchestratorApiFunction,
+      ...PLATFORM_RW,
+      'dynamodb:BatchGetItem',
+      'dynamodb:BatchWriteItem',
+    );
+
+    // Scheduled every minute: lease expiry, waiting-job expiry and automatic dispatch (which only acts when
+    // both the account and the project enabled it; both default to off).
+    this.executionMaintenanceFunction = makeFunction('ExecutionMaintenanceFunction', 'execution-maintenance', {
+      handler: 'execution.maintenance.handler',
+      description: 'Scheduled: expires job leases and waiting jobs, runs opted-in automatic dispatch',
+      timeout: 60,
+    });
+    this.platformTable.grant(this.executionMaintenanceFunction, ...PLATFORM_RW);
+    // Scheduled every minute: marks hosts whose heartbeat is older than the account's offline threshold.
+    this.hostHealthFunction = makeFunction('HostHealthFunction', 'host-health', {
+      handler: 'hosts.health_schedule.handler',
+      description: 'Scheduled: marks hosts offline when their heartbeat is stale',
+      timeout: 60,
+    });
+    this.platformTable.grant(this.hostHealthFunction, ...PLATFORM_RW);
+    // Bounded, idempotent runs (conditional writes): a failed run is simply repeated a minute later.
+    new events.Rule(this, 'ExecutionMaintenanceSchedule', {
+      description: 'Remote Orchestrator maintenance (lease and deadline expiry, opted-in automatic dispatch)',
+      schedule: events.Schedule.rate(Duration.minutes(1)),
+      targets: [
+        new targets.LambdaFunction(this.executionMaintenanceFunction, {
+          retryAttempts: 0,
+        }),
+      ],
+    });
+    new events.Rule(this, 'HostHealthSchedule', {
+      description: 'Remote Orchestrator host offline evaluation',
+      schedule: events.Schedule.rate(Duration.minutes(1)),
+      targets: [
+        new targets.LambdaFunction(this.hostHealthFunction, {
+          retryAttempts: 0,
+        }),
+      ],
+    });
 
     // ------------------------------------------------------------------ WebSocket API (v0.3)
     // Real-time change hints (no customer data on the socket; see backend/realtime/service.py).
@@ -874,6 +1062,9 @@ export class PmlResources extends Construct {
       this.githubProcessorFunction,
       this.qaProcessorFunction,
       this.integrationProcessorFunction,
+      this.orchestratorApiFunction,
+      this.executionMaintenanceFunction,
+      this.hostHealthFunction,
     ]) {
       fn.addEnvironment('REALTIME_ENDPOINT', realtimeStage.callbackUrl);
       this.webSocketApi.grantManageConnections(fn);
@@ -912,7 +1103,10 @@ export class PmlResources extends Construct {
       httpApi: this.httpApi,
       stageName: '$default',
       autoDeploy: true,
-      throttle: { rateLimit: s.apiThrottleRateLimit, burstLimit: s.apiThrottleBurstLimit },
+      throttle: {
+        rateLimit: s.apiThrottleRateLimit,
+        burstLimit: s.apiThrottleBurstLimit,
+      },
     });
     (stage.node.defaultChild as apigwv2.CfnStage).accessLogSettings = {
       destinationArn: accessLogs.logGroupArn,
@@ -962,7 +1156,7 @@ export class PmlResources extends Construct {
     const dashboardIntegrationV3 = new HttpLambdaIntegration('DashboardIntegrationV3', this.dashboardFunction, {
       scopePermissionToRoute: false,
     });
-    for (const [method, routePath] of [...DASHBOARD_ROUTES_V3, ...DASHBOARD_ROUTES_V4]) {
+    for (const [method, routePath] of [...DASHBOARD_ROUTES_V3, ...DASHBOARD_ROUTES_V4, ...DASHBOARD_ROUTES_V5]) {
       this.httpApi.addRoutes({
         path: routePath,
         methods: [method],
@@ -986,12 +1180,40 @@ export class PmlResources extends Construct {
       ThrottlingRateLimit: s.integrationWebhookRateLimit,
       ThrottlingBurstLimit: s.integrationWebhookBurstLimit,
     };
-    (stage.node.defaultChild as apigwv2.CfnStage).routeSettings = {
+    const routeSettings: Record<string, typeof webhookThrottle> = {
       [`HEAD ${integrationWebhookPath}`]: webhookThrottle,
       [`POST ${integrationWebhookPath}`]: webhookThrottle,
     };
     // Route settings may only name routes that already exist.
     for (const route of integrationWebhookRoutes) stage.node.addDependency(route);
+
+    // v0.5: host-facing Orchestrator API. No Cognito authorizer (hosts never hold dashboard tokens); the
+    // function authenticates every request with the host credential, or the enrollment token for register.
+    // One integration with an API-scoped permission, like the dashboard routes.
+    const orchestratorIntegration = new HttpLambdaIntegration(
+      'OrchestratorApiIntegration',
+      this.orchestratorApiFunction,
+      {
+        scopePermissionToRoute: false,
+      },
+    );
+    const orchestratorThrottle = {
+      ThrottlingRateLimit: s.orchestratorApiRateLimit,
+      ThrottlingBurstLimit: s.orchestratorApiBurstLimit,
+    };
+    for (const routeKey of ORCHESTRATOR_ROUTES) {
+      const [method, routePath] = routeKey.split(' ');
+      const created = this.httpApi.addRoutes({
+        path: routePath,
+        methods: [method as apigwv2.HttpMethod],
+        integration: orchestratorIntegration,
+        authorizer: new apigwv2.HttpNoneAuthorizer(),
+      });
+      for (const route of created) stage.node.addDependency(route);
+      routeSettings[routeKey] = orchestratorThrottle;
+    }
+    (stage.node.defaultChild as apigwv2.CfnStage).routeSettings = routeSettings;
+    this.orchestratorApiUrl = `${this.httpApi.apiEndpoint}/v1/orchestrator`;
     this.integrationWebhookBaseUrl = this.httpApi.apiEndpoint;
     // Callback URLs registered with Trello: <base>/v1/integrations/trello/webhooks/<connectionId>.
     for (const fn of [this.dashboardFunction, this.integrationProcessorFunction]) {
@@ -1034,7 +1256,10 @@ export class PmlResources extends Construct {
     alarm(
       'DeadLetterQueueAlarm',
       'dlq-not-empty',
-      this.deadLetterQueue.metricApproximateNumberOfMessagesVisible({ period: fiveMinutes, statistic: 'Maximum' }),
+      this.deadLetterQueue.metricApproximateNumberOfMessagesVisible({
+        period: fiveMinutes,
+        statistic: 'Maximum',
+      }),
       0,
       1,
       'Reports have been dead-lettered and need investigation.',
@@ -1042,7 +1267,10 @@ export class PmlResources extends Construct {
     alarm(
       'QueueAgeAlarm',
       'queue-backlog',
-      this.queue.metricApproximateAgeOfOldestMessage({ period: fiveMinutes, statistic: 'Maximum' }),
+      this.queue.metricApproximateAgeOfOldestMessage({
+        period: fiveMinutes,
+        statistic: 'Maximum',
+      }),
       300,
       2,
       'Oldest queued report is older than 5 minutes (processing is falling behind).',
@@ -1199,9 +1427,53 @@ export class PmlResources extends Construct {
     alarm(
       'IntegrationReconcileErrorsAlarm',
       'integration-reconcile-errors',
-      this.integrationReconcileFunction.metricErrors({ period: Duration.hours(1) }),
+      this.integrationReconcileFunction.metricErrors({
+        period: Duration.hours(1),
+      }),
       0,
       1,
+    );
+    // ---- v0.5: Remote Orchestrator
+    alarm(
+      'OrchestratorApiErrorsAlarm',
+      'orchestrator-api-errors',
+      this.orchestratorApiFunction.metricErrors({ period: fiveMinutes }),
+      0,
+      1,
+      'The host-facing Orchestrator API function is failing; hosts cannot heartbeat, claim or report.',
+    );
+    alarm(
+      'ExecutionMaintenanceErrorsAlarm',
+      'execution-maintenance-errors',
+      this.executionMaintenanceFunction.metricErrors({ period: fiveMinutes }),
+      0,
+      1,
+      'Job maintenance is failing; expired leases and deadlines are not being processed.',
+    );
+    alarm(
+      'HostHealthErrorsAlarm',
+      'host-health-errors',
+      this.hostHealthFunction.metricErrors({ period: fiveMinutes }),
+      0,
+      1,
+      'Host health evaluation is failing; offline hosts are not being detected.',
+    );
+    // maintenance.run() isolates its steps (one failing step must not stop the others), so a failing step
+    // is a logged error rather than a function error.
+    const maintenanceStepFailures = new logs.MetricFilter(this, 'ExecutionMaintenanceStepFailures', {
+      logGroup: this.executionMaintenanceFunction.logGroup,
+      metricNamespace: 'PjsMidnightLabs',
+      metricName: `ExecutionMaintenanceStepFailures-${s.environment}`,
+      filterPattern: logs.FilterPattern.stringValue('$.message', '=', 'maintenance step failed'),
+      metricValue: '1',
+    });
+    alarm(
+      'ExecutionMaintenanceStepFailuresAlarm',
+      'execution-maintenance-step-failures',
+      maintenanceStepFailures.metric({ period: fiveMinutes, statistic: 'Sum' }),
+      0,
+      1,
+      'A job maintenance step (lease expiry, deadline expiry or automatic dispatch) is failing.',
     );
     alarm('RealtimeErrorsAlarm', 'realtime-errors', this.realtimeFunction.metricErrors({ period: fiveMinutes }), 0, 1);
 
@@ -1230,6 +1502,7 @@ export class PmlResources extends Construct {
       IntegrationSyncDeadLetterQueueUrl: this.integrationDeadLetterQueue.queueUrl,
       IntegrationWebhookUrl: `${this.integrationWebhookBaseUrl}/v1/integrations/trello/webhooks/{connectionId}`,
       IntegrationSecretPrefix: `${s.integrationSecretPrefix}/integrations/`,
+      OrchestratorApiUrl: this.orchestratorApiUrl,
     };
     for (const [key, value] of Object.entries(outputs)) {
       new CfnOutput(this, key, { value });

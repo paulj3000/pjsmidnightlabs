@@ -227,8 +227,9 @@ describe('PmlResources (production)', () => {
       .map((r) => r.Properties as { RouteKey: string; AuthorizationType: string })
       .filter((r) => !r.RouteKey.startsWith('$'));
     // 40 v0.1/v0.2 routes + 64 v0.3 dashboard routes + 2 QA ingestion routes
-    // + 61 v0.4 dashboard routes + 2 integration webhook routes (HEAD and POST).
-    expect(routes).toHaveLength(169);
+    // + 61 v0.4 dashboard routes + 2 integration webhook routes (HEAD and POST)
+    // + 64 v0.5 dashboard routes + 10 host-facing Orchestrator API routes.
+    expect(routes).toHaveLength(243);
     const open = new Set([
       'POST /v1/report',
       'POST /v1/github/webhook',
@@ -237,8 +238,9 @@ describe('PmlResources (production)', () => {
       'HEAD /v1/integrations/trello/webhooks/{connectionId}',
       'POST /v1/integrations/trello/webhooks/{connectionId}',
     ]);
+    const isOpen = (key: string) => open.has(key) || key.split(' ')[1].startsWith('/v1/orchestrator/');
     for (const route of routes) {
-      expect(route.AuthorizationType).toBe(open.has(route.RouteKey) ? 'NONE' : 'JWT');
+      expect(route.AuthorizationType, route.RouteKey).toBe(isOpen(route.RouteKey) ? 'NONE' : 'JWT');
     }
     expect(routes.map((r) => r.RouteKey)).toContain('PUT /v1/projects/{projectId}/repositories/{repoId}');
     t.hasResourceProperties('AWS::ApiGatewayV2::Api', {
@@ -258,7 +260,7 @@ describe('PmlResources (production)', () => {
   });
 
   it('creates the alarms routed to an SNS topic with the e-mail subscription', () => {
-    t.resourceCountIs('AWS::CloudWatch::Alarm', 20);
+    t.resourceCountIs('AWS::CloudWatch::Alarm', 24);
     t.hasResourceProperties('AWS::CloudWatch::Alarm', { AlarmName: 'pjsmidnightlabs-prod-dlq-not-empty' });
     t.hasResourceProperties('AWS::CloudWatch::Alarm', { AlarmName: 'pjsmidnightlabs-prod-github-dlq-not-empty' });
     t.hasResourceProperties('AWS::Logs::MetricFilter', {
@@ -683,6 +685,194 @@ describe('PmlResources (production)', () => {
     });
   });
 
+  // ---------------------------------------------------------------- v0.5: Remote Orchestrator
+  const routeList = () =>
+    Object.values(t.findResources('AWS::ApiGatewayV2::Route')).map(
+      (r) => r.Properties as { RouteKey: string; AuthorizationType: string; AuthorizerId?: unknown; Target: unknown },
+    );
+  const ORCHESTRATOR_KEYS = [
+    'POST /v1/orchestrator/register',
+    'GET /v1/orchestrator/config',
+    'POST /v1/orchestrator/heartbeat',
+    'POST /v1/orchestrator/worktrees',
+    'POST /v1/orchestrator/credentials/rotate',
+    'POST /v1/orchestrator/unregister',
+    'POST /v1/orchestrator/jobs/claim',
+    'POST /v1/orchestrator/jobs/{jobId}/lease',
+    'POST /v1/orchestrator/jobs/{jobId}/events',
+    'POST /v1/orchestrator/jobs/{jobId}/complete',
+  ];
+
+  it('serves the Orchestrator API without any authorizer, on its own function, throttled per route', () => {
+    const orchestrator = routeList().filter((r) => r.RouteKey.includes(' /v1/orchestrator/'));
+    expect(orchestrator.map((r) => r.RouteKey).sort()).toEqual([...ORCHESTRATOR_KEYS].sort());
+    const targets = new Set(orchestrator.map((r) => JSON.stringify(r.Target)));
+    expect(targets.size).toBe(1);
+    for (const route of orchestrator) {
+      expect(route.AuthorizationType, route.RouteKey).toBe('NONE');
+      expect(route.AuthorizerId, route.RouteKey).toBeUndefined();
+    }
+    // The orchestrator integration is not the dashboard integration.
+    const dashboardTarget = JSON.stringify(routeList().find((r) => r.RouteKey === 'GET /v1/jobs')!.Target);
+    expect(targets.has(dashboardTarget)).toBe(false);
+    const throttle = { ThrottlingRateLimit: 20, ThrottlingBurstLimit: 40 };
+    t.hasResourceProperties('AWS::ApiGatewayV2::Stage', {
+      StageName: '$default',
+      RouteSettings: Object.fromEntries(ORCHESTRATOR_KEYS.map((k) => [k, throttle])),
+    });
+    // Trello webhook throttles are kept.
+    t.hasResourceProperties('AWS::ApiGatewayV2::Stage', {
+      RouteSettings: Match.objectLike({
+        'POST /v1/integrations/trello/webhooks/{connectionId}': { ThrottlingRateLimit: 20, ThrottlingBurstLimit: 40 },
+      }),
+    });
+    const fn = functionByHandler('orchestrator_api.handler.handler') as ReturnType<typeof functionByHandler> & {
+      FunctionName: string;
+    };
+    expect(fn.FunctionName).toBe('pjsmidnightlabs-prod-orchestrator-api');
+    // Only one API-scoped invoke permission for all orchestrator routes.
+    const permissions = Object.values(t.findResources('AWS::Lambda::Permission')).filter((p) =>
+      JSON.stringify(p.Properties.FunctionName).includes('PmlOrchestratorApiFunction'),
+    );
+    expect(permissions).toHaveLength(1);
+    expect(permissions[0].Properties.Principal).toBe('apigateway.amazonaws.com');
+  });
+
+  it('makes the route throttle configurable', () => {
+    const custom = synth({ ...PROD, PML_ORCHESTRATOR_API_RATE_LIMIT: '7', PML_ORCHESTRATOR_API_BURST_LIMIT: '9' });
+    custom.hasResourceProperties('AWS::ApiGatewayV2::Stage', {
+      RouteSettings: Match.objectLike({
+        'POST /v1/orchestrator/jobs/claim': { ThrottlingRateLimit: 7, ThrottlingBurstLimit: 9 },
+      }),
+    });
+    expect(() => loadSettings({ PML_ORCHESTRATOR_API_RATE_LIMIT: '0' })).toThrow(/PML_ORCHESTRATOR_API_RATE_LIMIT/);
+  });
+
+  it('registers every v0.5 dashboard route behind Cognito, literal routes beside their parameter routes', () => {
+    const byKey = new Map(routeList().map((r) => [r.RouteKey, r]));
+    for (const key of [
+      'GET /v1/jobs/overview',
+      'GET /v1/jobs/{jobId}',
+      'GET /v1/rules/catalogue',
+      'GET /v1/rules/{ruleId}',
+      'GET /v1/hosts/enrollment-tokens',
+      'POST /v1/hosts/enrollment-tokens',
+      'GET /v1/hosts/{hostId}',
+      'POST /v1/notifications/read-all',
+      'GET /v1/notifications/preferences',
+      'PUT /v1/notifications/preferences',
+      'POST /v1/notifications/{notificationId}/read',
+      'PUT /v1/execution/settings',
+      'POST /v1/execution/emergency-stop',
+    ]) {
+      expect(byKey.get(key)?.AuthorizationType, key).toBe('JWT');
+    }
+    const dashboardFn = functionByHandler('dashboard.handler.handler');
+    expect(JSON.stringify(dashboardFn.Environment.Variables.JOB_LOGS_BUCKET)).toContain('PmlQaEvidenceBucket');
+  });
+
+  it('runs maintenance and host health every minute with platform-table-only access', () => {
+    for (const [handler, prefix, schedule] of [
+      ['execution.maintenance.handler', 'ExecutionMaintenanceFunction', 'ExecutionMaintenanceSchedule'],
+      ['hosts.health_schedule.handler', 'HostHealthFunction', 'HostHealthSchedule'],
+    ]) {
+      t.hasResourceProperties('AWS::Lambda::Function', { Handler: handler, Runtime: 'python3.13', Timeout: 60 });
+      t.hasResourceProperties('AWS::Events::Rule', {
+        ScheduleExpression: 'rate(1 minute)',
+        State: 'ENABLED',
+        Targets: [
+          Match.objectLike({
+            Arn: { 'Fn::GetAtt': [Match.stringLikeRegexp(`^Pml${prefix}`), 'Arn'] },
+            RetryPolicy: { MaximumRetryAttempts: 0 },
+          }),
+        ],
+      });
+      expect(Object.keys(t.findResources('AWS::Events::Rule')).some((id) => id.startsWith(`Pml${schedule}`))).toBe(
+        true,
+      );
+    }
+  });
+
+  it('limits the orchestrator, maintenance and health roles to the platform table and real-time hints', () => {
+    const cases: Array<[string, string[]]> = [
+      [
+        'PmlOrchestratorApiFunctionServiceRoleDefaultPolicy',
+        [
+          'dynamodb:GetItem',
+          'dynamodb:PutItem',
+          'dynamodb:UpdateItem',
+          'dynamodb:DeleteItem',
+          'dynamodb:Query',
+          'dynamodb:BatchGetItem',
+          'dynamodb:BatchWriteItem',
+        ],
+      ],
+      [
+        'PmlExecutionMaintenanceFunctionServiceRoleDefaultPolicy',
+        ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:UpdateItem', 'dynamodb:DeleteItem', 'dynamodb:Query'],
+      ],
+      [
+        'PmlHostHealthFunctionServiceRoleDefaultPolicy',
+        ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:UpdateItem', 'dynamodb:DeleteItem', 'dynamodb:Query'],
+      ],
+    ];
+    for (const [prefix, actions] of cases) {
+      const statements = statementsOf(prefix);
+      expect(statements, prefix).toHaveLength(2);
+      const dynamo = statements.find((st) => [st.Action].flat().some((a) => a.startsWith('dynamodb:')))!;
+      expect([dynamo.Action].flat().sort()).toEqual([...actions].sort());
+      // The platform table and its indexes (gsi1) only: never another table, never a wildcard.
+      const resources = [dynamo.Resource].flat();
+      expect(resources).toHaveLength(2);
+      expect(JSON.stringify(resources[0])).toMatch(/^\{"Fn::GetAtt":\["PmlPlatformTable[0-9A-F]+","Arn"\]\}$/);
+      expect(JSON.stringify(resources[1])).toContain('/index/*');
+      expect(JSON.stringify(resources[1])).toContain('PmlPlatformTable');
+      const other = statements.find((st) => st !== dynamo)!;
+      expect(other.Action).toBe('execute-api:ManageConnections');
+      const doc = JSON.stringify(statements);
+      for (const denied of [
+        'dynamodb:Scan',
+        'dynamodb:*',
+        'secretsmanager:',
+        's3:',
+        'sqs:',
+        'PmlAgentsTable',
+        'PmlAccountsTable',
+        'PmlApiKeysTable',
+        'PmlMessagesTable',
+      ]) {
+        expect(doc, `${prefix} ${denied}`).not.toContain(denied);
+      }
+      for (const st of statements) {
+        for (const resource of [st.Resource].flat()) expect(resource).not.toBe('*');
+      }
+    }
+    for (const handler of [
+      'orchestrator_api.handler.handler',
+      'execution.maintenance.handler',
+      'hosts.health_schedule.handler',
+    ]) {
+      const variables = functionByHandler(handler).Environment.Variables;
+      expect(JSON.stringify(variables.REALTIME_ENDPOINT)).toMatch(/https:\/\/.*execute-api.*\/prod/);
+      // Infrastructure never switches execution on: those are account/project settings, off by default.
+      expect(Object.keys(variables).filter((k) => /EXECUTION|DISPATCH/.test(k))).toEqual([]);
+    }
+  });
+
+  it('alarms on Orchestrator API, maintenance and host health failures', () => {
+    for (const name of [
+      'orchestrator-api-errors',
+      'execution-maintenance-errors',
+      'execution-maintenance-step-failures',
+      'host-health-errors',
+    ]) {
+      t.hasResourceProperties('AWS::CloudWatch::Alarm', { AlarmName: `pjsmidnightlabs-prod-${name}` });
+    }
+    t.hasResourceProperties('AWS::Logs::MetricFilter', {
+      FilterPattern: Match.stringLikeRegexp('maintenance step failed'),
+    });
+  });
+
   it('exposes the QA report and real-time URLs as outputs', () => {
     const outputs = t.toJSON().Outputs as Record<string, { Value: unknown }>;
     const key = (name: string) => Object.keys(outputs).find((k) => k.startsWith(`Pml${name}`));
@@ -693,6 +883,7 @@ describe('PmlResources (production)', () => {
     expect(JSON.stringify(outputs[key('IntegrationWebhookUrl')!].Value)).toContain('/v1/integrations/trello/webhooks/');
     expect(key('IntegrationSyncQueueUrl')).toBeDefined();
     expect(key('IntegrationSyncDeadLetterQueueUrl')).toBeDefined();
+    expect(JSON.stringify(outputs[key('OrchestratorApiUrl')!].Value)).toContain('/v1/orchestrator');
   });
 });
 

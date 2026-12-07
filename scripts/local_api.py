@@ -34,7 +34,21 @@ end-to-end without an AWS account.
   redirect only works locally: ``TRELLO_API_URL`` is ignored outside the ``local``
   and ``test`` environments (``shared.config``). Use ``--no-fake-trello`` to disable.
 
-Usage:  python scripts/local_api.py [--port 8787] [--no-fake-github] [--no-fake-trello]
+* Remote Orchestrator (v0.5): ``/v1/orchestrator/*`` runs ``orchestrator_api.handler`` WITHOUT dev auth,
+  exactly as in AWS (no Cognito authorizer): the handler itself authenticates the host credential, or the
+  enrollment token for ``register``, and rejects dev/Cognito tokens and reporting API keys. A background
+  thread runs the scheduled jobs every ``--maintenance-interval`` seconds (default 5; 0 disables):
+  ``execution.maintenance.run`` (lease/deadline expiry, opted-in automatic dispatch) and
+  ``hosts.health.evaluate_hosts`` (offline detection). Requests and maintenance never run concurrently.
+  Job log downloads are served from the in-memory S3 through a local ``/__local_s3_get/`` URL.
+  Execution stays off until you enable it on the website (account, project and host), as in production.
+  To demo the whole lifecycle with a SIMULATED host (no AI, no real repository), create an enrollment token
+  under Hosts -> Add host, save it to a file, and run ``scripts/simulate_host.py`` (see its docstring):
+
+      umask 077; echo "<token>" > /tmp/pml-token
+      python scripts/simulate_host.py --token-file /tmp/pml-token --repository demo-org/web
+
+Usage:  python scripts/local_api.py [--port 8787] [--no-fake-github] [--no-fake-trello] [--maintenance-interval 5]
 """
 
 from __future__ import annotations
@@ -45,6 +59,8 @@ import json
 import os
 import re
 import sys
+import threading
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit
@@ -73,6 +89,12 @@ QA_BUCKET = "pml-local-qa-evidence"
 LOCAL_WEBHOOK_SECRET = "local-webhook-secret-0123456789"
 DEMO_INSTALLATION = 1001
 DEMO_CODE = "local-dev-code"
+LOCAL_S3_GET_PREFIX = "/__local_s3_get/"
+JOB_LOG_KEY = re.compile(r"^acct/[\w-]+/jobs/[\w-]+/export/log-[0-9a-z]{26}\.txt$")
+ORCHESTRATOR_PREFIX = "/v1/orchestrator/"
+ORCHESTRATOR_MAX_BODY = 3 * 1024 * 1024  # above the largest route limit, so the handler answers 413 itself
+# One request or one maintenance run at a time (moto's in-memory backends are not thread-safe).
+LOCK = threading.Lock()
 INTEGRATION_WEBHOOK_PATH = re.compile(r"^/v1/integrations/trello/webhooks/(?P<connectionId>[^/]+)$")
 # Credentials accepted by the SIMULATED Trello only (local development; never valid anywhere else).
 SIMULATED_TRELLO = {
@@ -95,6 +117,44 @@ def dashboard_routes() -> list[tuple[str, str, str]]:
     # Like API Gateway HTTP APIs, a literal segment wins over a path variable at the same position
     # (e.g. GET /v1/integrations/conflicts before GET /v1/integrations/{connectionId}).
     return sorted(routes, key=lambda r: [seg.startswith("{") for seg in r[2].split(" ", 1)[1].split("/")])
+
+
+def orchestrator_routes() -> list[tuple[str, str, str]]:
+    """(method, path regex, route key) for every host-facing Orchestrator API route."""
+    from orchestrator_api.handler import ROUTES
+
+    routes = []
+    for route_key in ROUTES:
+        method, path = route_key.split(" ", 1)
+        routes.append((method, re.sub(r"\{(\w+)\}", r"(?P<\1>[^/]+)", path), route_key))
+    return sorted(routes, key=lambda r: [seg.startswith("{") for seg in r[2].split(" ", 1)[1].split("/")])
+
+
+def run_maintenance() -> dict:
+    """One run of the scheduled jobs (EventBridge every minute in AWS)."""
+    from execution import maintenance
+    from hosts import health
+
+    with LOCK:
+        result = {"maintenance": maintenance.run(), "health": health.evaluate_hosts()}
+    return result
+
+
+def start_maintenance_thread(interval: float) -> threading.Thread | None:
+    if interval <= 0:
+        return None
+
+    def loop() -> None:
+        while True:
+            time.sleep(interval)
+            try:
+                run_maintenance()
+            except Exception as exc:  # keep the dev server alive; never log data
+                sys.stderr.write(f"maintenance run failed: {type(exc).__name__}\n")
+
+    thread = threading.Thread(target=loop, name="pml-local-maintenance", daemon=True)
+    thread.start()
+    return thread
 
 
 def install_fake_github(port: int):
@@ -199,9 +259,11 @@ def build_app():
     region = os.environ["AWS_DEFAULT_REGION"]
     boto3.client("s3").create_bucket(Bucket=QA_BUCKET, CreateBucketConfiguration={"LocationConstraint": region})
     os.environ["QA_EVIDENCE_BUCKET"] = QA_BUCKET
+    os.environ["JOB_LOGS_BUCKET"] = QA_BUCKET  # as in AWS: job log exports live in the QA evidence bucket
     create_tables(boto3.client("dynamodb"), get_settings())
     from integrations import processor as integration_processor
     from integrations import webhook as integration_webhook
+    from orchestrator_api import handler as orchestrator_api
     from qa import ingest as qa_ingest
     from qa import processor as qa_processor
 
@@ -232,6 +294,7 @@ def build_app():
         "qa_ingest": qa_ingest,
         "webhook": webhook,
         "integration_webhook": integration_webhook,
+        "orchestrator_api": orchestrator_api,
         "drain": drain,
     }
 
@@ -277,6 +340,7 @@ def store_local_upload(content_type: str, raw: bytes) -> tuple[int, str]:
 class Handler(BaseHTTPRequestHandler):
     app: dict = {}
     routes: list[tuple[str, str, str]] = []
+    orchestrator_routes: list[tuple[str, str, str]] = []
     fake_github = None
     server_version = "pml-local"
 
@@ -328,17 +392,58 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def _handle(self):
+        with LOCK:
+            self._handle_locked()
+
+    def _local_log_download(self, parts) -> None:
+        """Serve a job log export from the in-memory S3 (stands in for the pre-signed S3 GET)."""
+        import boto3
+        from botocore.exceptions import ClientError
+
+        key = parts.path[len(LOCAL_S3_GET_PREFIX) :]
+        if not JOB_LOG_KEY.fullmatch(key):
+            return self._send(404, "")
+        try:
+            obj = boto3.client("s3").get_object(Bucket=QA_BUCKET, Key=key)
+        except ClientError:
+            return self._send(404, "")
+        body = obj["Body"].read().decode("utf-8", "replace")
+        name = key.rsplit("/", 3)[1]
+        headers = {
+            "Content-Type": "text/plain; charset=utf-8",
+            "Content-Disposition": f'attachment; filename="{name}-log.txt"',
+        }
+        return self._send(200, body, headers)
+
+    def _orchestrator(self, parts, event: dict) -> None:
+        """Host-facing API: no dev auth (the handler authenticates host credentials / enrollment tokens)."""
+        for method, pattern, route_key in self.orchestrator_routes:
+            match = re.fullmatch(pattern, parts.path)
+            if method == self.command and match:
+                event["routeKey"] = route_key
+                event["pathParameters"] = match.groupdict() or None
+                resp = self.app["orchestrator_api"].handler(event, None)
+                return self._send(resp["statusCode"], resp["body"], resp.get("headers"))
+        return self._send(404, json.dumps({"message": "Not Found"}), {"Content-Type": "application/json"})
+
+    def _handle_locked(self):
         dashboard, ingestion, drain = self.app["dashboard"], self.app["ingestion"], self.app["drain"]
         parts = urlsplit(self.path)
         if self.command == "GET" and parts.path.startswith(FAKE_PREFIX):
             return self._fake_github_page(parts)
+        if self.command == "GET" and parts.path.startswith(LOCAL_S3_GET_PREFIX):
+            return self._local_log_download(parts)
         length = int(self.headers.get("Content-Length") or 0)
         if self.command == "POST" and parts.path == f"{LOCAL_S3_PREFIX}{QA_BUCKET}":
             if length > 50 * 1024 * 1024:
                 return self._send(413, "")
             status, message = store_local_upload(self.headers.get("Content-Type", ""), self.rfile.read(length))
             return self._send(status, message)
-        body = self.rfile.read(min(length, 1_048_576)).decode("utf-8", "replace") if length else None
+        orchestrator = parts.path.startswith(ORCHESTRATOR_PREFIX)
+        if orchestrator and length > ORCHESTRATOR_MAX_BODY:
+            return self._send(413, json.dumps({"message": "Request Entity Too Large"}))
+        cap = ORCHESTRATOR_MAX_BODY if orchestrator else 1_048_576
+        body = self.rfile.read(min(length, cap)).decode("utf-8", "replace") if length else None
         headers = {k.lower(): v for k, v in self.headers.items()}
         query = dict(parse_qsl(parts.query)) or None
         event = {
@@ -350,6 +455,8 @@ class Handler(BaseHTTPRequestHandler):
             "isBase64Encoded": False,
             "requestContext": {"requestId": "local", "http": {"method": self.command, "path": parts.path}},
         }
+        if orchestrator:
+            return self._orchestrator(parts, event)
         if self.command == "POST" and parts.path == "/v1/report":
             event["routeKey"] = "POST /v1/report"
             resp = ingestion.handler(event, None)
@@ -407,6 +514,13 @@ class Handler(BaseHTTPRequestHandler):
                     }
                 }
                 resp = dashboard.handler(event, None)
+                if route_key == "GET /v1/jobs/{jobId}/log-download" and resp["statusCode"] == 200:
+                    payload = json.loads(resp["body"])
+                    key = urlsplit(payload["data"]["url"]).path.lstrip("/")
+                    key = key[len(QA_BUCKET) + 1 :] if key.startswith(f"{QA_BUCKET}/") else key
+                    host = self.headers.get("Host", "127.0.0.1")
+                    payload["data"]["url"] = f"http://{host}{LOCAL_S3_GET_PREFIX}{key}"
+                    resp["body"] = json.dumps(payload)
                 if self.command != "GET":
                     drain()  # simulate the queue consumers (GitHub syncs/purges, integration syncs)
                 return self._send(resp["statusCode"], resp["body"], resp["headers"])
@@ -420,6 +534,12 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=8787)
     parser.add_argument("--no-fake-github", action="store_true", help="leave the GitHub App unconfigured")
     parser.add_argument("--no-fake-trello", action="store_true", help="do not simulate the Trello API")
+    parser.add_argument(
+        "--maintenance-interval",
+        type=float,
+        default=5.0,
+        help="seconds between runs of job maintenance and host health (0 disables; AWS runs them every minute)",
+    )
     args = parser.parse_args()
     # Trello webhook callback URLs point at this server (served by integrations.webhook, as in AWS).
     os.environ["INTEGRATION_WEBHOOK_BASE_URL"] = f"http://127.0.0.1:{args.port}"
@@ -430,6 +550,7 @@ def main() -> None:
             Handler.fake_github = install_fake_github(args.port)
         Handler.app = build_app()
         Handler.routes = dashboard_routes()
+        Handler.orchestrator_routes = orchestrator_routes()
         if not args.no_fake_trello:
             fake_trello = install_fake_trello()
             webhook_handler = Handler.app["integration_webhook"].handler
@@ -448,6 +569,8 @@ def main() -> None:
             print("  Connect Trello with these simulated credentials:")
             for field, value in SIMULATED_TRELLO.items():
                 print(f"    {field}: {value}")
+        if start_maintenance_thread(args.maintenance_interval):
+            print(f"Job maintenance and host health run every {args.maintenance_interval:g}s.")
         server = HTTPServer(("127.0.0.1", args.port), Handler)
         print(f"Pjs Midnight Labs local API on http://127.0.0.1:{args.port} (in-memory AWS; data is not persisted)")
         with contextlib.suppress(KeyboardInterrupt):

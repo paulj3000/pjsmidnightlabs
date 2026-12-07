@@ -48,6 +48,11 @@ export interface PmlSettings {
   /** Route-level throttle on the public provider webhook (requests per second / burst). */
   integrationWebhookRateLimit: number;
   integrationWebhookBurstLimit: number;
+  // v0.5: Remote Orchestrator (host-facing API). Nothing here enables execution: remote execution,
+  // automatic dispatch and per-project execution are account/project settings that default to off.
+  /** Route-level throttle on each host-facing `/v1/orchestrator/*` route (requests per second / burst). */
+  orchestratorApiRateLimit: number;
+  orchestratorApiBurstLimit: number;
 }
 
 type Env = Record<string, string | undefined>;
@@ -142,5 +147,7 @@ export function loadSettings(env: Env = process.env): PmlSettings {
     integrationReconcileHours: int(env, 'PML_INTEGRATION_RECONCILE_HOURS', 1, 1, 24),
     integrationWebhookRateLimit: int(env, 'PML_INTEGRATION_WEBHOOK_RATE_LIMIT', 20, 1, 1000),
     integrationWebhookBurstLimit: int(env, 'PML_INTEGRATION_WEBHOOK_BURST_LIMIT', 40, 1, 2000),
+    orchestratorApiRateLimit: int(env, 'PML_ORCHESTRATOR_API_RATE_LIMIT', 20, 1, 1000),
+    orchestratorApiBurstLimit: int(env, 'PML_ORCHESTRATOR_API_BURST_LIMIT', 40, 1, 2000),
   };
 }
