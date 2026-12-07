@@ -11,7 +11,14 @@ from pml_orchestrator.providers.custom import CustomAdapter
 from pml_orchestrator.providers.simulated import SimulatedAdapter
 from pml_orchestrator.safety import SafetyError
 
-__all__ = ["CommandContext", "ProviderAdapter", "ProviderStatus", "adapter_for_job", "all_adapters"]
+__all__ = [
+    "CommandContext",
+    "ProviderAdapter",
+    "ProviderStatus",
+    "adapter_for_job",
+    "all_adapters",
+    "provider_statuses",
+]
 
 _BUILTIN = {
     "claude_code": ClaudeCodeAdapter,
@@ -19,6 +26,7 @@ _BUILTIN = {
     "copilot_cli": CopilotAdapter,
     "simulated": SimulatedAdapter,
 }
+PROVIDER_NAMES = (*_BUILTIN, "custom")
 
 
 def all_adapters(config: Config) -> list[ProviderAdapter]:
@@ -29,16 +37,31 @@ def all_adapters(config: Config) -> list[ProviderAdapter]:
     return adapters
 
 
-def provider_statuses(config: Config) -> list[ProviderStatus]:
-    statuses = [cls(config.provider(name)).detect() for name, cls in _BUILTIN.items()]
-    if config.custom_adapters:
+def provider_statuses(
+    config: Config, *, only: str | None = None, check_auth: bool | None = None, fresh_auth: bool = False
+) -> list[ProviderStatus]:
+    """Detect every provider (or ``only`` one). Runs ``--version`` and, when asked, official auth status commands.
+
+    ``check_auth=None`` follows each provider's local ``check_auth`` setting (heartbeats); ``True`` forces it
+    (``doctor --check-auth``). Never starts a prompt or a job.
+    """
+    statuses = [
+        cls(config.provider(name)).detect(check_auth=check_auth, fresh_auth=fresh_auth)
+        for name, cls in _BUILTIN.items()
+        if only in (None, name)
+    ]
+    if config.custom_adapters and only in (None, "custom"):
         found = [CustomAdapter(c).detect() for c in config.custom_adapters.values()]
+        available = any(s.available for s in found)
+        caps = dict(found[0].capabilities)
+        caps.update({"installed": available, "execution_available": available, "version": None})
         statuses.append(
             ProviderStatus(
                 provider="custom",
-                available=any(s.available for s in found),
+                available=available,
                 enabled=True,
                 detail=f"{len(found)} local adapter(s)",
+                capabilities=caps,
             )
         )
     return statuses

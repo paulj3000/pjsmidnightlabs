@@ -6,12 +6,15 @@ command string, never adds permission-bypass options, and refuses parameters it 
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
 import shutil
 import subprocess
-from dataclasses import dataclass
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from typing import Any
 
 from pml_orchestrator.config import ProviderConfig
@@ -32,29 +35,95 @@ def fact_version(raw: str | None) -> str | None:
     return match.group(0)[:64] if match else None
 
 
+AUTH_STATES = ("authenticated", "unauthenticated", "unknown")
+COST_ENFORCEMENT_KINDS = ("provider_reported", "estimated", "subscription", "unknown")
+USAGE_REPORTING_KINDS = ("tokens_and_cost", "tokens", "none", "unknown")
+CANCELLATION_KINDS = ("process_group", "none")
+ISOLATION_KINDS = ("provider_sandbox", "none")
+EVENT_KINDS = ("progress", "warning", "error", "completion", "usage")
+PROBE_TIMEOUT_SECONDS = 15
+AUTH_CACHE_SECONDS = 3600
+_MAX_EVENT_TEXT = 300
+# (provider, binary path) -> (monotonic time, AuthResult). Auth checks start a process; heartbeats reuse results.
+_AUTH_CACHE: dict[tuple[str, str], tuple[float, AuthResult]] = {}
+
+
+def version_tuple(raw: str | None) -> tuple[int, ...] | None:
+    """``"2.1.41 (Claude Code)"`` → ``(2, 1, 41)``; ``None`` when no dotted version is present."""
+    token = fact_version(raw)
+    if not token:
+        return None
+    return tuple(int(p) for p in token.split("-", 1)[0].split("."))
+
+
+@dataclass
+class AuthResult:
+    """Result of an official, non-interactive authentication status command. Never holds command output."""
+
+    status: str = "unknown"  # one of AUTH_STATES
+    billing: str | None = None  # "subscription" | "api" | None (unknown) — coarse, never an identity
+    detail: str = "not checked"
+
+
+@dataclass
+class ProbeResult:
+    returncode: int
+    stdout: str
+    stderr: str
+
+
 @dataclass
 class ProviderStatus:
     provider: str
     available: bool
     version: str | None = None
-    authenticated: bool | None = None  # None = unknown (no documented non-interactive check)
+    authenticated: bool | None = None  # None = unknown (no documented non-interactive check, or not checked)
     enabled: bool = False
     verified: bool = True
     detail: str | None = None
+    auth_status: str = "unknown"
+    auth_detail: str | None = None
+    capabilities: dict[str, Any] = field(default_factory=dict)
 
     def to_fact(self) -> dict[str, Any]:
-        return {
+        fact: dict[str, Any] = {
             "provider": self.provider,
             "available": self.available,
             "version": fact_version(self.version),
             "authenticated": self.authenticated,
         }
+        if self.capabilities:
+            fact["capabilities"] = dict(self.capabilities)
+        return fact
 
 
 @dataclass
 class CommandContext:
     worktree: str
     prompt_path: str
+    # From the job assignment's ``limits.max_cost_usd`` (optional). Adapters whose CLI enforces a spending cap
+    # itself pass it on (Claude Code: ``--max-budget-usd``); others ignore it.
+    max_cost_usd: float | None = None
+
+
+def _short(text: Any, limit: int = _MAX_EVENT_TEXT) -> str:
+    return redact_text(str(text))[:limit]
+
+
+def json_event(line: str) -> dict[str, Any] | None:
+    """A JSON object line, else ``None`` (plain text, partial lines and non-object JSON are not events)."""
+    line = line.strip()
+    if not line.startswith("{"):
+        return None
+    try:
+        event = json.loads(line)
+    except ValueError:
+        return None
+    return event if isinstance(event, dict) else None
+
+
+def _int(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
 
 
 class ProviderAdapter:
@@ -63,9 +132,18 @@ class ProviderAdapter:
     supported_params: frozenset[str] = frozenset()
     supports_unattended = True
     verified = True
+    # Capability metadata (reported to the server, shown on the host page). Values come from the provider's
+    # documentation as recorded in docs/orchestrator/provider-cli-verification.md — not from real runs.
+    usage_reporting = "unknown"
+    live_usage = False  # usage is reported while the job runs (not only at the end)
+    cost_enforcement = "unknown"
+    cancellation = "process_group"  # the Orchestrator stops the agent's whole process group
+    resource_isolation = "none"  # provider-native sandbox; host-level isolation is reported separately
 
     def __init__(self, config: ProviderConfig | None = None) -> None:
         self.config = config or ProviderConfig(name=self.name)
+        self.usage: dict[str, Any] = {}
+        self.usage_callback: Callable[[dict[str, Any]], None] | None = None
 
     @property
     def templates(self) -> tuple[str, ...]:
@@ -81,29 +159,81 @@ class ProviderAdapter:
             return binary if os.path.isfile(binary) and os.access(binary, os.X_OK) else None
         return shutil.which(binary)
 
-    def version(self) -> str | None:
+    def probe(self, args: list[str]) -> ProbeResult | None:
+        """Run ``<binary> <args>`` for a diagnostic (version / auth status only — never a prompt or a job).
+
+        stdin is closed (no interactive prompt can wait for input), no shell, minimal environment, short timeout.
+        """
         path = self.binary_path()
         if not path:
             return None
+        argv = [path, *args]
+        check_argv_safe(argv)
         try:
             out = subprocess.run(
-                [path, "--version"],
+                argv,
+                stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,
-                timeout=15,
+                timeout=PROBE_TIMEOUT_SECONDS,
                 shell=False,
                 env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": os.environ.get("HOME", "/"), "LANG": "C"},
                 check=False,
             )
-        except (OSError, subprocess.SubprocessError):
+        except (OSError, subprocess.SubprocessError, ValueError):
             return None
-        line = (out.stdout or out.stderr or "").strip().splitlines()
+        return ProbeResult(out.returncode, out.stdout or "", out.stderr or "")
+
+    def version(self) -> str | None:
+        res = self.probe(["--version"])
+        if res is None:
+            return None
+        line = (res.stdout or res.stderr or "").strip().splitlines()
         return redact_text(line[0])[:100] if line else None
 
-    def auth_status(self) -> bool | None:
-        return None
+    def check_auth(self, version: str | None) -> AuthResult:
+        """Provider-specific official auth status command. The default: no documented check → unknown."""
+        return AuthResult(detail="no documented non-interactive authentication check")
 
-    def detect(self) -> ProviderStatus:
+    def auth_status(self, version: str | None = None, *, fresh: bool = False) -> AuthResult:
+        path = self.binary_path()
+        if not path:
+            return AuthResult(detail="program not found")
+        key = (self.name, path)
+        cached = _AUTH_CACHE.get(key)
+        if cached and not fresh and time.monotonic() - cached[0] < AUTH_CACHE_SECONDS:
+            return cached[1]
+        result = self.check_auth(version)
+        _AUTH_CACHE[key] = (time.monotonic(), result)
+        return result
+
+    def execution_available(self, installed: bool) -> bool:
+        return bool(installed and self.config.enabled and self.supports_unattended)
+
+    def capabilities(self, *, installed: bool, version: str | None, auth: AuthResult) -> dict[str, Any]:
+        cost = self.cost_enforcement
+        if auth.billing == "subscription":
+            cost = "subscription"
+        return {
+            "installed": installed,
+            "enabled": self.config.enabled,
+            "verified": self.verified,
+            "version": fact_version(version),
+            "auth_status": auth.status,
+            "execution_available": self.execution_available(installed),
+            "cost_enforcement": cost,
+            "usage_reporting": self.usage_reporting,
+            "live_usage": self.live_usage,
+            "cancellation": self.cancellation,
+            "resource_isolation": self.resource_isolation,
+        }
+
+    def detect(self, *, check_auth: bool | None = None, fresh_auth: bool = False) -> ProviderStatus:
+        """Availability, version and (only when asked, or enabled locally) authentication status.
+
+        ``check_auth=None`` follows the local ``check_auth`` setting. Only ``--version`` and documented auth status
+        commands are run; a prompt or a job is never started here.
+        """
         path = self.binary_path()
         status = ProviderStatus(
             provider=self.name,
@@ -111,14 +241,41 @@ class ProviderAdapter:
             enabled=self.config.enabled,
             verified=self.verified,
         )
+        auth = AuthResult()
         if not self.config.enabled:
             status.detail = "disabled in local configuration"
         elif not path:
             status.detail = "program not found"
         else:
             status.version = self.version()
-            status.authenticated = self.auth_status()
+            want_auth = self.config.check_auth if check_auth is None else check_auth
+            if want_auth:
+                auth = self.auth_status(status.version, fresh=fresh_auth)
+        status.auth_status = auth.status
+        status.auth_detail = auth.detail
+        status.authenticated = {"authenticated": True, "unauthenticated": False}.get(auth.status)
+        status.capabilities = self.capabilities(installed=bool(path), version=status.version, auth=auth)
         return status
+
+    # ------------------------------------------------------------------ live events
+
+    def parse_event(self, line: str) -> dict[str, Any] | None:
+        """Classify one stdout line: ``{kind: progress|warning|error|completion|usage, message?, usage?}``.
+
+        ``usage`` (when present) is the cumulative provider-reported usage so far, in the lease-renewal
+        ``usage.provider_reported`` shape. The adapter instance keeps state for one job; ``usage_callback`` (if
+        set) is called whenever the cumulative usage changes. Never raises; ``None`` for blank lines.
+        """
+        return {"kind": "progress"} if line.strip() else None
+
+    def _set_usage(self, usage: dict[str, Any]) -> dict[str, Any]:
+        usage = {k: v for k, v in usage.items() if isinstance(v, int | float) and not isinstance(v, bool)}
+        if usage != self.usage:
+            self.usage = usage
+            if self.usage_callback is not None:
+                with contextlib.suppress(Exception):
+                    self.usage_callback(dict(usage))
+        return dict(self.usage)
 
     # ------------------------------------------------------------------ commands
 

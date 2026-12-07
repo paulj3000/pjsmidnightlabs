@@ -8,12 +8,16 @@ Claude Code execution was performed for this release**; the adapter is tested by
 ## What the Orchestrator runs
 
 ```
-claude -p --output-format stream-json --verbose [--max-turns N] [--model M] [--allowedTools T1,T2] [--permission-mode acceptEdits]
+claude -p --output-format stream-json --verbose [--max-turns N] [--model M] [--allowedTools T1,T2] [--permission-mode acceptEdits] [--max-budget-usd X]
 ```
 
 * `-p` (print mode, non-interactive). The prompt is written to **stdin**, never placed on the command line.
 * `--output-format stream-json --verbose` — the final `result` event provides the summary and, when reported, cost and
   token usage (stored as `usage.provider_reported`).
+* `--max-budget-usd X` (v0.5.1) is added when the job's limits carry `max_cost_usd` and `pass_budget_limit` is not
+  turned off locally. Claude Code checks it against its **client-side cost estimate**, which can differ from your
+  bill, and spend can pass the cap — it is a provider-side brake, not exact monetary enforcement. Needs Claude Code
+  2.0.28 or newer (`doctor` warns on older versions).
 * `--max-turns`, `--model`, `--allowedTools` come from the job's execution profile and are accepted only if the local
   configuration allows them.
 * `--permission-mode acceptEdits` is added **only** when `permission_mode = "acceptEdits"` is set locally; otherwise
@@ -35,6 +39,8 @@ allowed_models = []               # model names a job may request; empty = provi
 allowed_tools = ["Read", "Edit", "Write", "Glob", "Grep"]   # tools a job may pre-approve with --allowedTools
 permission_mode = "default"       # "default" (flag omitted) or "acceptEdits"
 max_turns_limit = 50
+check_auth = false                # true: run 'claude auth status' for heartbeats (cached for an hour)
+pass_budget_limit = true          # pass a job's max_cost_usd as --max-budget-usd
 ```
 
 Model names are whatever your Claude Code installation accepts; this documentation deliberately names none. Leave
@@ -60,13 +66,36 @@ repositories you let agents work on.
 ## Authentication
 
 Log in to Claude Code on the host as the Orchestrator user before enabling the provider (run `claude` once
-interactively, or configure an API key in that user's environment/settings according to the Claude Code
-documentation). The Orchestrator never handles these credentials. No documented non-interactive authentication check
-was confirmed, so the host reports authentication as **unknown**; a missing login shows up as a failed job.
+interactively and sign in, or `claude auth login`, or configure an API key according to the Claude Code
+documentation). The Orchestrator never handles these credentials and never reads credential files.
 
-`claude --version` is used for availability and version reporting.
+Authentication status comes only from the documented `claude auth status` command (JSON output, exit 0 when logged in,
+1 when not; Claude Code 2.1.41 or newer). It runs only when you ask:
+
+```bash
+pml-orchestrator doctor --provider claude_code --check-auth
+```
+
+or, for heartbeats, with `check_auth = true` (result cached for an hour). Otherwise — and on older versions — the host
+reports authentication as **unknown**. Only the exit code and the documented `authMethod` value are used (to tell a
+subscription login from API billing); the output is never logged or sent. `claude --version` is used for availability
+and version reporting. Neither command starts a prompt.
+
+Note: the probe runs with a minimal environment (`PATH`, `HOME`, `LANG`). If you authenticate through an environment
+variable that only the job environment receives, the probe can report "not logged in" while jobs work.
+
+## Live events and usage
+
+While a job runs, each stream-json line is classified (`parse_event`): `system/api_retry`, `permission_denied`,
+warning-level `informational` messages and `rate_limit_event` warnings become **warnings**; assistant errors and
+rejected rate limits become **errors**; `result` is the **completion**. Token usage is summed from assistant messages
+while the job runs (deduplicated by message id) and replaced by the result's `modelUsage` totals at the end. Cost
+(`total_cost_usd`) arrives only with the result and is a client-side estimate. See
+[provider CLI verification](provider-cli-verification.md).
 
 ## Costs
 
-Every job consumes provider usage on the account Claude Code is logged into. `max_cost_usd` on agent profiles is
-recorded but not enforced in v0.5. Use the provider's own spending limits and keep `max_turns` low.
+Every job consumes provider usage on the account Claude Code is logged into. In v0.5.1 a job's `max_cost_usd` is passed
+as `--max-budget-usd` (an estimate-based cap enforced by Claude Code itself; spend can exceed it) and the reported cost
+is shown as an estimate. With a subscription login the reported figure does not correspond to a per-job charge. Keep
+using the provider's own spending limits and keep `max_turns` low.

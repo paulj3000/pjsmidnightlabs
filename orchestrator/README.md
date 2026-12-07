@@ -15,6 +15,10 @@ the Orchestrator builds the argv list locally from its own configuration.
 
 ## Install (virtual environment)
 
+Recommended: `bash orchestrator/install/install.sh --api-url https://<api-host> [--mode monitoring|hybrid|managed] [--systemd]`
+(user-level, no sudo, execution stays disabled; `install/uninstall.sh` removes it). See
+`docs/orchestrator/installation.md`. Manual steps:
+
 ```bash
 python3 -m venv ~/.local/share/pml-orchestrator/venv
 ~/.local/share/pml-orchestrator/venv/bin/pip install ./orchestrator          # from a checkout of this repository

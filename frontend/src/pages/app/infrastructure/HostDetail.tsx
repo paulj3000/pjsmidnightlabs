@@ -12,6 +12,7 @@ import {
   formatMb,
 } from '../../../components/infrastructure/InfraKit';
 import { agentProfileLink, jobLink } from '../../../components/infrastructure/links';
+import { ProviderCapabilities } from '../../../components/infrastructure/ProviderCapabilities';
 import { Pager } from '../../../components/Pager';
 import { PageHeader } from '../../../components/Platform';
 import { RefreshBar } from '../../../components/RefreshBar';
@@ -243,6 +244,7 @@ function OverviewTab({ host }: { host: Host }) {
                     Authentication:{' '}
                     {p.authenticated == null ? 'unknown' : p.authenticated ? 'signed in' : 'not signed in'}
                   </span>
+                  <ProviderCapabilities capabilities={p.capabilities} />
                 </li>
               ))}
             </ul>

@@ -45,9 +45,43 @@ The Orchestrator supports three operation modes:
 The Orchestrator never stops, attaches to, signals or modifies tmux sessions, `claude`/`codex` processes, worktrees or
 branches it did not create.
 
+### Take stock first: `pml-orchestrator migrate` (v0.5.1)
+
+```bash
+pml-orchestrator migrate          # or --json
+```
+
+A **read-only** report of what already runs on this machine and how the Orchestrator would coexist with it:
+
+* tmux sessions (`tmux list-sessions`, names only) and `claude` / `codex` / `copilot` processes (`ps`);
+* other Python processes whose script name contains "orchestrator" — your existing orchestrator, for example — shown
+  as pid and script **base name** only (never the full command line, which can contain paths or secrets);
+* git worktrees of the repositories in your configuration that the Orchestrator did **not** create
+  (`git worktree list`), e.g. worktrees your scripts or you made by hand;
+* the recommended operation mode (`monitoring` while anything else is running) and the suggested next steps.
+
+Nothing is stopped, attached to, signalled, moved, pruned or modified — not even the worktree list. The Orchestrator
+only ever cleans up worktrees it recorded as its own, and only through `pml-orchestrator worktrees cleanup`.
+
+### Existing Python orchestrators, tmux sessions and manual worktrees
+
+* **Keep them running.** Install with `install.sh --mode monitoring` (the default). The new service reports host
+  facts and lists your tmux sessions and agent processes as conflicts on the host page; it never claims a job.
+* **Separate directories.** Give the Orchestrator its own `worktree_root` (e.g. `~/pml-worktrees/<repo>`) that your
+  scripts never use. It creates one new worktree and branch per job there and never reuses, removes or resets a
+  worktree or branch it did not create (a job targeting a branch that is checked out elsewhere is refused).
+* **Same user, separate state.** The Orchestrator keeps its state under `~/.local/state/pml-orchestrator`; it does not
+  read or write your old orchestrator's files, queues or status JSON.
+* **One switch at a time.** Move to `hybrid` for one agent profile, then `managed`. Each step still needs
+  `execution.enabled = true` in the local configuration **and** execution enabled on the website.
+* **Retire the old setup yourself** (its systemd units, cron entries, tmux scripts and worktrees). The uninstaller
+  and the Orchestrator never touch them.
+
 ### Suggested path
 
-1. **Monitor** — install alongside the existing setup in `monitoring` mode. Optionally forward the presence of
+1. **Monitor** — install alongside the existing setup in `monitoring` mode
+   (`orchestrator/install/install.sh --mode monitoring`, see [installation](installation.md)) and run
+   `pml-orchestrator migrate`. Optionally forward the presence of
    existing sessions as agent heartbeats through the reporting SDK (`[monitoring] forward_status = true`, a reporting
    API key in a 0600 file). Check host facts, heartbeats and the conflicts list.
 2. **Hybrid** — create one agent profile for new work, list it under `[agents]`, add a repository entry with its own

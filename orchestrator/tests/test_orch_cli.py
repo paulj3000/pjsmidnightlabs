@@ -152,3 +152,25 @@ def test_start_refuses_root_with_execution(cfg_file, monkeypatch, capsys):
 def test_worktrees_cleanup_refuses_unknown_path(cfg_file, git_repo, capsys):
     assert cli.main(["--config", str(cfg_file), "worktrees", "cleanup", git_repo["path"]]) == 1
     assert "never touched" in capsys.readouterr().out
+
+
+def test_doctor_reports_server_version_and_capabilities(cfg_file, fake_api, tmp_path, capsys):
+    _register(cfg_file, fake_api, tmp_path)
+    capsys.readouterr()
+    cli.main(["--config", str(cfg_file), "--json", "doctor"])
+    checks = {c["check"]: c for c in json.loads(capsys.readouterr().out)}
+    assert checks["server version"]["status"] == "ok" and "0.5.0" in checks["server version"]["detail"]
+    assert "cost: provider_reported" in checks["provider simulated capabilities"]["detail"]
+    # registration carries the additive capability facts (accepted by the fake server's strict validation)
+    facts = cli._registration_facts(cli.load_config(cfg_file))
+    assert all("capabilities" in p for p in facts["providers"])
+
+
+def test_migrate_is_read_only(cfg_file, monkeypatch, capsys):
+    from pml_orchestrator import migration
+
+    monkeypatch.setattr(migration, "_run", lambda argv: "legacy\n" if argv[0] == "tmux" else "")
+    monkeypatch.setattr(migration, "other_orchestrator_processes", lambda: [])
+    assert cli.main(["--config", str(cfg_file), "migrate"]) == 0
+    out = capsys.readouterr().out
+    assert "read-only" in out and "legacy" in out and "recommended: monitoring" in out

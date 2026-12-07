@@ -3,6 +3,8 @@
  * Credentials (host keys, enrollment tokens) appear only in the one-time creation responses.
  */
 
+import type { ProviderCapabilities } from './providerCapabilities';
+
 export type HostStatus = 'online' | 'delayed' | 'offline' | 'busy' | 'maintenance' | 'disabled' | 'unknown';
 export type OperationMode = 'monitoring' | 'managed' | 'hybrid';
 export type ProviderId = 'claude_code' | 'codex' | 'copilot_cli' | 'custom' | 'simulated';
@@ -90,6 +92,8 @@ export interface ProviderStatus {
   available: boolean;
   version?: string | null;
   authenticated?: boolean | null;
+  /** v0.5.1 hosts: capability facts (absent for older hosts). */
+  capabilities?: ProviderCapabilities | null;
 }
 
 export interface Host {

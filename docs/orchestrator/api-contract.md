@@ -40,6 +40,7 @@ Host facts (register / heartbeat): `{hostname, display_name?, os, os_version, ar
 memory_mb, disk_total_mb, disk_free_mb, orchestrator_version, providers: [{provider, available, version?,
 authenticated?: true|false|null}], operation_mode, local_execution_enabled, max_concurrent, tags?}`.
 Never sent: usernames, home paths, environment variables, file listings, IP addresses. Provider `version` is a short token (`2.1.0`); the server reduces a raw `--version` line to its version token (or drops it).
+v0.5.1 adds an optional `capabilities` object per provider (`installed, enabled, verified, version, auth_status: authenticated|unauthenticated|unknown, execution_available, cost_enforcement: provider_reported|estimated|subscription|unknown, usage_reporting: tokens_and_cost|tokens|none|unknown, live_usage, cancellation: process_group|none, resource_isolation: provider_sandbox|none`); the server keeps known keys with valid values and drops anything else (never a 422). A v0.5.1 host needs a v0.5.1 server (a v0.5.0 server rejects the new key). See [provider CLI verification](provider-cli-verification.md).
 
 Heartbeat `cancel_job_ids`: reported jobs the host must stop — cancel requested / emergency stop on a job leased to it, or a job it no longer owns (no longer leased, leased to another host or under another lease id). `WorktreeReport`: `{worktree_id ([A-Za-z0-9][A-Za-z0-9._-]{0,127}), repository_ref, branch?, head_sha?, dirty, stale, job_id?, owner: orchestrator|owner}` (≤200 per request; the server stamps the report time).
 

@@ -36,8 +36,10 @@ from pml_orchestrator.credentials import (
     save_credential,
 )
 from pml_orchestrator.executor import build_env
-from pml_orchestrator.migration import describe_mode, detect_conflicts
-from pml_orchestrator.providers import CommandContext, adapter_for_job, provider_statuses
+from pml_orchestrator.migration import describe_mode, detect_conflicts, migration_plan
+from pml_orchestrator.providers import PROVIDER_NAMES, CommandContext, adapter_for_job, provider_statuses
+from pml_orchestrator.providers.base import version_tuple
+from pml_orchestrator.providers.claude_code import MAX_BUDGET_MIN_VERSION
 from pml_orchestrator.redact import redact_text
 from pml_orchestrator.resources import host_facts, is_wsl
 from pml_orchestrator.runner import JobRejected, validate_assignment
@@ -324,18 +326,17 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     if cred and reachable:
         try:
             client.max_retries = 0
-            client.get_config()
+            server_config = client.get_config()
             checks.append(_check("api authentication", "ok", "host credential accepted"))
+            checks.append(version_compatibility_check(server_config))
         except ApiError as exc:
             checks.append(_check("api authentication", "fail", f"{exc.status} {exc.code}"))
-    for s in provider_statuses(cfg):
-        if not s.enabled:
-            checks.append(_check(f"provider {s.provider}", "info", "disabled"))
-            continue
-        label = s.version or s.detail or "unknown version"
-        auth = {True: "authenticated", False: "not authenticated", None: "authentication unknown"}[s.authenticated]
-        extra = "" if s.verified else " (UNVERIFIED adapter)"
-        checks.append(_check(f"provider {s.provider}", "ok" if s.available else "fail", f"{label}; {auth}{extra}"))
+    else:
+        checks.append(_check("server version", "info", "not checked (needs a registered host and a reachable API)"))
+    checks += provider_checks(cfg, only=args.provider, check_auth=args.check_auth)
+    if args.provider:
+        _print_checks(args, checks)
+        return 1 if any(c["status"] == "fail" for c in checks) else 0
     try:
         git_version = _cmd_output(["git", "--version"])
         checks.append(_check("git", "ok", git_version))
@@ -360,6 +361,64 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         )
     _print_checks(args, checks)
     return 1 if any(c["status"] == "fail" for c in checks) else 0
+
+
+def version_compatibility_check(server_config: Any) -> dict[str, str]:
+    """Compare this Orchestrator's version with the server's ``min_orchestrator_version`` (HostConfig)."""
+    minimum = server_config.get("min_orchestrator_version") if isinstance(server_config, dict) else None
+    local, required = version_tuple(__version__), version_tuple(minimum if isinstance(minimum, str) else None)
+    if required is None or local is None:
+        return _check("server version", "warn", "the server did not report a minimum Orchestrator version")
+    if local < required:
+        return _check(
+            "server version",
+            "fail",
+            f"Orchestrator {__version__} is older than the server minimum {minimum}; upgrade (see installation docs)",
+        )
+    return _check("server version", "ok", f"Orchestrator {__version__} >= server minimum {minimum}")
+
+
+def provider_checks(cfg: Config, *, only: str | None = None, check_auth: bool = False) -> list[dict[str, str]]:
+    """Doctor lines for providers. Runs only ``--version`` and (with ``check_auth``) official auth status
+    commands; never a prompt or a job."""
+    checks: list[dict[str, str]] = []
+    for s in provider_statuses(cfg, only=only, check_auth=True if check_auth else None, fresh_auth=check_auth):
+        name = f"provider {s.provider}"
+        if not s.enabled:
+            checks.append(_check(name, "info", "disabled"))
+            continue
+        label = s.version or s.detail or "unknown version"
+        auth = {
+            "authenticated": "authenticated",
+            "unauthenticated": "NOT authenticated",
+            "unknown": "authentication unknown",
+        }[s.auth_status]
+        if s.auth_detail and s.auth_status == "unknown" and check_auth:
+            auth += f" ({s.auth_detail})"
+        extra = "" if s.verified else " (UNVERIFIED adapter)"
+        status = "ok" if s.available else "fail"
+        if s.available and s.auth_status == "unauthenticated":
+            status = "warn"
+        checks.append(_check(name, status, f"{label}; {auth}{extra}"))
+        caps = s.capabilities
+        if caps:
+            checks.append(
+                _check(
+                    f"{name} capabilities",
+                    "info",
+                    f"execution available: {'yes' if caps.get('execution_available') else 'no'}; "
+                    f"cost: {caps.get('cost_enforcement')}; usage: {caps.get('usage_reporting')}"
+                    f"{' (live)' if caps.get('live_usage') else ''}; cancellation: {caps.get('cancellation')}; "
+                    f"isolation: {caps.get('resource_isolation')}",
+                )
+            )
+        if s.provider == "claude_code" and s.available:
+            found = version_tuple(s.version)
+            if found is not None and found < MAX_BUDGET_MIN_VERSION:
+                checks.append(_check(f"{name} budget cap", "warn", "this version predates --max-budget-usd; upgrade"))
+    if only and not checks:
+        checks.append(_check(f"provider {only}", "info", "not configured on this host"))
+    return checks
 
 
 def _cmd_output(argv: list[str]) -> str:
@@ -397,6 +456,53 @@ def cmd_validate(args: argparse.Namespace) -> int:
         {"valid": True, "warnings": warnings, "mode": cfg.operation_mode},
         "\n".join(["configuration is valid", f"mode: {describe_mode(cfg)}", *[f"warning: {w}" for w in warnings]]),
     )
+    return 0
+
+
+def cmd_providers(args: argparse.Namespace) -> int:
+    cfg = _config(args)
+    statuses = provider_statuses(cfg, check_auth=True if args.check_auth else None, fresh_auth=args.check_auth)
+    rows = [
+        {"provider": s.provider, "detail": s.detail, "auth_detail": s.auth_detail, **s.capabilities} for s in statuses
+    ]
+    lines = []
+    for r in rows:
+        lines.append(
+            f"{r['provider']}: {'enabled' if r.get('enabled') else 'disabled'}, "
+            f"{'installed' if r.get('installed') else 'not installed'}"
+            f"{', ' + r['version'] if r.get('version') else ''}, auth {r.get('auth_status')}, "
+            f"execution {'available' if r.get('execution_available') else 'unavailable'}, "
+            f"cost {r.get('cost_enforcement')}, usage {r.get('usage_reporting')}"
+            f"{'' if r.get('verified', True) else ' (UNVERIFIED)'}"
+        )
+    _out(args, rows, "\n".join(lines))
+    return 0
+
+
+def cmd_migrate(args: argparse.Namespace) -> int:
+    cfg = _config(args)
+    owned: set[str] = set()
+    if Path(cfg.state_dir).is_dir():
+        state = StateStore(cfg.state_dir)
+        try:
+            owned = {w["path"] for w in state.list_worktrees(include_removed=True)}
+        finally:
+            state.close()
+    plan = migration_plan(cfg, owned)
+    lines = [
+        "migration report (read-only: nothing was stopped, attached to, moved or modified)",
+        f"current mode: {plan['operation_mode']}; recommended: {plan['recommended_mode']}",
+        "tmux sessions: " + (", ".join(plan["tmux_sessions"]) or "none"),
+        "agent processes: "
+        + (", ".join(f"{p['command']} (pid {p['pid']})" for p in plan["agent_processes"]) or "none"),
+        "other orchestrator processes: "
+        + (", ".join(f"{p['script']} (pid {p['pid']})" for p in plan["other_orchestrators"]) or "none"),
+        "worktrees not created by pml-orchestrator: "
+        + (", ".join(f"{w['path']} [{w['branch']}]" for w in plan["manual_worktrees"]) or "none"),
+        "next steps:",
+        *[f"  {i}. {step}" for i, step in enumerate(plan["steps"], 1)],
+    ]
+    _out(args, plan, "\n".join(lines))
     return 0
 
 
@@ -676,11 +782,30 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(func=cmd_stop)
 
     sub.add_parser("status", help="local status").set_defaults(func=cmd_status)
-    sub.add_parser("doctor", help="check configuration, credential, API, providers, git, systemd").set_defaults(
-        func=cmd_doctor
+    s = sub.add_parser(
+        "doctor",
+        help="check configuration, credential, API, server version, providers, git, systemd (never runs a job)",
     )
+    s.add_argument("--provider", choices=PROVIDER_NAMES, help="check only this provider (plus configuration/API)")
+    s.add_argument(
+        "--check-auth",
+        action="store_true",
+        help="also run the providers' official auth status commands (Claude Code, Codex); never a prompt",
+    )
+    s.set_defaults(func=cmd_doctor)
     sub.add_parser("validate", help="validate the configuration").set_defaults(func=cmd_validate)
+    s = sub.add_parser("config", help="configuration commands")
+    config_sub = s.add_subparsers(dest="config_command", required=True)
+    config_sub.add_parser("validate", help="validate the configuration (same as 'validate')").set_defaults(
+        func=cmd_validate
+    )
+    s = sub.add_parser("providers", help="provider capabilities (installed, version, auth, cost/usage support)")
+    s.add_argument("--check-auth", action="store_true", help="run the official auth status commands")
+    s.set_defaults(func=cmd_providers)
     sub.add_parser("agents", help="list locally registered agents and providers").set_defaults(func=cmd_agents)
+    sub.add_parser(
+        "migrate", help="read-only report of existing agents, orchestrators and worktrees, with a migration path"
+    ).set_defaults(func=cmd_migrate)
 
     s = sub.add_parser("jobs", help="list local jobs")
     s.add_argument("--limit", type=int, default=50)

@@ -94,6 +94,10 @@ class ProviderConfig:
     prompt_via: str = "stdin"
     write_commit: bool = False  # simulated only
     slow_seconds: float = 30.0  # simulated only
+    # Run the provider's official auth status command for heartbeats (cached for an hour). Off by default:
+    # authentication is then reported as "unknown". ``pml-orchestrator doctor --check-auth`` checks on demand.
+    check_auth: bool = False  # claude_code, codex
+    pass_budget_limit: bool = True  # claude_code only: pass a job's max_cost_usd as --max-budget-usd
 
 
 @dataclass
@@ -328,11 +332,23 @@ _EXECUTION = {
 }
 _REPO = {"path", "worktree_root", "allowed_remotes", "base_branches", "remote_name", "fetch", "repository"}
 _PROVIDER_KEYS = {
-    "claude_code": {"enabled", "binary", "allowed_models", "allowed_tools", "permission_mode", "max_turns_limit"},
-    "codex": {"enabled", "binary", "allowed_models", "allowed_sandboxes", "max_turns_limit"},
+    "claude_code": {
+        "enabled",
+        "binary",
+        "allowed_models",
+        "allowed_tools",
+        "permission_mode",
+        "max_turns_limit",
+        "check_auth",
+        "pass_budget_limit",
+    },
+    "codex": {"enabled", "binary", "allowed_models", "allowed_sandboxes", "max_turns_limit", "check_auth"},
     "copilot_cli": {"enabled", "acknowledged_unverified", "argv", "prompt_via", "allowed_models"},
     "simulated": {"enabled", "write_commit", "slow_seconds"},
 }
+# GitHub Copilot CLI options that approve tools, paths or URLs wholesale (or are their shorthand). Refused in a
+# local copilot_cli argv template in addition to the generic permission-bypass list in safety.py.
+COPILOT_FORBIDDEN_ARGS = ("--allow-all", "--yolo", "--allow-all-tools", "--allow-all-paths", "--allow-all-urls")
 
 
 def parse_config(data: dict[str, Any], *, source: str | None = None) -> Config:
@@ -450,6 +466,12 @@ def parse_config(data: dict[str, Any], *, source: str | None = None) -> Config:
             v.err(f"{where}.prompt_via: must be 'stdin' or 'file'")
         pc.write_commit = v.boolean(p, "write_commit", where, False)
         pc.slow_seconds = v.number(p, "slow_seconds", where, 30, 0, 3600)
+        pc.check_auth = v.boolean(p, "check_auth", where, False)
+        pc.pass_budget_limit = v.boolean(p, "pass_budget_limit", where, True)
+        if name == "copilot_cli":
+            for arg in pc.argv:
+                if any(arg.lower().startswith(f) for f in COPILOT_FORBIDDEN_ARGS):
+                    v.err(f"{where}.argv: '{arg[:40]}' approves tools/paths/URLs wholesale and is never allowed")
         if name == "copilot_cli" and pc.enabled and not (pc.acknowledged_unverified and pc.argv):
             v.err(
                 f"{where}: unverified provider; requires acknowledged_unverified = true and an explicit argv template"

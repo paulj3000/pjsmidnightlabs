@@ -58,3 +58,39 @@ def test_host_facts_contain_no_personal_data(tmp_path):
     user = getpass.getuser()
     assert f"'{user}'" not in text or user == facts["hostname"]
     assert 0 <= sample["memory_percent"] <= 100 and 0 <= sample["disk_percent"] <= 100
+
+
+def test_other_orchestrator_processes_reports_basename_only(tmp_path):
+    procs = {
+        "10": [b"/usr/bin/python3", b"/home/me/old/agent_orchestrator.py", b"--token=SECRET"],
+        "11": [b"/usr/bin/python3", b"-m", b"pml_orchestrator", b"start"],
+        "12": [b"/usr/bin/bash", b"orchestrator.sh"],
+        "13": [b"python3.12", b"/opt/x/run.py"],
+        "14": [b"python3", b"/x/pml-orchestrator/bin/orchestrate.py"],
+        "self": [b"python3", b"orchestrator.py"],
+    }
+    for pid, argv in procs.items():
+        (tmp_path / pid).mkdir()
+        (tmp_path / pid / "cmdline").write_bytes(b"\0".join(argv) + b"\0")
+    found = migration.other_orchestrator_processes(str(tmp_path), own_pid=99)
+    assert found == [{"pid": 10, "script": "agent_orchestrator.py"}]
+    assert "SECRET" not in str(found) and "/home/me" not in str(found)
+
+
+def test_migration_plan_lists_manual_worktrees_read_only(git_repo, make_config, monkeypatch, tmp_path):
+    from pmlo_helpers import run_git
+
+    manual = tmp_path / "work" / "manual-wt"
+    run_git("worktree", "add", "-q", "-b", "manual-branch", str(manual), cwd=git_repo["path"])
+    owned = tmp_path / "work" / "worktrees" / "app" / "job"
+    run_git("worktree", "add", "-q", "-b", "pml/job", str(owned), cwd=git_repo["path"])
+    cfg = make_config(repo=git_repo)
+    monkeypatch.setattr(migration, "_run", lambda argv: "dev\n" if argv[0] == "tmux" else "  7 claude\n")
+    monkeypatch.setattr(migration, "other_orchestrator_processes", lambda: [{"pid": 5, "script": "old.py"}])
+    before = run_git("worktree", "list", "--porcelain", cwd=git_repo["path"])
+    plan = migration.migration_plan(cfg, {str(owned)})
+    assert plan["manual_worktrees"] == [{"repository_ref": "app", "path": str(manual), "branch": "manual-branch"}]
+    assert plan["tmux_sessions"] == ["dev"] and plan["agent_processes"] == [{"pid": 7, "command": "claude"}]
+    assert plan["recommended_mode"] == "monitoring" and plan["modifies_anything"] is False
+    assert run_git("worktree", "list", "--porcelain", cwd=git_repo["path"]) == before
+    assert manual.exists() and owned.exists()
