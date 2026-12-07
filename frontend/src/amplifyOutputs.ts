@@ -5,12 +5,13 @@
  */
 export interface AmplifyOutputs {
   auth?: { aws_region?: string; user_pool_id?: string; user_pool_client_id?: string };
-  custom?: { pml?: { api_url?: string; report_url?: string } };
+  custom?: { pml?: { api_url?: string; report_url?: string; realtime_url?: string } };
 }
 
 export interface OutputsConfig {
   apiUrl?: string;
   reportApiUrl?: string;
+  realtimeUrl?: string;
   region?: string;
   userPoolId?: string;
   userPoolClientId?: string;
@@ -21,6 +22,7 @@ export function configFromOutputs(outputs: AmplifyOutputs | undefined): OutputsC
   return {
     apiUrl: outputs.custom?.pml?.api_url,
     reportApiUrl: outputs.custom?.pml?.report_url,
+    realtimeUrl: outputs.custom?.pml?.realtime_url,
     region: outputs.auth?.aws_region,
     userPoolId: outputs.auth?.user_pool_id,
     userPoolClientId: outputs.auth?.user_pool_client_id,

@@ -54,6 +54,8 @@ export interface PmlApi {
   // ---- v0.2: overview, agents
   getOverview(query: Query, signal?: AbortSignal): Promise<PlatformOverview>;
   listNotifications(signal?: AbortSignal): Promise<NotificationList>;
+  /** Single-use ticket for opening the live-updates WebSocket. */
+  getRealtimeTicket(): Promise<{ ticket: string; expires_in: number }>;
   dismissNotification(notificationId: string): Promise<{ notification_id: string; dismissed: boolean }>;
   getAgentCorrelation(agentId: string, signal?: AbortSignal): Promise<AgentCorrelation>;
   listAgentExecutions(agentId: string, signal?: AbortSignal): Promise<Execution[]>;
@@ -142,6 +144,12 @@ export function createApi(client: ApiClient): PmlApi {
     revokeApiKey: async (keyId) =>
       (await client.request<ApiKey>(`/v1/api-keys/${enc(keyId)}`, { method: 'DELETE' })).data,
 
+    getRealtimeTicket: async () =>
+      (
+        await client.request<{ ticket: string; expires_in: number }>('/v1/realtime/ticket', {
+          method: 'POST',
+        })
+      ).data,
     listNotifications: async (signal) =>
       (await client.request<NotificationList>('/v1/notifications', { signal })).data,
     dismissNotification: async (notificationId) =>

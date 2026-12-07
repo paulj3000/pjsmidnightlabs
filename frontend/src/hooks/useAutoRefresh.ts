@@ -1,4 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useRealtime } from '../services/realtime';
+
+/** While live updates are connected, polling is only a safety net. */
+export const LIVE_POLL_INTERVAL_MS = 5 * 60_000;
+/** Change hints arriving in a burst trigger a single re-fetch. */
+export const LIVE_DEBOUNCE_MS = 750;
 
 export interface AutoRefreshState<T> {
   data: T | undefined;
@@ -24,7 +30,9 @@ interface Snapshot<T> {
  * - never overlaps requests (a refresh requested while one is running is coalesced),
  * - keeps the previously loaded data when a refresh fails and recovers automatically on the next tick,
  * - restarts cleanly (aborting stale requests) when `key` changes, e.g. new filters or page,
- * - refreshes immediately when the browser tab becomes visible again.
+ * - refreshes immediately when the browser tab becomes visible again,
+ * - with live updates connected (RealtimeProvider), re-fetches as soon as the server reports a change
+ *   and polls only every LIVE_POLL_INTERVAL_MS as a safety net.
  */
 export function useAutoRefresh<T>(
   fetcher: (signal: AbortSignal) => Promise<T>,
@@ -38,6 +46,9 @@ export function useAutoRefresh<T>(
     lastUpdated: null,
   });
   const [refreshing, setRefreshing] = useState(false);
+  const realtime = useRealtime();
+  const live = !!realtime?.connected;
+  const effectiveInterval = live ? Math.max(intervalMs, LIVE_POLL_INTERVAL_MS) : intervalMs;
   const fetcherRef = useRef(fetcher);
   const runRef = useRef<() => void>(() => undefined);
 
@@ -86,7 +97,7 @@ export function useAutoRefresh<T>(
 
     runRef.current = () => void run();
     void run();
-    const timer = window.setInterval(() => void run(), intervalMs);
+    const timer = window.setInterval(() => void run(), effectiveInterval);
     const onVisible = () => {
       if (document.visibilityState === 'visible') void run();
     };
@@ -97,7 +108,20 @@ export function useAutoRefresh<T>(
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [key, intervalMs]);
+  }, [key, effectiveInterval]);
+
+  useEffect(() => {
+    if (!realtime) return;
+    let timer: number | undefined;
+    const off = realtime.subscribe(() => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => runRef.current(), LIVE_DEBOUNCE_MS);
+    });
+    return () => {
+      off();
+      window.clearTimeout(timer);
+    };
+  }, [realtime]);
 
   const refresh = useCallback(() => runRef.current(), []);
   const current = snapshot.key === key ? snapshot : { key, data: undefined, error: null, lastUpdated: null };

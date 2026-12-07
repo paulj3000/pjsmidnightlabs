@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { useApi } from '../services/ApiContext';
+import { useRealtime } from '../services/realtime';
 import { NOTIFICATIONS_CHANGED } from '../utils/notifications';
 
 const REFRESH_MS = 60_000;
@@ -9,6 +10,7 @@ const REFRESH_MS = 60_000;
 export function NotificationsInbox() {
   const api = useApi();
   const [count, setCount] = useState<number | null>(null);
+  const realtime = useRealtime();
 
   const load = useCallback(
     (signal?: AbortSignal) => {
@@ -34,6 +36,13 @@ export function NotificationsInbox() {
       window.removeEventListener(NOTIFICATIONS_CHANGED, onChange);
     };
   }, [load]);
+
+  useEffect(() => {
+    if (!realtime) return;
+    return realtime.subscribe((hint) => {
+      if (hint.topics.includes('notifications')) load();
+    });
+  }, [realtime, load]);
 
   const label = count ? `Notifications (${count} unread)` : 'Notifications';
   return (

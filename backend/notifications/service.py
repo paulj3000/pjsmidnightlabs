@@ -85,4 +85,7 @@ def dismiss(account_id: str, notification: str, actor: str) -> dict[str, Any]:
             "expires_at": int(at.timestamp()) + DISMISS_TTL_DAYS * 86400,
         }
     )
+    from realtime.service import publish
+
+    publish(account_id, {"notifications"})  # other open tabs refresh their inbox
     return {"notification_id": notification, "dismissed": True}

@@ -185,6 +185,12 @@ def dismiss_notification_route(ctx: Context):
     return ok(notifications.dismiss(ctx.account_id, ctx.path("notificationId"), ctx.actor))
 
 
+def realtime_ticket_route(ctx: Context):
+    from realtime.service import issue_ticket
+
+    return ok(issue_ticket(ctx.account_id), status=201)
+
+
 def agent_correlation_route(ctx: Context):
     agent = queries.get_agent(ctx.account_id, ctx.path("agentId"), ctx.prefs)
     return ok({"agent": agent, **correlation.agent_detail(ctx.account_id, ctx.prefs, agent)})
@@ -330,6 +336,7 @@ ROUTES: dict[str, Callable[[Context], dict]] = {
     # v0.2
     "GET /v1/overview": overview_route,
     "GET /v1/notifications": notifications_route,
+    "POST /v1/realtime/ticket": realtime_ticket_route,
     "POST /v1/notifications/{notificationId}/dismiss": dismiss_notification_route,
     "GET /v1/agents/{agentId}/correlation": agent_correlation_route,
     "GET /v1/agents/{agentId}/executions": agent_executions_route,

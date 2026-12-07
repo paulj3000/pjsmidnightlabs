@@ -168,6 +168,7 @@ export function fakeApi(overrides: Partial<PmlApi> = {}): PmlApi {
     rotateApiKey: notImplemented(),
     revokeApiKey: notImplemented(),
     getOverview: vi.fn().mockResolvedValue(sampleOverview()),
+    getRealtimeTicket: vi.fn().mockResolvedValue({ ticket: 'test-ticket', expires_in: 60 }),
     listNotifications: vi.fn().mockResolvedValue(sampleNotifications()),
     dismissNotification: vi.fn().mockResolvedValue({ notification_id: 'ntf_0', dismissed: true }),
     getAgentCorrelation: vi.fn().mockResolvedValue(sampleAgentCorrelation()),

@@ -6,6 +6,7 @@ import { Loading } from './components/States';
 import { AppLayout } from './layouts/AppLayout';
 import { PublicLayout } from './layouts/PublicLayout';
 import { ApiProvider } from './services/ApiContext';
+import { RealtimeProvider } from './services/RealtimeProvider';
 import type { PmlApi } from './services/api';
 import Home from './pages/public/Home';
 import SignIn from './pages/public/SignIn';
@@ -42,7 +43,9 @@ export function AppRoutes({ api }: { api?: PmlApi }) {
           <Route
             element={
               <ApiProvider api={api}>
-                <AppLayout />
+                <RealtimeProvider>
+                  <AppLayout />
+                </RealtimeProvider>
               </ApiProvider>
             }
           >
