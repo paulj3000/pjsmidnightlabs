@@ -115,18 +115,14 @@ export function fakeApi(overrides: Partial<PmlApi> = {}): PmlApi {
       pagination: { limit: 50, total: 1, next_cursor: null },
     }),
     getAgent: vi.fn().mockResolvedValue(sampleAgent()),
-    listAgentMessages: vi
-      .fn()
-      .mockResolvedValue({
-        data: { items: [sampleMessage()] },
-        pagination: { limit: 25, next_cursor: null },
-      }),
-    listMessages: vi
-      .fn()
-      .mockResolvedValue({
-        data: { items: [sampleMessage()] },
-        pagination: { limit: 25, next_cursor: null },
-      }),
+    listAgentMessages: vi.fn().mockResolvedValue({
+      data: { items: [sampleMessage()] },
+      pagination: { limit: 25, next_cursor: null },
+    }),
+    listMessages: vi.fn().mockResolvedValue({
+      data: { items: [sampleMessage()] },
+      pagination: { limit: 25, next_cursor: null },
+    }),
     getMessage: notImplemented(),
     listApiKeys: vi.fn().mockResolvedValue([]),
     createApiKey: notImplemented(),

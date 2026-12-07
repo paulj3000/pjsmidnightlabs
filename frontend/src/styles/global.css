@@ -975,6 +975,13 @@ a.stat:hover {
   .filters > * {
     width: 100%;
   }
+  .filters input[type='search'] {
+    flex: none;
+    min-width: 0;
+  }
+  .section-head > .filters {
+    width: 100%;
+  }
   .page-header {
     flex-direction: column;
   }

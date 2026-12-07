@@ -31,6 +31,10 @@ export default tseslint.config(
     },
   },
   {
+    files: ['src/test/**', '**/*.test.{ts,tsx}', 'e2e/**'],
+    rules: { 'react-refresh/only-export-components': 'off' },
+  },
+  {
     files: ['scripts/**/*.mjs'],
     languageOptions: { globals: globals.node },
   },
