@@ -103,4 +103,5 @@ def aws(monkeypatch) -> Iterator[dict[str, Any]]:
 # v0.4 integration engine: the ``trello`` (fake Trello + integration queues) and ``log_lines`` fixtures.
 # v0.6 AI Project Manager fixtures (tests/ai_pm_helpers.py)
 from ai_pm_helpers import pm_env, recs  # noqa: E402, F401
+from ai_qa_helpers import qa_env  # noqa: E402, F401
 from fake_trello import log_lines, trello  # noqa: E402, F401

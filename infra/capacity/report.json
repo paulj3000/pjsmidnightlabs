@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "source": "synthesized",
-  "generated_at": "2026-12-07T21:53:52.880Z",
-  "git_sha": "2bf7c2bec95311df35f0120d402b2628216053bb",
+  "generated_at": "2026-12-07T23:02:31.793Z",
+  "git_sha": "9e08e3c7788307273db64a89130521cb73a75602",
   "note": "Counts come from synthesizing amplify/backend.ts (the templates Amplify deploys), not from AWS. Deployed counts can differ if the deployed commit or build settings differ.",
   "release": "v0.5.2",
   "thresholds": {
@@ -24,11 +24,11 @@
       "stacks": [
         {
           "stack": "ai",
-          "resources": 65,
+          "resources": 68,
           "outputs": 5,
           "parameters": 9,
           "mappings": 0,
-          "template_bytes": 58134
+          "template_bytes": 59692
         },
         {
           "stack": "auth",
@@ -78,7 +78,7 @@
           "stack": "ai",
           "name": "AiHttpApi",
           "protocol": "HTTP",
-          "routes": 39,
+          "routes": 42,
           "integrations": 1,
           "authorizers": 1,
           "stages": 1
@@ -205,12 +205,12 @@
           "scope": "stack",
           "stack": "ai",
           "metric": "resources",
-          "value": 65,
+          "value": 68,
           "limit": 500,
           "limit_key": "cfn.resources_per_template",
           "limit_kind": "fixed",
-          "percent": 13,
-          "remaining": 435,
+          "percent": 13.6,
+          "remaining": 432,
           "status": "ok"
         },
         {
@@ -253,12 +253,12 @@
           "scope": "stack",
           "stack": "ai",
           "metric": "template_bytes",
-          "value": 58134,
+          "value": 59692,
           "limit": 1000000,
           "limit_key": "cfn.template_body_bytes_s3",
           "limit_kind": "fixed",
-          "percent": 5.8,
-          "remaining": 941866,
+          "percent": 6,
+          "remaining": 940308,
           "status": "ok"
         },
         {
@@ -593,12 +593,12 @@
           "scope": "hierarchy",
           "stack": "all",
           "metric": "resources_per_operation",
-          "value": 543,
+          "value": 546,
           "limit": 2500,
           "limit_key": "cfn.nested_stack_resources_per_operation",
           "limit_kind": "fixed",
-          "percent": 21.7,
-          "remaining": 1957,
+          "percent": 21.8,
+          "remaining": 1954,
           "status": "ok"
         },
         {
@@ -740,12 +740,12 @@
           "stack": "ai",
           "subject": "AiHttpApi",
           "metric": "routes",
-          "value": 39,
+          "value": 42,
           "limit": 300,
           "limit_key": "apigw.http.routes_per_api",
           "limit_kind": "adjustable",
-          "percent": 13,
-          "remaining": 261,
+          "percent": 14,
+          "remaining": 258,
           "status": "ok"
         },
         {
@@ -1065,11 +1065,11 @@
       "stacks": [
         {
           "stack": "ai",
-          "resources": 72,
+          "resources": 75,
           "outputs": 5,
           "parameters": 9,
           "mappings": 0,
-          "template_bytes": 69559
+          "template_bytes": 71117
         },
         {
           "stack": "auth",
@@ -1119,7 +1119,7 @@
           "stack": "ai",
           "name": "AiHttpApi",
           "protocol": "HTTP",
-          "routes": 39,
+          "routes": 42,
           "integrations": 1,
           "authorizers": 1,
           "stages": 1
@@ -1258,12 +1258,12 @@
           "scope": "stack",
           "stack": "ai",
           "metric": "resources",
-          "value": 72,
+          "value": 75,
           "limit": 500,
           "limit_key": "cfn.resources_per_template",
           "limit_kind": "fixed",
-          "percent": 14.4,
-          "remaining": 428,
+          "percent": 15,
+          "remaining": 425,
           "status": "ok"
         },
         {
@@ -1306,12 +1306,12 @@
           "scope": "stack",
           "stack": "ai",
           "metric": "template_bytes",
-          "value": 69559,
+          "value": 71117,
           "limit": 1000000,
           "limit_key": "cfn.template_body_bytes_s3",
           "limit_kind": "fixed",
-          "percent": 7,
-          "remaining": 930441,
+          "percent": 7.1,
+          "remaining": 928883,
           "status": "ok"
         },
         {
@@ -1646,12 +1646,12 @@
           "scope": "hierarchy",
           "stack": "all",
           "metric": "resources_per_operation",
-          "value": 559,
+          "value": 562,
           "limit": 2500,
           "limit_key": "cfn.nested_stack_resources_per_operation",
           "limit_kind": "fixed",
-          "percent": 22.4,
-          "remaining": 1941,
+          "percent": 22.5,
+          "remaining": 1938,
           "status": "ok"
         },
         {
@@ -1793,12 +1793,12 @@
           "stack": "ai",
           "subject": "AiHttpApi",
           "metric": "routes",
-          "value": 39,
+          "value": 42,
           "limit": 300,
           "limit_key": "apigw.http.routes_per_api",
           "limit_kind": "adjustable",
-          "percent": 13,
-          "remaining": 261,
+          "percent": 14,
+          "remaining": 258,
           "status": "ok"
         },
         {

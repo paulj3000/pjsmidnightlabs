@@ -20,6 +20,10 @@ budgeted result; they never touch provider code, credentials or prices.
 | Operating modes (advisory, assisted, policy) | [operating-modes.md](operating-modes.md) |
 | Agent coordination, prompt generator, multi-agent planning, execution monitoring | [agent-coordination.md](agent-coordination.md) |
 | AI Project Manager features, reports and scheduling (PML02) | [project-manager.md](project-manager.md) |
+| AI QA Manager: features, routes, dashboard, never-pass guarantees (v0.7, PML04) | [qa-manager.md](qa-manager.md) |
+| AI test plan and test case generation (draft cases) | [qa-test-generation.md](qa-test-generation.md) |
+| Visual QA (opt-in, private evidence, metadata only) | [qa-visual.md](qa-visual.md) |
+| Regression, coverage, defect and automated test failure analysis | [qa-analysis.md](qa-analysis.md) |
 | Production defaults and the tests that enforce them | [production-defaults.md](production-defaults.md) |
 | Data privacy: what is sent, retention, deletion, commercial-readiness gaps | [privacy.md](privacy.md) |
 | Controlled real-world AI pilot (first real provider use) | [pilot.md](pilot.md) |

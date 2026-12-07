@@ -1,7 +1,7 @@
 """Three-way sync of the AI API routes (v0.6), like the CDK route-sync tests of the core API:
 
 * the handler's explicit route table (``backend/ai_api/handler.py`` ``ROUTES``, which merges ``routes.py``,
-  ``pm_routes.py`` and ``coord_routes.py``),
+  ``pm_routes.py``, ``qa_routes.py`` (v0.7) and ``coord_routes.py``),
 * the CDK route list ``AI_ROUTES`` in ``amplify/ai/resources.ts`` (API Gateway only forwards listed routes), and
 * the public contract ``docs/api/openapi.yaml`` (every ``/v1/ai`` path and method)
 
@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from ai_api import coord_routes, pm_routes
+from ai_api import coord_routes, pm_routes, qa_routes
 from ai_api import handler as ai_handler
 from ai_api import routes as engine_routes
 
@@ -67,7 +67,7 @@ def handler_routes() -> dict[str, bool]:
 
 
 def test_handler_table_merges_every_module_table():
-    merged = set(engine_routes.ROUTES) | set(pm_routes.ROUTES) | set(coord_routes.ROUTES)
+    merged = set(engine_routes.ROUTES) | set(pm_routes.ROUTES) | set(qa_routes.ROUTES) | set(coord_routes.ROUTES)
     assert merged <= set(ai_handler.ROUTES)
     assert set(ai_handler.ROUTES) - merged == {"GET /v1/ai/health", "GET /v1/ai/status"}
 

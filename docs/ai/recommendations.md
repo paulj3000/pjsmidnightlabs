@@ -88,6 +88,8 @@ existing rule (validation, workflow, WIP limits, Orchestrator approvals) still a
 | `cancellation` / `cancel_job` | Supported | Calls the Orchestrator's own job-cancel rules (a running job is only asked to stop by its host). |
 | `execution_job` / `create_job` | Supported | Creates a **draft** execution job through the existing jobs code. It is never submitted, approved or dispatched by AI; it still needs the Orchestrator's own approvals. |
 | `qa_plan` / `create_plan` | Supported | Creates a draft QA plan. Case IDs are listed in its description; linking cases needs a batch write the AI API is not granted (open item). |
+| `qa_plan` / `create_test_cases` | Supported (v0.7) | Creates AI-drafted test cases (max 30) tagged `ai-generated` + `needs-review` with `review_status=draft` metadata and **no result**; a case whose title matches an existing active case is skipped. See [qa-test-generation.md](qa-test-generation.md). |
+| `qa_plan` / `create_plan_with_cases` | Supported (v0.7) | The same draft cases plus a draft plan whose description lists the created case ids. |
 | `defect` / `create_defect` | Supported | Creates a defect. |
 | `regression_tests` / `create_regression_plan` | Supported | Creates a draft plan named `Regression: …`. |
 | `report` / `record_report` | Supported | Informational: no platform change. |

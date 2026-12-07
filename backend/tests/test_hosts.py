@@ -59,16 +59,20 @@ def _host(**kw):
         ({"enabled": False, "maintenance": True}, "disabled"),
         ({"maintenance": True, "last_heartbeat_at": None}, "maintenance"),
         ({"last_heartbeat_at": None}, "unknown"),
-        ({"last_heartbeat_at": _iso(601)}, "offline"),
-        ({"last_heartbeat_at": _iso(181)}, "delayed"),
+        ({"last_heartbeat_at": 601}, "offline"),
+        ({"last_heartbeat_at": 181}, "delayed"),
         ({"running_jobs": 2}, "busy"),
         ({"running_jobs": 1, "reported_max_concurrent": 1}, "busy"),
-        ({"running_jobs": 5, "last_heartbeat_at": _iso(700)}, "offline"),
+        ({"running_jobs": 5, "last_heartbeat_at": 700}, "offline"),
     ],
 )
 def test_host_status(overrides, expected):
     from hosts.hosts import host_status
 
+    # Heartbeat ages are given in seconds and turned into timestamps here, at run time: timestamps computed at
+    # collection time drift past the thresholds when the full suite runs for several minutes.
+    if isinstance(overrides.get("last_heartbeat_at"), int):
+        overrides = {**overrides, "last_heartbeat_at": _iso(overrides["last_heartbeat_at"])}
     assert host_status(_host(**overrides), DEFAULT_SETTINGS) == expected
 
 

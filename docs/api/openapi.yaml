@@ -5194,6 +5194,81 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
         '422': { $ref: '#/components/responses/Error' }
 
+  /v1/ai/qa/settings:
+    servers:
+      - url: https://{aiApiId}.execute-api.{region}.amazonaws.com
+        description: AI API (separate HTTP API in the ai stack; URL published as services.ai_api_url)
+        variables:
+          aiApiId: { default: ai123 }
+          region: { default: us-west-1 }
+    get:
+      tags: [AI]
+      summary: "AI QA Manager: the account's AI QA settings (visual QA data handling; everything off by default)"
+      description: >-
+        v0.7 (PML04). Visual QA analyses only evidence the account already uploaded, only for the listed projects, and
+        is refused while any routed model is not Simulated or a local endpoint unless external providers are allowed.
+        No image bytes are sent to a provider in v0.7. See docs/ai/qa-visual.md.
+      responses:
+        '200':
+          description: AI QA settings
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { success: { const: true }, data: { $ref: '#/components/schemas/AiQaSettings' } }
+    put:
+      tags: [AI]
+      summary: "AI QA Manager: change the AI QA settings (optimistic version, audited)"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AiQaSettingsUpdate' }
+      responses:
+        '200':
+          description: Updated AI QA settings
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { success: { const: true }, data: { $ref: '#/components/schemas/AiQaSettings' } }
+        '400': { $ref: '#/components/responses/Error' }
+        '409':
+          description: version_conflict
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+
+  /v1/ai/qa/projects/{projectId}/dashboard:
+    servers:
+      - url: https://{aiApiId}.execute-api.{region}.amazonaws.com
+        description: AI API (separate HTTP API in the ai stack; URL published as services.ai_api_url)
+        variables:
+          aiApiId: { default: ai123 }
+          region: { default: us-west-1 }
+    get:
+      tags: [AI]
+      summary: "AI QA dashboard: measured QA facts and AI QA findings of one project, kept apart"
+      description: >-
+        v0.7 (PML04). `measured` comes from stored QA records and CI reports (untested requirements, failed automated
+        tests, defects requiring analysis, defects awaiting retest); `ai` lists open recommendations and recent
+        analyses of the qa.* features, each flagged `simulated`. AI findings are never verified defects or test
+        results. The QA analyses run through POST /v1/ai/runs (features qa.test_plan, qa.test_cases,
+        qa.manual_assistant, qa.visual_review, qa.regression, qa.coverage, qa.defect_analysis, qa.failure_analysis,
+        qa.manager_report). See docs/ai/qa-manager.md.
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string, pattern: '^prj_[0-9a-z]{26}$' } }
+      responses:
+        '200':
+          description: AI QA dashboard
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { success: { const: true }, data: { $ref: '#/components/schemas/AiQaDashboard' } }
+        '404': { $ref: '#/components/responses/Error' }
+
   /v1/ai/recommendations:
     servers:
       - url: https://{aiApiId}.execute-api.{region}.amazonaws.com
@@ -6209,6 +6284,55 @@ components:
                       configured: { type: string }
                       used: { type: string, enum: [UTC] }
             notes: { type: array, items: { type: string } }
+    AiQaSettingsUpdate:
+      type: object
+      additionalProperties: false
+      properties:
+        visual_qa_enabled: { type: boolean, default: false }
+        visual_qa_project_ids: { type: array, maxItems: 50, items: { type: string, pattern: '^prj_[0-9a-z]{26}$' } }
+        visual_qa_allow_external_providers: { type: boolean, default: false }
+        visual_qa_include_notes: { type: boolean, default: false, description: "Include tester notes (evidence descriptions)" }
+        visual_qa_max_evidence: { type: integer, minimum: 1, maximum: 10, default: 5 }
+        visual_qa_max_bytes: { type: integer, minimum: 1024, maximum: 20971520, default: 5242880 }
+        version: { type: integer, description: "Current version (optimistic concurrency)" }
+    AiQaSettings:
+      allOf:
+        - { $ref: '#/components/schemas/AiQaSettingsUpdate' }
+        - type: object
+          properties:
+            updated_at: { type: [string, 'null'], format: date-time }
+            updated_by: { type: [string, 'null'] }
+            note: { type: string }
+    AiQaDashboard:
+      type: object
+      description: Text fields are untrusted and must be rendered as plain text.
+      properties:
+        project_id: { type: string }
+        measured:
+          type: object
+          properties:
+            label: { type: string }
+            facts: { type: object, additionalProperties: true }
+            untested_requirements: { type: array, items: { type: object, additionalProperties: true } }
+            failed_automated_tests: { type: array, items: { type: object, additionalProperties: true } }
+            defects_requiring_analysis: { type: array, items: { type: object, additionalProperties: true } }
+            defects_awaiting_retest: { type: array, items: { type: object, additionalProperties: true } }
+        ai:
+          type: object
+          properties:
+            label: { type: string }
+            recommended_tests: { type: array, items: { type: object, additionalProperties: true } }
+            qa_plans: { type: array, items: { type: object, additionalProperties: true } }
+            regression_tests: { type: array, items: { type: object, additionalProperties: true } }
+            proposed_defects: { type: array, items: { type: object, additionalProperties: true } }
+            proposed_tasks: { type: array, items: { type: object, additionalProperties: true } }
+            recent_analyses: { type: array, items: { type: object, additionalProperties: true } }
+        visual_qa:
+          type: object
+          properties:
+            enabled: { type: boolean }
+            external_providers_allowed: { type: boolean }
+        related: { type: object, additionalProperties: { type: string } }
     AiRecommendation:
       type: object
       description: An AI proposal. Text fields are untrusted and must be rendered as plain text.

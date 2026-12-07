@@ -287,11 +287,12 @@ export function fakeAiApi(
   status: Partial<AiStatus> = {},
   configured = true,
 ): AiApi {
+  // Only the members the AI Project Manager pages use; the cast keeps this fixture independent of other AI APIs.
   return {
     configured,
     getAiStatus: vi.fn().mockResolvedValue(sampleAiStatus(status)),
     pm: fakePmApi(pm),
-  };
+  } as unknown as AiApi;
 }
 
 export const runList = (items: AiRun[]) => ({
