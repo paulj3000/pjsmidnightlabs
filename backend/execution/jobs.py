@@ -56,6 +56,7 @@ MAX_JOBS_LOADED = 5000
 MAX_PROMPT = 50000
 HEARTBEAT_GRACE_SECONDS = 120
 EDITABLE_STATUSES = frozenset({"draft", "awaiting_approval", "queued", "scheduled"})
+CANCEL_ATTEMPTS = 4
 WAITING_STATUSES = frozenset({"awaiting_approval", "queued", "scheduled"})
 CREATE_FIELDS = {
     "agent_profile_id",
@@ -462,7 +463,9 @@ def update_job(account_id: str, job_id: str, payload: Any, actor: str) -> dict[s
         return public_job(job)
     candidate = {**job, **changes}
     new_hashes = jobstore.hashes(candidate)
-    upd = Update(account_id, job)
+    # check_version: the hashes are computed from this snapshot; a concurrent edit of another field must make this
+    # write lose instead of storing hashes of a prompt/execution that is no longer what is stored.
+    upd = Update(account_id, job, check_version=True)
     if expected is not None:
         upd.condition("version = :ev", ev=expected)
     upd.set(**{k: v for k, v in changes.items()}, **new_hashes, updated_at=now_iso(), updated_by=actor[:200])
@@ -627,7 +630,6 @@ def reject_job(account_id: str, job_id: str, payload: Any, actor: str) -> dict[s
 
 
 def cancel_job(account_id: str, job_id: str, payload: Any, actor: str) -> dict[str, Any]:
-    job = jobstore.get_job(account_id, job_id, consistent=True)
     payload = body_object(payload)
     issues = Issues()
     for key in payload:
@@ -635,21 +637,33 @@ def cancel_job(account_id: str, job_id: str, payload: Any, actor: str) -> dict[s
             issues.add(str(key)[:64], "unknown field")
     reason = text(payload, "reason", 2000, issues, multiline=True)
     issues.raise_if_any()
-    status = job.get("status")
-    if status == "cancelling":
-        return public_job(job)
-    if status == "recovery_required":
-        raise conflict("Use reconcile to resolve a job that requires recovery.", "invalid_transition")
-    if status in LEASED_STATUSES:
-        upd = Update(account_id, job).set(cancel_requested=True, cancel_requested_at=now_iso())
-        updated = transition(account_id, job, "cancelling", actor, reason=reason or "cancel requested", update=upd)
-    elif _transition_allowed(status, "cancelled"):
-        upd = Update(account_id, job).set(finished_at=now_iso()).remove("gsi1pk", "gsi1sk")
-        updated = transition(account_id, job, "cancelled", actor, reason=reason or "cancelled", update=upd)
-    else:
-        raise _invalid(status, "cancelled")
-    record_audit(account_id, actor, "execution.job_cancelled", "job", job_id, {"from": status})
-    return public_job(updated)
+    # A lease renewal can move the job (claimed → starting → running) between our read and write; that must not
+    # turn a user's cancel into a 409. Re-read and retry; a job that finished meanwhile is refused cleanly below.
+    for remaining in range(CANCEL_ATTEMPTS - 1, -1, -1):
+        job = jobstore.get_job(account_id, job_id, consistent=True)
+        status = job.get("status")
+        if status == "cancelling":
+            return public_job(job)
+        if status == "recovery_required":
+            raise conflict("Use reconcile to resolve a job that requires recovery.", "invalid_transition")
+        try:
+            if status in LEASED_STATUSES:
+                upd = Update(account_id, job).set(cancel_requested=True, cancel_requested_at=now_iso())
+                updated = transition(
+                    account_id, job, "cancelling", actor, reason=reason or "cancel requested", update=upd
+                )
+            elif _transition_allowed(status, "cancelled"):
+                upd = Update(account_id, job).set(finished_at=now_iso()).remove("gsi1pk", "gsi1sk")
+                updated = transition(account_id, job, "cancelled", actor, reason=reason or "cancelled", update=upd)
+            else:
+                raise _invalid(status, "cancelled")
+        except ApiError as err:
+            if err.code == "job_changed" and remaining:
+                continue
+            raise
+        record_audit(account_id, actor, "execution.job_cancelled", "job", job_id, {"from": status})
+        return public_job(updated)
+    raise conflict("The job changed while this request ran. Reload and try again.", "job_changed")
 
 
 def reschedule_job(account_id: str, job_id: str, payload: Any, actor: str) -> dict[str, Any]:

@@ -154,7 +154,8 @@ def dispatch_item(account_id: str, job: dict[str, Any], actor: str, *, host_id: 
         if chosen is None:
             raise conflict("No eligible host is available for this job.", "no_eligible_host")
     at = now_iso()
-    upd = Update(account_id, job)
+    # check_version: two dispatchers choosing different hosts at once must not both succeed (lost update).
+    upd = Update(account_id, job, check_version=True)
     not_before = job.get("scheduled_at") if job.get("status") == "scheduled" else (job.get("queued_at") or at)
     upd.set(
         host_id=chosen["host_id"],

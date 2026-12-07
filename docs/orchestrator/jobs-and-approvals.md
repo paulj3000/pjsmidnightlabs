@@ -74,11 +74,16 @@ There is no AI scheduling; the order is priority (`critical` … `backlog`), the
 
 * The host polls `POST /v1/orchestrator/jobs/claim`. The server reads that host's queue (`ACCT#<a>#JOBQ#<host_id>`),
   re-checks **every** eligibility rule and capacity, and runs one DynamoDB transaction conditioned on
-  `status IN (queued, scheduled) AND fence = :f AND host_id = :h`, with host and agent slot sets conditioned on
-  `size(jobs) < max_concurrent`. The winner gets `status = claimed`, `fence = f + 1`, a new `lease_id` and an
-  attempt record. Two hosts (or two pollers on one host) cannot both win.
+  `status IN (queued, scheduled) AND fence = :f AND host_id = :h AND version = :v` (the version of the snapshot the
+  rules were checked on, so an edit landing in between makes the claim lose), with host and agent slot sets
+  conditioned on `size(jobs) < max_concurrent`. The winner gets `status = claimed`, `fence = f + 1`, a new
+  `lease_id` and an attempt record. Two hosts (or two pollers on one host) cannot both win.
 * The lease lasts `lease_seconds` (default 300). The host renews it every `lease_seconds / 3` with
-  `POST …/lease {lease_id, fence, status?, stage?}`; the response carries `cancel_requested`.
+  `POST …/lease {lease_id, fence, status?, stage?}`; the response carries `cancel_requested`. A renewal that changes
+  the status is also conditioned on the status it read and retried on a race, so status never moves backwards and a
+  concurrent cancel (`cancelling`) is never overwritten.
+* Edits, dispatch and the user's cancel are optimistic: a concurrent change makes an edit or dispatch fail with
+  `409 job_changed` (reload and retry); cancel re-reads and retries by itself. See [concurrency.md](concurrency.md).
 * Every lease, events and complete call must carry the current `lease_id` and `fence`. A worker whose lease expired
   and whose job was reclaimed gets `409 stale_lease`; the Orchestrator then stops the agent immediately and reports
   nothing more for that attempt.

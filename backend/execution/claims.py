@@ -34,6 +34,7 @@ from .redaction import redact_text, redact_value
 
 QUEUE_READ_LIMIT = 50
 MAX_JOBS_PER_CLAIM = 5
+RENEW_ATTEMPTS = 5  # status can change at most 3 times while leased (claimed→starting→running→cancelling)
 MAX_SUMMARY = 4000
 MAX_LINKS = 100
 MAX_COMMITS = 50
@@ -138,7 +139,9 @@ def try_claim(
     at = now_iso()
     lease_id = f"lse_{secrets.token_hex(16)}"
     expires = after(lease_seconds)
-    upd = Update(account_id, job, check_status=False)
+    # check_version: every safety rule was evaluated on this snapshot, so the claim must lose if anything changed
+    # in between (e.g. an edit of the repository while reapprove_on_prompt_change is off).
+    upd = Update(account_id, job, check_status=False, check_version=True)
     upd.condition("#status IN (:q1, :q2)", q1="queued", q2="scheduled")
     upd.condition("fence = :f", f=fence)
     upd.condition("host_id = :h", h=host_id)
@@ -289,6 +292,17 @@ def renew_lease(account_id: str, host_id: str, job_id: str, payload: Any) -> dic
     if stage is not None and (not isinstance(stage, str) or len(stage) > 64):
         issues.add("stage", "must be a short string")
     issues.raise_if_any()
+    for _ in range(RENEW_ATTEMPTS):
+        result = _renew_once(account_id, host_id, job_id, lease_id, fence, requested, stage)
+        if result is not None:
+            return result
+    raise stale_lease()
+
+
+def _renew_once(
+    account_id: str, host_id: str, job_id: str, lease_id: str, fence: int, requested: str | None, stage: Any
+) -> dict[str, Any] | None:
+    """One renewal attempt. ``None`` = the job's status changed between the read and the write (retry)."""
     job = leased_job(account_id, host_id, job_id)
     if job.get("status") not in LEASED_STATUSES or job.get("lease_id") != lease_id or int(job.get("fence", 0)) != fence:
         raise stale_lease()
@@ -334,6 +348,10 @@ def renew_lease(account_id: str, host_id: str, job_id: str, payload: Any) -> dic
         )
     if cancel:
         upd.set(cancel_requested=True)
+    if to_status != current:
+        # A status change is conditioned on the status that was read: a concurrent renewal or a user cancel must
+        # never be overwritten (running → starting, cancelling → running). The loser re-reads and retries.
+        upd.condition("#status = :read_status", read_status=current)
     try:
         if to_status != current:
             reason = ("stopped: " + "; ".join(kill)) if to_status == "cancelling" and kill else None
@@ -345,6 +363,8 @@ def renew_lease(account_id: str, host_id: str, job_id: str, payload: Any) -> dic
                 upd.apply(code="stale_lease", message=str(stale_lease()))
     except Exception as exc:
         if getattr(exc, "status", None) == 409:
+            if to_status != current:
+                return None  # lost to a concurrent status change; the next attempt re-reads (and re-validates)
             raise stale_lease() from exc
         raise
     return {"lease_expires_at": expires, "cancel_requested": cancel, "status": to_status}
