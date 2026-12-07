@@ -33,6 +33,10 @@ export interface PmlSettings {
   githubDataRetentionDays: number;
   githubReconcileHours: number;
   githubProcessorMaxConcurrency: number;
+  // v0.3: QA Manager
+  /** Days before QA evidence and uploaded report objects (`acct/` prefix) expire from the evidence bucket. */
+  qaEvidenceRetentionDays: number;
+  qaProcessorMaxConcurrency: number;
 }
 
 type Env = Record<string, string | undefined>;
@@ -119,5 +123,7 @@ export function loadSettings(env: Env = process.env): PmlSettings {
     githubDataRetentionDays: int(env, 'PML_GITHUB_DATA_RETENTION_DAYS', 180, 7, 3650),
     githubReconcileHours: int(env, 'PML_GITHUB_RECONCILE_HOURS', 6, 1, 24),
     githubProcessorMaxConcurrency: int(env, 'PML_GITHUB_PROCESSOR_MAX_CONCURRENCY', 2, 2, 50),
+    qaEvidenceRetentionDays: int(env, 'PML_QA_EVIDENCE_RETENTION_DAYS', 365, 1, 3650),
+    qaProcessorMaxConcurrency: int(env, 'PML_QA_PROCESSOR_MAX_CONCURRENCY', 2, 2, 50),
   };
 }

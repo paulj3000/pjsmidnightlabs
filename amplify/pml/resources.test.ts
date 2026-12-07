@@ -211,11 +211,18 @@ describe('PmlResources (production)', () => {
   });
 
   it('exposes /v1/report and the GitHub webhook without JWT and every dashboard route behind Cognito', () => {
-    const routes = Object.values(t.findResources('AWS::ApiGatewayV2::Route')).map(
-      (r) => r.Properties as { RouteKey: string; AuthorizationType: string },
-    );
-    expect(routes).toHaveLength(40);
-    const open = new Set(['POST /v1/report', 'POST /v1/github/webhook']);
+    // HTTP routes only: the WebSocket API's $connect/$disconnect/$default routes are checked separately.
+    const routes = Object.values(t.findResources('AWS::ApiGatewayV2::Route'))
+      .map((r) => r.Properties as { RouteKey: string; AuthorizationType: string })
+      .filter((r) => !r.RouteKey.startsWith('$'));
+    // 40 v0.1/v0.2 routes + 64 v0.3 dashboard routes + 2 QA ingestion routes.
+    expect(routes).toHaveLength(106);
+    const open = new Set([
+      'POST /v1/report',
+      'POST /v1/github/webhook',
+      'POST /v1/qa/reports',
+      'POST /v1/qa/reports/uploads',
+    ]);
     for (const route of routes) {
       expect(route.AuthorizationType).toBe(open.has(route.RouteKey) ? 'NONE' : 'JWT');
     }
@@ -237,13 +244,220 @@ describe('PmlResources (production)', () => {
   });
 
   it('creates the alarms routed to an SNS topic with the e-mail subscription', () => {
-    t.resourceCountIs('AWS::CloudWatch::Alarm', 13);
+    t.resourceCountIs('AWS::CloudWatch::Alarm', 16);
     t.hasResourceProperties('AWS::CloudWatch::Alarm', { AlarmName: 'pjsmidnightlabs-prod-dlq-not-empty' });
     t.hasResourceProperties('AWS::CloudWatch::Alarm', { AlarmName: 'pjsmidnightlabs-prod-github-dlq-not-empty' });
     t.hasResourceProperties('AWS::Logs::MetricFilter', {
       FilterPattern: Match.stringLikeRegexp('webhook signature invalid'),
     });
     t.hasResourceProperties('AWS::SNS::Subscription', { Protocol: 'email', Endpoint: 'ops@example.com' });
+  });
+
+  // ---------------------------------------------------------------- v0.3: QA Manager and real-time
+  const policyOf = (prefix: string): string => {
+    const found = Object.entries(t.findResources('AWS::IAM::Policy')).find(([id]) => id.startsWith(prefix));
+    expect(found).toBeDefined();
+    return JSON.stringify(found![1]);
+  };
+  const functionByHandler = (handler: string) => {
+    const found = Object.values(t.findResources('AWS::Lambda::Function')).find((f) => f.Properties.Handler === handler);
+    expect(found).toBeDefined();
+    return found!.Properties as { Environment: { Variables: Record<string, unknown> }; Timeout: number };
+  };
+
+  it('keeps QA evidence in a private, TLS-only, encrypted, retained bucket with lifecycle rules', () => {
+    t.resourceCountIs('AWS::S3::Bucket', 1);
+    t.hasResource('AWS::S3::Bucket', {
+      DeletionPolicy: 'Retain',
+      UpdateReplacePolicy: 'Retain',
+      Properties: Match.objectLike({
+        PublicAccessBlockConfiguration: {
+          BlockPublicAcls: true,
+          BlockPublicPolicy: true,
+          IgnorePublicAcls: true,
+          RestrictPublicBuckets: true,
+        },
+        BucketEncryption: {
+          ServerSideEncryptionConfiguration: [{ ServerSideEncryptionByDefault: { SSEAlgorithm: 'AES256' } }],
+        },
+        OwnershipControls: { Rules: [{ ObjectOwnership: 'BucketOwnerEnforced' }] },
+        LifecycleConfiguration: {
+          Rules: Match.arrayWith([
+            Match.objectLike({ Prefix: 'acct/', ExpirationInDays: 365, Status: 'Enabled' }),
+            Match.objectLike({ AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 } }),
+          ]),
+        },
+      }),
+    });
+    const bucket = Object.values(t.findResources('AWS::S3::Bucket'))[0];
+    expect(bucket.Properties.VersioningConfiguration).toBeUndefined();
+    expect(bucket.Properties.BucketName).toBeUndefined(); // generated: bucket names are global
+    const cors = bucket.Properties.CorsConfiguration.CorsRules as Array<Record<string, unknown>>;
+    expect(cors).toHaveLength(1);
+    expect(cors[0].AllowedOrigins).toEqual(loadSettings(PROD).allowedOrigins);
+    expect([...(cors[0].AllowedMethods as string[])].sort()).toEqual(['GET', 'POST']);
+    expect(cors[0].AllowedHeaders).toEqual(['*']);
+    expect(cors[0].MaxAge).toBe(3000);
+    // No auto-delete custom resource, ever.
+    expect(JSON.stringify(t.toJSON())).not.toContain('Custom::S3AutoDeleteObjects');
+    t.hasResourceProperties('AWS::S3::BucketPolicy', {
+      PolicyDocument: {
+        Statement: Match.arrayWith([
+          Match.objectLike({ Effect: 'Deny', Condition: { Bool: { 'aws:SecureTransport': 'false' } } }),
+        ]),
+      },
+    });
+  });
+
+  it('creates the QA reports queue and dead-letter queue like the events queue', () => {
+    t.hasResourceProperties('AWS::SQS::Queue', {
+      QueueName: 'pjsmidnightlabs-qa-reports',
+      VisibilityTimeout: 360,
+      MessageRetentionPeriod: 345600,
+      SqsManagedSseEnabled: true,
+      RedrivePolicy: Match.objectLike({ maxReceiveCount: 5 }),
+    });
+    t.hasResourceProperties('AWS::SQS::Queue', {
+      QueueName: 'pjsmidnightlabs-qa-reports-dlq',
+      MessageRetentionPeriod: 1209600,
+    });
+    expect(functionByHandler('qa.processor.handler').Timeout * 6).toBeLessThanOrEqual(360);
+  });
+
+  it('runs the QA functions with the expected configuration and event source', () => {
+    const ingest = functionByHandler('qa.ingest.handler');
+    expect(Object.keys(ingest.Environment.Variables)).toEqual(
+      expect.arrayContaining(['QA_QUEUE_URL', 'QA_EVIDENCE_BUCKET']),
+    );
+    const processor = functionByHandler('qa.processor.handler');
+    expect(processor.Timeout).toBe(60);
+    expect(Object.keys(processor.Environment.Variables)).toEqual(
+      expect.arrayContaining(['QA_DLQ_URL', 'QA_EVIDENCE_BUCKET', 'REALTIME_ENDPOINT']),
+    );
+    t.hasResourceProperties('AWS::Lambda::Function', {
+      Handler: 'qa.processor.handler',
+      MemorySize: 512,
+      FunctionName: 'pjsmidnightlabs-prod-qa-processor',
+    });
+    t.hasResourceProperties('AWS::Lambda::EventSourceMapping', {
+      BatchSize: 5,
+      FunctionResponseTypes: ['ReportBatchItemFailures'],
+      EventSourceArn: { 'Fn::GetAtt': [Match.stringLikeRegexp('^PmlQaReportsQueue'), 'Arn'] },
+    });
+  });
+
+  it('limits S3 access to acct/* objects and never grants bucket listing', () => {
+    for (const prefix of [
+      'PmlDashboardFunctionServiceRoleDefaultPolicy',
+      'PmlQaProcessorFunctionServiceRoleDefaultPolicy',
+      'PmlQaIngestionFunctionServiceRoleDefaultPolicy',
+    ]) {
+      const found = Object.entries(t.findResources('AWS::IAM::Policy')).find(([id]) => id.startsWith(prefix))!;
+      const statements = found[1].Properties.PolicyDocument.Statement as Array<{
+        Action: string | string[];
+        Resource: unknown;
+      }>;
+      const s3Statements = statements.filter((st) => [st.Action].flat().some((a) => a.startsWith('s3:')));
+      expect(s3Statements.length).toBeGreaterThan(0);
+      for (const st of s3Statements) {
+        expect([st.Action].flat().some((a) => a.startsWith('s3:List') || a.startsWith('s3:GetBucket'))).toBe(false);
+        const resources = [st.Resource].flat();
+        expect(resources).toHaveLength(1);
+        expect(JSON.stringify(resources[0])).toMatch(/\/acct\/\*"\]\]\}$/);
+      }
+    }
+    const dashboard = policyOf('PmlDashboardFunctionServiceRoleDefaultPolicy');
+    for (const action of ['s3:PutObject', 's3:GetObject', 's3:DeleteObject*']) expect(dashboard).toContain(action);
+    const ingest = policyOf('PmlQaIngestionFunctionServiceRoleDefaultPolicy');
+    expect(ingest).toContain('s3:PutObject');
+    expect(ingest).not.toContain('s3:GetObject');
+    expect(ingest).not.toContain('s3:DeleteObject');
+    expect(ingest).not.toContain('dynamodb:Query');
+    expect(policyOf('PmlQaProcessorFunctionServiceRoleDefaultPolicy')).toContain('dynamodb:BatchWriteItem');
+  });
+
+  it('routes QA report ingestion without JWT and QA dashboard routes behind Cognito', () => {
+    const routes = Object.values(t.findResources('AWS::ApiGatewayV2::Route')).map(
+      (r) => r.Properties as { RouteKey: string; AuthorizationType: string; Target: unknown },
+    );
+    const byKey = new Map(routes.map((r) => [r.RouteKey, r]));
+    for (const key of ['POST /v1/qa/reports', 'POST /v1/qa/reports/uploads']) {
+      expect(byKey.get(key)?.AuthorizationType).toBe('NONE');
+    }
+    const qaDashboard = routes.filter((r) => r.RouteKey.includes(' /v1/qa/projects/'));
+    expect(qaDashboard.length).toBeGreaterThan(50);
+    for (const route of qaDashboard) expect(route.AuthorizationType).toBe('JWT');
+    for (const key of [
+      'GET /v1/notifications',
+      'POST /v1/notifications/{notificationId}/dismiss',
+      'POST /v1/realtime/ticket',
+    ]) {
+      expect(byKey.get(key)?.AuthorizationType).toBe('JWT');
+    }
+    // v0.3 dashboard routes share one API-scoped permission (Lambda resource policies are limited to 20 KB).
+    const dashboardPermissions = Object.values(t.findResources('AWS::Lambda::Permission')).filter((p) =>
+      JSON.stringify(p.Properties.FunctionName).includes('PmlDashboardFunction'),
+    );
+    expect(dashboardPermissions.length).toBeLessThan(45);
+  });
+
+  it('creates the WebSocket API with ticket-authenticated $connect and publishers that can post to connections', () => {
+    t.resourceCountIs('AWS::ApiGatewayV2::Api', 2);
+    t.hasResourceProperties('AWS::ApiGatewayV2::Api', {
+      ProtocolType: 'WEBSOCKET',
+      Name: 'pjsmidnightlabs-prod-realtime',
+    });
+    const wsRoutes = Object.values(t.findResources('AWS::ApiGatewayV2::Route'))
+      .map((r) => r.Properties as { RouteKey: string; AuthorizationType?: string })
+      .filter((r) => r.RouteKey.startsWith('$'));
+    expect(wsRoutes.map((r) => r.RouteKey).sort()).toEqual(['$connect', '$default', '$disconnect']);
+    expect(wsRoutes.find((r) => r.RouteKey === '$connect')!.AuthorizationType).toBe('NONE');
+    t.hasResourceProperties('AWS::ApiGatewayV2::Stage', {
+      StageName: 'prod',
+      AutoDeploy: true,
+      DefaultRouteSettings: { ThrottlingRateLimit: 50, ThrottlingBurstLimit: 100 },
+    });
+    t.hasResourceProperties('AWS::Lambda::Function', {
+      Handler: 'realtime.service.ws_handler',
+      FunctionName: 'pjsmidnightlabs-prod-realtime',
+      Timeout: 10,
+    });
+    const realtime = policyOf('PmlRealtimeFunctionServiceRoleDefaultPolicy');
+    for (const action of ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:DeleteItem', 'dynamodb:Query']) {
+      expect(realtime).toContain(action);
+    }
+    expect(realtime).not.toContain('dynamodb:UpdateItem');
+    for (const handler of [
+      'dashboard.handler.handler',
+      'processor.handler.handler',
+      'github.processor.handler',
+      'qa.processor.handler',
+    ]) {
+      expect(JSON.stringify(functionByHandler(handler).Environment.Variables.REALTIME_ENDPOINT)).toMatch(
+        /https:\/\/.*execute-api.*\/prod/,
+      );
+    }
+    for (const prefix of [
+      'PmlDashboardFunctionServiceRoleDefaultPolicy',
+      'PmlProcessorFunctionServiceRoleDefaultPolicy',
+      'PmlGitHubProcessorFunctionServiceRoleDefaultPolicy',
+      'PmlQaProcessorFunctionServiceRoleDefaultPolicy',
+    ]) {
+      expect(policyOf(prefix)).toContain('execute-api:ManageConnections');
+    }
+    expect(policyOf('PmlQaIngestionFunctionServiceRoleDefaultPolicy')).not.toContain('execute-api');
+    t.hasResourceProperties('AWS::CloudWatch::Alarm', { AlarmName: 'pjsmidnightlabs-prod-realtime-errors' });
+    t.hasResourceProperties('AWS::CloudWatch::Alarm', { AlarmName: 'pjsmidnightlabs-prod-qa-dlq-not-empty' });
+    t.hasResourceProperties('AWS::CloudWatch::Alarm', { AlarmName: 'pjsmidnightlabs-prod-qa-processor-errors' });
+  });
+
+  it('exposes the QA report and real-time URLs as outputs', () => {
+    const outputs = t.toJSON().Outputs as Record<string, { Value: unknown }>;
+    const key = (name: string) => Object.keys(outputs).find((k) => k.startsWith(`Pml${name}`));
+    expect(key('RealtimeUrl')).toBeDefined();
+    expect(JSON.stringify(outputs[key('RealtimeUrl')!].Value)).toContain('wss://');
+    expect(JSON.stringify(outputs[key('QaReportUrl')!].Value)).toContain('/v1/qa/reports');
+    expect(key('QaEvidenceBucketName')).toBeDefined();
   });
 });
 
@@ -306,5 +520,11 @@ describe('PmlResources (non-production)', () => {
     const secret = Object.values(t.findResources('AWS::SecretsManager::Secret'))[0];
     expect(secret.Properties.Name).toBeUndefined();
     expect(secret.DeletionPolicy).toBe('Delete');
+    const bucket = Object.values(t.findResources('AWS::S3::Bucket'))[0];
+    expect(bucket.DeletionPolicy).toBe('Delete');
+    expect(JSON.stringify(t.toJSON())).not.toContain('Custom::S3AutoDeleteObjects');
+    for (const queue of Object.values(t.findResources('AWS::SQS::Queue'))) {
+      expect(queue.Properties.QueueName).toBeUndefined();
+    }
   });
 });
