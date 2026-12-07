@@ -346,7 +346,7 @@ def parse_config(data: dict[str, Any], *, source: str | None = None) -> Config:
     cfg = Config(api_url=api_url, operation_mode=mode, source=source)
     cfg.display_name = v.string(top, "display_name", "config")
     cfg.hostname = v.string(top, "hostname", "config", pattern=re.compile(r"^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$"))
-    cfg.tags = v.str_list(top, "tags", "config", re.compile(r"^[A-Za-z0-9_.:-]{1,40}$"), 20)
+    cfg.tags = v.str_list(top, "tags", "config", re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,39}$"), 20)
 
     ex = v.table(top.get("execution"), "execution", _EXECUTION)
     cfg.execution_enabled = v.boolean(ex, "enabled", "execution", False)

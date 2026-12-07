@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from dataclasses import dataclass
@@ -19,6 +20,16 @@ from pml_orchestrator.redact import redact_text
 from pml_orchestrator.safety import COMMAND_TEMPLATES, MODEL_RE, SafetyError, check_argv_safe
 
 PARAMETER_KEYS = frozenset({"model", "max_turns", "sandbox", "allowed_tools"})
+# The server accepts a provider version only as a short token (``[A-Za-z0-9][A-Za-z0-9._:-]{0,127}``).
+_VERSION_TOKEN_RE = re.compile(r"\d+(?:\.\d+)+(?:-[0-9A-Za-z.]+)?")
+
+
+def fact_version(raw: str | None) -> str | None:
+    """The version token of a ``--version`` line (``"2.1.0 (Claude Code)"`` → ``"2.1.0"``), else ``None``."""
+    if not raw:
+        return None
+    match = _VERSION_TOKEN_RE.search(raw)
+    return match.group(0)[:64] if match else None
 
 
 @dataclass
@@ -35,7 +46,7 @@ class ProviderStatus:
         return {
             "provider": self.provider,
             "available": self.available,
-            "version": self.version,
+            "version": fact_version(self.version),
             "authenticated": self.authenticated,
         }
 

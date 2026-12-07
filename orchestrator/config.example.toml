@@ -45,7 +45,8 @@ path = "/home/me/src/my-app"
 worktree_root = "/home/me/pml-worktrees/my-app"     # must not be inside `path`
 allowed_remotes = ["git@github.com:me/my-app.git", "https://github.com/me/my-app"]
 base_branches = ["main"]            # jobs may start from these; jobs never work on them directly
-repository = "me/my-app"            # optional: owner/repo jobs must name (otherwise derived from the remote)
+repository = "me/my-app"            # owner/repo jobs must name; the website addresses this entry by it
+                                     # (otherwise derived from the remote, and jobs must use the entry name)
 remote_name = "origin"
 fetch = true                        # `git fetch <remote> <base>` before creating a worktree
 

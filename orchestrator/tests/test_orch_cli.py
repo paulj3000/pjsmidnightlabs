@@ -8,34 +8,7 @@ import pytest
 from fake_api import make_job
 from pml_orchestrator import cli
 from pml_orchestrator.credentials import load_credential
-from pmlo_helpers import config_dict
-
-
-def _toml(value) -> str:
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, int | float):
-        return str(value)
-    if isinstance(value, str):
-        return json.dumps(value)
-    return "[" + ", ".join(_toml(v) for v in value) + "]"
-
-
-def write_toml(path, data: dict, prefix: str = "") -> None:
-    lines: list[str] = []
-
-    def emit(table: dict, name: str) -> None:
-        scalars = {k: v for k, v in table.items() if not isinstance(v, dict)}
-        if name:
-            lines.append(f"[{name}]")
-        lines.extend(f'"{k}" = {_toml(v)}' for k, v in scalars.items())
-        for k, v in table.items():
-            if isinstance(v, dict):
-                emit(v, f'{name}."{k}"' if name else f'"{k}"')
-
-    emit(data, prefix)
-    path.write_text("\n".join(lines) + "\n")
-    os.chmod(path, 0o600)
+from pmlo_helpers import config_dict, write_toml
 
 
 @pytest.fixture

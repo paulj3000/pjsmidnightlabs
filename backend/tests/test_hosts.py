@@ -507,3 +507,53 @@ def test_no_secret_in_dashboard_responses(aws):
     )
     assert "pmlh_" not in text and "hash" not in text
     assert CONFIRM  # imported for completeness
+
+
+# ---------------------------------------------------------------- host package compatibility (v0.5 integration)
+
+
+def test_raw_provider_version_lines_are_reduced_to_a_token(aws):
+    providers = [
+        {"provider": "claude_code", "available": True, "version": "2.1.0 (Claude Code)", "authenticated": None},
+        {"provider": "simulated", "available": True, "version": "simulated 0.5.0", "authenticated": None},
+        {"provider": "codex", "available": True, "version": "no digits here", "authenticated": None},
+    ]
+    host = register_host(providers=providers)
+    status, data = heartbeat(host["credential"], providers=providers)
+    assert status == 200, data
+    stored = {p["provider"]: p["version"] for p in get_host(host["host_id"])["providers"]}
+    assert stored == {"claude_code": "2.1.0", "simulated": "0.5.0", "codex": None}
+    bad = [{"provider": "simulated", "available": True, "version": 5}]
+    assert heartbeat(host["credential"], providers=bad)[0] == 422
+
+
+def test_worktree_reports_ignore_reported_at(aws):
+    host = register_host()
+    report = {
+        "worktree_id": "wtr_abc",
+        "repository_ref": "app",
+        "branch": "pml/task-1",
+        "dirty": False,
+        "stale": False,
+        "owner": "orchestrator",
+        "reported_at": "2026-12-07T00:00:00.000Z",
+    }
+    status, data = orch(f"POST {ORCH}/worktrees", host["credential"], body={"worktrees": [report]})
+    assert status == 200 and data["data"] == {"accepted": 1}, data
+    status, data = orch(f"POST {ORCH}/worktrees", host["credential"], body={"worktrees": [{**report, "path": "/x"}]})
+    assert status == 422
+
+
+def test_heartbeat_tells_the_host_to_stop_jobs_it_no_longer_owns(aws, monkeypatch):
+    from hosts import health
+
+    host = register_host()
+    jobs = [
+        {"job_id": JOB_ID, "host_id": host["host_id"], "status": "recovery_required"},
+        {"job_id": OTHER_JOB, "host_id": host["host_id"], "status": "running", "lease_id": "lse_new"},
+    ]
+    monkeypatch.setattr(health, "load_jobs", lambda _a, _ids: jobs)
+    running = [{"job_id": JOB_ID, "lease_id": "lse_old"}, {"job_id": OTHER_JOB, "lease_id": "lse_new"}]
+    assert heartbeat(host["credential"], running_jobs=running)[1]["data"]["cancel_job_ids"] == [JOB_ID]
+    running[1]["lease_id"] = "lse_old"  # an older lease of a re-claimed job
+    assert heartbeat(host["credential"], running_jobs=running)[1]["data"]["cancel_job_ids"] == [JOB_ID, OTHER_JOB]

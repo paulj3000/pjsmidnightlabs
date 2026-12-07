@@ -2,7 +2,8 @@ import { useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router';
 import { OrchestratorNav } from '../../../components/orchestrator/OrchestratorNav';
 import { RuleModeField } from '../../../components/orchestrator/RuleModeField';
-import { RULE_ACTIONS, RULE_TRIGGERS, plainJson } from '../../../components/orchestrator/constants';
+import { plainJson } from '../../../components/orchestrator/constants';
+import { useRuleCatalogue } from '../../../components/orchestrator/useRuleCatalogue';
 import { Pager } from '../../../components/Pager';
 import { PageHeader } from '../../../components/Platform';
 import { EmptyState, ErrorState, Loading, Notice } from '../../../components/States';
@@ -70,6 +71,7 @@ function RuleSettings({
   onReload: () => void;
 }) {
   const api = useApi();
+  const catalogue = useRuleCatalogue();
   const [mode, setMode] = useState(r.mode);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -92,7 +94,7 @@ function RuleSettings({
       <h2 id="rule-settings">Rule</h2>
       <dl className="grid grid-cols-[minmax(110px,auto)_1fr] gap-x-4 gap-y-1.5 text-[0.9rem]">
         <dt className="text-muted">When</dt>
-        <dd className="m-0">{RULE_TRIGGERS[r.trigger]?.label ?? r.trigger}</dd>
+        <dd className="m-0">{catalogue?.triggers[r.trigger]?.label ?? r.trigger}</dd>
         {conditions.length > 0 && (
           <>
             <dt className="text-muted">Only when</dt>
@@ -102,7 +104,7 @@ function RuleSettings({
           </>
         )}
         <dt className="text-muted">Then</dt>
-        <dd className="m-0">{RULE_ACTIONS[r.action]?.label ?? r.action}</dd>
+        <dd className="m-0">{catalogue?.actions[r.action]?.label ?? r.action}</dd>
         <dt className="text-muted">Parameters</dt>
         <dd className="m-0 wrap-anywhere">
           {params.length === 0 ? '—' : params.map(([k, v]) => `${labelize(k)}: ${String(v)}`).join(', ')}
@@ -113,7 +115,13 @@ function RuleSettings({
         <dd className="m-0">{formatDateTime(r.created_at)}</dd>
       </dl>
       <div className="mt-4">
-        <RuleModeField action={r.action} mode={mode} onChange={setMode} disabled={busy} />
+        <RuleModeField
+          action={r.action}
+          mode={mode}
+          onChange={setMode}
+          disabled={busy || !catalogue}
+          automaticAllowed={!!catalogue?.actions[r.action]?.automatic}
+        />
         <div className="flex flex-wrap gap-2">
           <button
             type="button"

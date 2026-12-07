@@ -22,6 +22,8 @@ WORKTREE_TTL_SECONDS = 7 * 86400
 WORKTREE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$")
 FIELDS = {"worktree_id", "repository_ref", "branch", "head_sha", "dirty", "stale", "job_id", "owner"}
+# Accepted for compatibility with early Orchestrator builds and ignored: the server stamps ``reported_at``.
+IGNORED_FIELDS = {"reported_at"}
 OWNERS = ("orchestrator", "owner")
 
 
@@ -37,7 +39,7 @@ def validate(payload: Any) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for idx, entry in enumerate(entries or []):
         field = f"worktrees[{idx}]"
-        if not isinstance(entry, dict) or set(entry) - FIELDS:
+        if not isinstance(entry, dict) or set(entry) - FIELDS - IGNORED_FIELDS:
             issues.add(field, "must be an object with: " + ", ".join(sorted(FIELDS)))
             continue
         if not isinstance(entry.get("worktree_id"), str) or not WORKTREE_ID_RE.match(entry["worktree_id"]):

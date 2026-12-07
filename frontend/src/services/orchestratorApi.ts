@@ -26,6 +26,7 @@ import type {
   PromptTemplate,
   Recommendation,
   RenderedPrompt,
+  RuleCatalogue,
   RuleExecution,
   WorkflowRule,
   WorktreeReport,
@@ -127,6 +128,8 @@ export interface OrchestratorApi {
   ): Promise<WorkflowRule>;
   dryRunRule(ruleId: string, input: { event: Record<string, unknown> }): Promise<{ would: string[] }>;
   listRuleExecutions(ruleId: string, query: Query, signal?: AbortSignal): Page<RuleExecution>;
+  /** The fixed trigger/action catalogue the rule editor offers (the backend validates against the same one). */
+  getRuleCatalogue(signal?: AbortSignal): Promise<RuleCatalogue>;
   listRecommendations(query: Query, signal?: AbortSignal): Page<Recommendation>;
   applyRecommendation(recommendationId: string): Promise<Recommendation>;
   dismissRecommendation(recommendationId: string): Promise<Recommendation>;
@@ -219,6 +222,7 @@ export function createOrchestratorApi(client: ApiClient): OrchestratorApi {
     dryRunRule: (ruleId, input) => send('POST', `/v1/rules/${enc(ruleId)}/dry-run`, input),
     listRuleExecutions: (ruleId, query, signal) =>
       client.request(`/v1/rules/${enc(ruleId)}/executions`, { query, signal }),
+    getRuleCatalogue: (signal) => get('/v1/rules/catalogue', signal),
     listRecommendations: (query, signal) => client.request('/v1/recommendations', { query, signal }),
     applyRecommendation: (recommendationId) =>
       send('POST', `/v1/recommendations/${enc(recommendationId)}/apply`, {}),

@@ -118,12 +118,7 @@ export interface SyncConflict {
 }
 
 export type ExternalAction =
-  | 'create_card'
-  | 'update_card'
-  | 'move_card'
-  | 'comment'
-  | 'link_pull_request'
-  | 'qa_comment';
+  'create_card' | 'update_card' | 'move_card' | 'comment' | 'link_pull_request' | 'qa_comment';
 
 export interface ExternalActionInput {
   connection_id: string;

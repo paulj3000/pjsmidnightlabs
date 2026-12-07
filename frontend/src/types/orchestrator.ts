@@ -374,6 +374,27 @@ export interface WorkflowRule {
   last_triggered_at?: string | null;
 }
 
+/** GET /v1/rules/catalogue (backend/rules/catalogue.py ``describe``). */
+export interface RuleCatalogueParameter {
+  type: 'choice' | 'text';
+  values?: string[];
+  max?: number;
+  required?: boolean;
+  default?: string;
+}
+
+export interface RuleCatalogue {
+  triggers: Array<{ trigger: string; label: string; conditions: string[] }>;
+  actions: Array<{
+    action: string;
+    label: string;
+    automatic_allowed: boolean;
+    triggers: string[];
+    parameters: Record<string, RuleCatalogueParameter>;
+  }>;
+  modes: Array<'recommend' | 'automatic'>;
+}
+
 export interface RuleExecution {
   execution_id: string;
   rule_id: string;

@@ -35,6 +35,7 @@ _SECRET_RES = (
     re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,})"),
 )
 SAFE_TOKEN_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
+VERSION_TOKEN_RE = re.compile(r"\d+(?:\.\d+)+(?:-[0-9A-Za-z.]+)?")
 
 FACT_FIELDS = {
     "hostname",
@@ -122,6 +123,19 @@ def _objects(payload: dict[str, Any], name: str, limit: int, issues: Issues) -> 
     return value
 
 
+def _provider_version(value: Any) -> str | bool | None:
+    """A provider version token. Hosts may report a CLI's raw ``--version`` line (``"2.1.0 (Claude Code)"``):
+    the version token is kept and anything else is dropped (``None``). ``False`` only for a non-string."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        return False
+    if SAFE_TOKEN_RE.match(value):
+        return value
+    match = VERSION_TOKEN_RE.search(value[:200])
+    return match.group(0)[:64] if match else None
+
+
 def _providers(payload: dict[str, Any], issues: Issues) -> list[dict[str, Any]] | None:
     entries = _objects(payload, "providers", MAX_PROVIDERS, issues)
     if entries is None:
@@ -138,8 +152,8 @@ def _providers(payload: dict[str, Any], issues: Issues) -> list[dict[str, Any]] 
         if not isinstance(entry.get("available"), bool):
             issues.add(f"{field}.available", "must be a boolean")
             continue
-        version = entry.get("version")
-        if version is not None and (not isinstance(version, str) or not SAFE_TOKEN_RE.match(version)):
+        version = _provider_version(entry.get("version"))
+        if version is False:
             issues.add(f"{field}.version", "must be a short version string")
             continue
         authenticated = entry.get("authenticated")

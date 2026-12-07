@@ -65,10 +65,20 @@ def load_jobs(account_id: str, job_ids: list[str]) -> list[dict[str, Any]]:
 
 
 def cancel_job_ids(account_id: str, host_id: str, running: list[dict[str, Any]], emergency: bool) -> list[str]:
-    """Jobs leased to this host that the host must stop (cancel requested, or account emergency stop)."""
+    """Reported jobs the host must stop: cancel requested or account emergency stop on a job leased to it, and
+    jobs it no longer owns (leased to another host, no longer leased — e.g. lease expired → ``recovery_required``
+    — or leased again under a different lease id). Unknown ids are left alone."""
+    reported = {r["job_id"]: r for r in running}
     out = []
-    for job in load_jobs(account_id, [r["job_id"] for r in running]):
+    for job in load_jobs(account_id, list(reported)):
+        entry = reported.get(job.get("job_id"))
+        if entry is None:
+            continue
         if job.get("host_id") != host_id or job.get("status") not in LEASED_STATUSES:
+            out.append(job["job_id"])
+            continue
+        if entry.get("lease_id") and job.get("lease_id") and entry["lease_id"] != job["lease_id"]:
+            out.append(job["job_id"])
             continue
         if emergency or job.get("cancel_requested") or job.get("status") == "cancelling":
             out.append(job["job_id"])

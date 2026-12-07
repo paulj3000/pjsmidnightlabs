@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import os
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -48,3 +50,30 @@ def config_dict(tmp_path: Path, api_url: str, repo: dict[str, Any] | None = None
         else:
             data[key] = value
     return data
+
+
+def _toml(value) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int | float):
+        return str(value)
+    if isinstance(value, str):
+        return json.dumps(value)
+    return "[" + ", ".join(_toml(v) for v in value) + "]"
+
+
+def write_toml(path, data: dict, prefix: str = "") -> None:
+    lines: list[str] = []
+
+    def emit(table: dict, name: str) -> None:
+        scalars = {k: v for k, v in table.items() if not isinstance(v, dict)}
+        if name:
+            lines.append(f"[{name}]")
+        lines.extend(f'"{k}" = {_toml(v)}' for k, v in scalars.items())
+        for k, v in table.items():
+            if isinstance(v, dict):
+                emit(v, f'{name}."{k}"' if name else f'"{k}"')
+
+    emit(data, prefix)
+    path.write_text("\n".join(lines) + "\n")
+    os.chmod(path, 0o600)

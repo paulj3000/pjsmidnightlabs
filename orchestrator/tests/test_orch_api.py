@@ -61,7 +61,7 @@ def test_stale_lease_raises_without_retry(fake_api, client_for):
     client = client_for(fake_api)
     fake_api.enqueue({"job_id": "job_" + "c" * 26})
     with pytest.raises(StaleLease):
-        client.renew_lease("job_" + "c" * 26, "wrong", 1)
+        client.renew_lease("job_" + "c" * 26, "lse_" + "0" * 32, 1)
     assert len(fake_api.requests) == 1
 
 

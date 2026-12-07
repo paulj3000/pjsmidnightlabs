@@ -197,6 +197,7 @@ import type {
   JobHistory,
   PromptTemplate,
   Recommendation,
+  RuleCatalogue,
   WorkflowRule,
 } from '../types/orchestrator';
 
@@ -312,3 +313,163 @@ export const sampleCommandCenter = (overrides: Partial<CommandCenter> = {}): Com
   ...overrides,
 });
 // ---- END jobs, prompts, rules fixtures ----
+
+/** GET /v1/rules/catalogue as backend/rules/catalogue.py `describe()` returns it. */
+export const sampleRuleCatalogue = (): RuleCatalogue => ({
+  triggers: [
+    {
+      trigger: 'agent.available',
+      label: 'An agent becomes available',
+      conditions: ['agent_id'],
+    },
+    {
+      trigger: 'github.pr_opened',
+      label: 'A pull request is opened',
+      conditions: ['branch', 'repository'],
+    },
+    {
+      trigger: 'github.checks_passed',
+      label: 'Required checks pass',
+      conditions: ['branch', 'repository'],
+    },
+    {
+      trigger: 'qa.execution_failed',
+      label: 'A QA execution fails',
+      conditions: [],
+    },
+    {
+      trigger: 'task.dependency_completed',
+      label: 'A prerequisite task completes',
+      conditions: [],
+    },
+    {
+      trigger: 'host.offline',
+      label: 'A host goes offline',
+      conditions: ['host_id'],
+    },
+    {
+      trigger: 'job.failed',
+      label: 'A job fails',
+      conditions: ['agent_profile_id', 'host_id'],
+    },
+    {
+      trigger: 'qa.test_passed',
+      label: 'A QA test passes',
+      conditions: ['case_id'],
+    },
+    {
+      trigger: 'defect.verified',
+      label: 'A defect is verified',
+      conditions: [],
+    },
+    {
+      trigger: 'task.ready_for_qa',
+      label: 'A task becomes ready for QA',
+      conditions: [],
+    },
+  ],
+  actions: [
+    {
+      action: 'notify',
+      label: 'Send an in-app notification',
+      automatic_allowed: true,
+      triggers: [
+        'agent.available',
+        'github.pr_opened',
+        'github.checks_passed',
+        'qa.execution_failed',
+        'task.dependency_completed',
+        'host.offline',
+        'job.failed',
+        'qa.test_passed',
+        'defect.verified',
+        'task.ready_for_qa',
+      ],
+      parameters: {
+        severity: {
+          type: 'choice',
+          values: ['info', 'warning', 'critical'],
+          default: 'warning',
+        },
+        message: {
+          type: 'text',
+          max: 300,
+        },
+        notification_type: {
+          type: 'choice',
+          values: [
+            'job.started',
+            'job.completed',
+            'job.failed',
+            'agent.heartbeat_lost',
+            'host.offline',
+            'job.awaiting_approval',
+            'job.recovery_required',
+            'task.blocked',
+            'task.ready_for_qa',
+            'qa.failed',
+            'defect.critical',
+            'github.check_failed',
+            'github.merge_conflict',
+            'sync.failed',
+            'milestone.at_risk',
+            'rule.notify',
+          ],
+        },
+      },
+    },
+    {
+      action: 'recommend_transition',
+      label: 'Recommend a task status change',
+      automatic_allowed: false,
+      triggers: ['github.pr_opened', 'github.checks_passed', 'task.ready_for_qa', 'job.failed'],
+      parameters: {
+        to_status: {
+          type: 'choice',
+          values: [
+            'planning',
+            'ready_for_development',
+            'assigned',
+            'in_development',
+            'blocked',
+            'code_review',
+            'integration',
+            'ready_for_qa',
+            'qa_in_progress',
+            'qa_failed',
+          ],
+          required: true,
+        },
+      },
+    },
+    {
+      action: 'recommend_corrective_task',
+      label: 'Recommend a corrective task',
+      automatic_allowed: false,
+      triggers: ['qa.execution_failed'],
+      parameters: {},
+    },
+    {
+      action: 'reevaluate_blocked',
+      label: 'Re-evaluate blocked tasks',
+      automatic_allowed: true,
+      triggers: ['task.dependency_completed', 'qa.test_passed', 'defect.verified'],
+      parameters: {},
+    },
+    {
+      action: 'flag_jobs',
+      label: 'Flag active jobs for investigation',
+      automatic_allowed: true,
+      triggers: ['host.offline'],
+      parameters: {},
+    },
+    {
+      action: 'recommend_external_update',
+      label: 'Recommend updating the linked external card',
+      automatic_allowed: false,
+      triggers: ['defect.verified', 'task.ready_for_qa', 'github.pr_opened'],
+      parameters: {},
+    },
+  ],
+  modes: ['recommend', 'automatic'],
+});

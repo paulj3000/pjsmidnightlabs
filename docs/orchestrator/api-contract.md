@@ -39,7 +39,9 @@ the jobs leased to it.
 Host facts (register / heartbeat): `{hostname, display_name?, os, os_version, architecture, cpu_count,
 memory_mb, disk_total_mb, disk_free_mb, orchestrator_version, providers: [{provider, available, version?,
 authenticated?: true|false|null}], operation_mode, local_execution_enabled, max_concurrent, tags?}`.
-Never sent: usernames, home paths, environment variables, file listings, IP addresses.
+Never sent: usernames, home paths, environment variables, file listings, IP addresses. Provider `version` is a short token (`2.1.0`); the server reduces a raw `--version` line to its version token (or drops it).
+
+Heartbeat `cancel_job_ids`: reported jobs the host must stop — cancel requested / emergency stop on a job leased to it, or a job it no longer owns (no longer leased, leased to another host or under another lease id). `WorktreeReport`: `{worktree_id ([A-Za-z0-9][A-Za-z0-9._-]{0,127}), repository_ref, branch?, head_sha?, dirty, stale, job_id?, owner: orchestrator|owner}` (≤200 per request; the server stamps the report time).
 
 `Heartbeat` adds `{cpu_percent, memory_percent, disk_percent, running_jobs: [{job_id, attempt, lease_id, fence,
 stage}], agents: [{agent_profile_id, state: "idle"|"busy"|"unavailable"}], conflicts: [{kind: "tmux_session"|
@@ -50,7 +52,7 @@ task_key, agent_profile_id, provider, command_template, parameters: {model?, max
 allowed_tools?}, repository, base_branch, target_branch, working_directory_ref, prompt, prompt_hash,
 acceptance_criteria: [str], limits: {max_duration_seconds, max_output_bytes, max_cost_usd?},
 env_allowlist: [str]}`. `working_directory_ref` names a repository entry in the host's local config; it is
-never a filesystem path chosen by the website.
+never a filesystem path chosen by the website. The website sends the job's `owner/repo` here; the host resolves it to the single local entry whose `repository` setting matches (or to an entry of that name).
 
 `JobEventIn`: `{seq (monotonic per attempt), at, stream: "stdout"|"stderr"|"event", level, message (≤8000,
 already redacted), stage?, data? (small object)}`. Server re-applies redaction (tokens, keys, `Authorization`

@@ -1,5 +1,8 @@
 /**
- * Orchestrator constants mirrored from backend/execution/common.py and backend/rules/catalogue.py.
+ * Orchestrator constants mirrored from backend/execution/common.py and backend/rules/catalogue.py
+ * (backend/tests/test_frontend_constants_sync.py checks that they stay in sync). The rule pages load the
+ * catalogue from GET /v1/rules/catalogue (useRuleCatalogue); RULE_TRIGGERS / RULE_ACTIONS are only the
+ * fallback when that request fails.
  * The website never builds commands or rule code from these: they only drive form choices, and the
  * backend re-validates everything.
  */
@@ -11,6 +14,7 @@ export const RETRYABLE_STATUSES: readonly JobStatus[] = ['failed', 'timed_out', 
 export const LEASED_STATUSES: readonly JobStatus[] = ['claimed', 'starting', 'running', 'cancelling'];
 /** The job may still produce log events. */
 export const ACTIVE_STATUSES: readonly JobStatus[] = ['claimed', 'starting', 'running', 'cancelling'];
+/** jobs.cancel_job: leased → cancelling; draft/waiting/interrupted → cancelled (common.JOB_TRANSITIONS). */
 export const CANCELLABLE_STATUSES: readonly JobStatus[] = [
   'draft',
   'awaiting_approval',
@@ -19,8 +23,15 @@ export const CANCELLABLE_STATUSES: readonly JobStatus[] = [
   'claimed',
   'starting',
   'running',
+  'interrupted',
 ];
-export const RESCHEDULABLE_STATUSES: readonly JobStatus[] = ['awaiting_approval', 'queued', 'scheduled'];
+/** jobs.EDITABLE_STATUSES (reschedule_job). */
+export const RESCHEDULABLE_STATUSES: readonly JobStatus[] = [
+  'draft',
+  'awaiting_approval',
+  'queued',
+  'scheduled',
+];
 export const DISPATCHABLE_STATUSES: readonly JobStatus[] = ['queued', 'scheduled'];
 
 export const RECONCILE_RESOLUTIONS = {

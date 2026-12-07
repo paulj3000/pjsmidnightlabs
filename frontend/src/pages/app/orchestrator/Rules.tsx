@@ -2,8 +2,8 @@ import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { OrchestratorNav } from '../../../components/orchestrator/OrchestratorNav';
 import { RuleModeField } from '../../../components/orchestrator/RuleModeField';
-import { RULE_ACTIONS, RULE_TRIGGERS } from '../../../components/orchestrator/constants';
 import { useOrchestratorOptions } from '../../../components/orchestrator/useOrchestratorOptions';
+import { useRuleCatalogue, type RuleCatalogueView } from '../../../components/orchestrator/useRuleCatalogue';
 import { FILTER_ROW, PageHeader } from '../../../components/Platform';
 import { EmptyState, ErrorState, Loading } from '../../../components/States';
 import { useDocumentTitle } from '../../../hooks/useDocumentTitle';
@@ -13,15 +13,15 @@ import { errorMessage } from '../../../services/apiClient';
 import { labelize } from '../../../utils/format';
 import { ActionError, STACKED_TABLE, useLoader } from '../qa/pageKit';
 
-const triggerLabel = (t: string) => RULE_TRIGGERS[t]?.label ?? t;
-const actionLabel = (a: string) => RULE_ACTIONS[a]?.label ?? a;
-
 export default function Rules() {
   useDocumentTitle('Rules');
   const api = useApi();
   const [creating, setCreating] = useState(false);
   const [f, setF] = useQueryParams(['project'] as const);
   const { projects } = useOrchestratorOptions();
+  const catalogue = useRuleCatalogue();
+  const triggerLabel = (t: string) => catalogue?.triggers[t]?.label ?? t;
+  const actionLabel = (a: string) => catalogue?.actions[a]?.label ?? a;
   const rules = useLoader(
     (signal) => api.orchestrator.listRules({ project_id: f.project || undefined }, signal),
     `rules:${f.project}`,
@@ -41,7 +41,12 @@ export default function Rules() {
         }
       />
       <OrchestratorNav />
-      {creating && <RuleForm onCancel={() => setCreating(false)} />}
+      {creating &&
+        (catalogue ? (
+          <RuleForm catalogue={catalogue} onCancel={() => setCreating(false)} />
+        ) : (
+          <Loading label="Loading the rule catalogue…" />
+        ))}
       <section className="card" aria-label="Rules">
         <div className={FILTER_ROW} role="search">
           <select
@@ -106,12 +111,13 @@ export default function Rules() {
   );
 }
 
-function defaultParameters(action: string): Record<string, string> {
-  const spec = RULE_ACTIONS[action]?.parameters ?? {};
+function defaultParameters(catalogue: RuleCatalogueView, action: string): Record<string, string> {
+  const spec = catalogue.actions[action]?.parameters ?? {};
   return Object.fromEntries(Object.entries(spec).map(([k, p]) => [k, p.default ?? '']));
 }
 
-function RuleForm({ onCancel }: { onCancel: () => void }) {
+function RuleForm({ catalogue, onCancel }: { catalogue: RuleCatalogueView; onCancel: () => void }) {
+  const { triggers: RULE_TRIGGERS, actions: RULE_ACTIONS } = catalogue;
   const api = useApi();
   const navigate = useNavigate();
   const { projects } = useOrchestratorOptions();
@@ -137,7 +143,7 @@ function RuleForm({ onCancel }: { onCancel: () => void }) {
 
   function chooseAction(value: string) {
     setAction(value);
-    setParameters(defaultParameters(value));
+    setParameters(defaultParameters(catalogue, value));
     if (!RULE_ACTIONS[value]?.automatic) setMode('recommend');
   }
 
@@ -275,7 +281,18 @@ function RuleForm({ onCancel }: { onCancel: () => void }) {
         </fieldset>
       )}
 
-      <RuleModeField action={action} mode={mode} onChange={setMode} />
+      {catalogue.source === 'fallback' && (
+        <p className="text-muted" role="status">
+          The rule catalogue could not be loaded; showing the built-in list. The server still validates every
+          rule.
+        </p>
+      )}
+      <RuleModeField
+        action={action}
+        mode={mode}
+        onChange={setMode}
+        automaticAllowed={!!RULE_ACTIONS[action]?.automatic}
+      />
       <label className="mb-3 flex items-center gap-2">
         <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
         Enabled

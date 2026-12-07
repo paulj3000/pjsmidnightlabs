@@ -182,3 +182,13 @@ def test_simulated_adapter(tmp_path):
         SimulatedAdapter(ProviderConfig(name="simulated")).build_command("simulated_success", {}, CTX)
     out = adapter.parse_output(['{"type":"result","result":"ok","total_cost_usd":0.5,"usage":{"input_tokens":3}}'])
     assert out == {"summary": "ok", "usage": {"provider_reported": {"input_tokens": 3, "cost_usd": 0.5}}}
+
+
+def test_reported_provider_version_is_a_token():
+    from pml_orchestrator.providers.base import ProviderStatus, fact_version
+
+    assert fact_version("2.1.0 (Claude Code)") == "2.1.0"
+    assert fact_version("codex-cli 0.46.0") == "0.46.0"
+    assert fact_version("simulated 0.5.0-dev.1") == "0.5.0-dev.1"
+    assert fact_version("unknown") is None and fact_version(None) is None
+    assert ProviderStatus("simulated", True, version="simulated 0.5.0").to_fact()["version"] == "0.5.0"

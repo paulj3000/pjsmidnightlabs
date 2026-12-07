@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 from fake_api import make_job
 from pml_orchestrator.runner import EventBatcher, check_prompt_hash
 
@@ -58,3 +60,15 @@ def test_prompt_hash_formats():
     for bad in (None, "md5:abc", digest.upper(), hashlib.sha256(b"q").hexdigest()):
         with pytest.raises(JobRejected):
             check_prompt_hash("p", bad)
+
+
+def test_batches_are_bounded_by_encoded_size(fake_api, client_for, state):
+    """200 events of 8000 non-ASCII characters would exceed the server's 2 MiB body cap once JSON-escaped."""
+    rec, job = _leased(fake_api, state)
+    batcher = EventBatcher(client_for(fake_api), state, job, on_stale=lambda: None)
+    for _ in range(200):
+        batcher.add("stdout", "é" * 8000)
+    assert batcher.flush(attempts=3) is True
+    bodies = [r["body"] for r in fake_api.requests if r["kind"] == "events"]
+    assert len(bodies) > 1 and all(len(json.dumps(b)) <= 1024 * 1024 + 1024 for b in bodies)
+    assert len(rec["events"]) == 200

@@ -148,7 +148,15 @@ class WorktreeManager:
     # ------------------------------------------------------------------ validation
 
     def repository(self, ref: str | None) -> RepositoryConfig:
+        """The local repository entry a job names.
+
+        ``ref`` is the entry's name; the website, which does not know local names, may instead send the
+        ``owner/repo`` full name, which then resolves to the single entry whose ``repository`` setting matches.
+        """
         repo = self.config.repositories.get(ref or "")
+        if repo is None and ref and "/" in ref:
+            matches = [r for r in self.config.repositories.values() if (r.repository or "").lower() == ref.lower()]
+            repo = matches[0] if len(matches) == 1 else None
         if repo is None:
             raise SafetyError("working_directory_ref does not name a repository in the local configuration")
         return repo

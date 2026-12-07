@@ -99,6 +99,23 @@ def validate_assignment(job: dict[str, Any], config: Config) -> dict[str, Any]:
 # ---------------------------------------------------------------- events
 
 
+# The server caps an events request body at 2 MiB (orchestrator_api.handler.BODY_LIMITS); 200 events of up to
+# 8000 characters can exceed that once JSON-escaped, so a batch is also bounded by its encoded size.
+MAX_EVENTS_REQUEST_BYTES = 1024 * 1024
+
+
+def _byte_bounded(events: list[dict[str, Any]], limit: int) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    total = 0
+    for event in events:
+        size = len(json.dumps(event, separators=(",", ":"), default=str)) + 1
+        if out and total + size > limit:
+            break
+        out.append(event)
+        total += size
+    return out
+
+
 class EventBatcher:
     def __init__(
         self,
@@ -194,7 +211,7 @@ class EventBatcher:
                                 "message": f"{dropped} output event(s) dropped locally (network backlog)",
                             },
                         )
-                    batch = self._buf[: self.batch_size]
+                    batch = _byte_bounded(self._buf[: self.batch_size], MAX_EVENTS_REQUEST_BYTES)
                 if not batch:
                     return True
                 try:

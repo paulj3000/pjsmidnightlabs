@@ -205,7 +205,7 @@ def test_duplicate_completion_is_idempotent(fake_api, make_config, git_repo, orc
     body = rec["completions"][-1]
     first = orch.client.complete(rec["job"]["job_id"], body)
     second = orch.client.complete(rec["job"]["job_id"], body)
-    assert first == second == {"status": "completed"}
+    assert first["status"] == second["status"] == "completed" and second["duplicate"] is True
     assert rec["status"] == "completed"
 
 
@@ -279,3 +279,34 @@ def test_shutdown_interrupts_running_job(fake_api, make_config, git_repo, orch_f
     body = rec["completions"][-1]
     assert body["outcome"] == "interrupted" and body["side_effects_possible"] is True
     assert rec["status"] == "recovery_required"
+
+
+def test_server_config_can_pause_claims_but_never_enable_them(fake_api, make_config, git_repo, orch_for):
+    cfg = make_config(fake_api.url, git_repo)
+    fake_api.enqueue(make_job())
+    fake_api.execution_allowed = False
+    orch = orch_for(cfg)
+    orch.heartbeat()
+    assert orch.server_config is not None and orch.server_config["execution_allowed"] is False
+    ok, reason = orch.can_claim()
+    assert not ok and "host_execution_disabled" in reason
+    claims = fake_api.claims
+    assert orch.maybe_claim() == [] and fake_api.claims == claims
+    fake_api.execution_allowed = True
+    fake_api.config_version = 2
+    orch.heartbeat()
+    assert orch.can_claim() == (True, "ok")
+    # A config that allows execution cannot override a local configuration that disables it.
+    local_off = orch_for(make_config(fake_api.url, git_repo, execution={"enabled": False}))
+    local_off.heartbeat()
+    assert local_off.can_claim()[0] is False
+
+
+def test_heartbeat_respects_server_limits(fake_api, make_config, git_repo, state):
+    cfg = make_config(fake_api.url, git_repo)
+    client = OrchestratorClient(fake_api.url, fake_api.add_host(), use_env_proxy=False, sleep=lambda s: None)
+    conflicts = [{"kind": "process", "description": "x" * 500} for _ in range(30)]
+    orch = Orchestrator(cfg, client, state, conflict_detector=lambda pids: conflicts, provider_status_fn=lambda c: [])
+    assert orch.heartbeat() is not None  # the fake validates like the server (≤20 conflicts, ≤300 characters)
+    sent = fake_api.heartbeats[-1]["conflicts"]
+    assert len(sent) == 20 and all(len(c["description"]) == 300 for c in sent)

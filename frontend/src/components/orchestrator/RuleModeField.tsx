@@ -7,14 +7,17 @@ export function RuleModeField({
   mode,
   onChange,
   disabled = false,
+  automaticAllowed: allowed,
 }: {
   action: string;
   mode: 'recommend' | 'automatic';
   onChange: (mode: 'recommend' | 'automatic') => void;
   disabled?: boolean;
+  /** From the API catalogue (useRuleCatalogue); defaults to the bundled catalogue. */
+  automaticAllowed?: boolean;
 }) {
   const id = useId();
-  const automaticAllowed = !!RULE_ACTIONS[action]?.automatic;
+  const automaticAllowed = allowed ?? !!RULE_ACTIONS[action]?.automatic;
   return (
     <fieldset className="field" aria-describedby={`${id}-hint`}>
       <legend className="font-semibold">Mode</legend>

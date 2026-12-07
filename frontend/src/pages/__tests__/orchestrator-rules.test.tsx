@@ -8,6 +8,7 @@ import {
   fakeOrchestratorApi,
   sampleRecommendation,
   sampleRule,
+  sampleRuleCatalogue,
 } from '../../test/orchestratorFixtures';
 import { fakeApi, renderApp, signedInMockAuth } from '../../test/utils';
 
@@ -17,6 +18,7 @@ function rulesApi(overrides: Partial<OrchestratorApi> = {}) {
   return fakeApi({
     orchestrator: fakeOrchestratorApi({
       listRules: vi.fn().mockResolvedValue([sampleRule()]),
+      getRuleCatalogue: vi.fn().mockResolvedValue(sampleRuleCatalogue()),
       getRule: vi.fn().mockResolvedValue(sampleRule()),
       listRuleExecutions: vi.fn().mockResolvedValue(
         page([
@@ -82,6 +84,43 @@ describe('Rules', () => {
     await waitFor(() =>
       expect(screen.getByTestId('location')).toHaveTextContent(`/orchestrator/rules/${RULE_ID}`),
     );
+  });
+
+  it('builds the editor from the API catalogue', async () => {
+    const catalogue = sampleRuleCatalogue();
+    catalogue.triggers = catalogue.triggers.map((t) =>
+      t.trigger === 'job.failed' ? { ...t, label: 'A job run fails (from the API)' } : t,
+    );
+    const getRuleCatalogue = vi.fn().mockResolvedValue(catalogue);
+    const api = rulesApi({ getRuleCatalogue });
+    const user = userEvent.setup();
+    renderApp('/orchestrator/rules', { auth: await signedInMockAuth(), api });
+    const row = (await screen.findAllByTestId('rule-row'))[0];
+    await waitFor(() => expect(row).toHaveTextContent('A job run fails (from the API)'));
+    expect(getRuleCatalogue).toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'New rule' }));
+    const form = screen.getByRole('form', { name: 'New rule' });
+    expect(
+      within(within(form).getByLabelText('When (trigger)')).getByRole('option', {
+        name: 'A job run fails (from the API)',
+      }),
+    ).toBeInTheDocument();
+    expect(form).not.toHaveTextContent(/could not be loaded/);
+  });
+
+  it('falls back to the built-in catalogue when the catalogue request fails', async () => {
+    const getRuleCatalogue = vi.fn().mockRejectedValue(new Error('offline'));
+    const api = rulesApi({ getRuleCatalogue });
+    const user = userEvent.setup();
+    renderApp('/orchestrator/rules', { auth: await signedInMockAuth(), api });
+    const row = (await screen.findAllByTestId('rule-row'))[0];
+    await waitFor(() => expect(row).toHaveTextContent('A job fails'));
+    await user.click(screen.getByRole('button', { name: 'New rule' }));
+    const form = screen.getByRole('form', { name: 'New rule' });
+    expect(form).toHaveTextContent(/rule catalogue could not be loaded/);
+    await user.selectOptions(within(form).getByLabelText('When (trigger)'), 'host.offline');
+    await user.selectOptions(within(form).getByLabelText('Then (action)'), 'flag_jobs');
+    expect(within(form).getByRole('radio', { name: /Automatic/ })).toBeEnabled();
   });
 
   it('disables a rule, keeps automatic mode unavailable for recommend-only actions and shows executions', async () => {

@@ -128,3 +128,14 @@ def test_cleanup_never_touches_owner_worktrees(wm, git_repo):
     assert owners == {"owner"}
     assert all(r["worktree_id"].startswith("wtr_") and len(r["worktree_id"]) == 30 for r in reports)
     assert all("path" not in r for r in reports)
+
+
+def test_repository_resolved_by_full_name(wm):
+    """The website sends ``working_directory_ref = owner/repo``; it resolves to the entry with that repository."""
+    assert wm.repository("app").ref == "app"
+    assert wm.repository("acme/app").ref == "app"
+    assert wm.repository("ACME/App").ref == "app"
+    with pytest.raises(SafetyError):
+        wm.repository("acme/other")
+    plan = wm.plan(make_job(repository_ref="acme/app"))
+    assert plan.repository_ref == "app"

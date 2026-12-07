@@ -21,6 +21,7 @@ from shared.validation import parse_json_body
 from . import auth
 
 MAX_BODY_BYTES = 64 * 1024
+MAX_COMPLETE_BODY_BYTES = 256 * 1024  # same cap as handler.BODY_LIMITS (commits, summary, worktree)
 MAX_EVENTS_BODY_BYTES = 2_500_000
 
 
@@ -61,7 +62,7 @@ def events_route(event: dict[str, Any], ctx: auth.HostContext):
 
 
 def complete_route(event: dict[str, Any], ctx: auth.HostContext):
-    payload = _body(event)
+    payload = _body(event, MAX_COMPLETE_BODY_BYTES)
     auth.check_request(event, ctx, idempotent=True)
     return ok(claims.complete(ctx.account_id, ctx.host_id, _job_id(event), payload))
 

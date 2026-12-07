@@ -21,6 +21,10 @@ from pml_orchestrator.state import ACTIVE_STATUSES, PRE_EXECUTION, JobRecord, St
 from pml_orchestrator.worktree import WorktreeManager
 
 log = logging.getLogger("pml_orchestrator.service")
+# Server limits of the heartbeat / worktree report (backend/hosts/facts.py, backend/hosts/worktrees.py).
+MAX_CONFLICTS = 20
+MAX_CONFLICT_DESCRIPTION = 300
+MAX_WORKTREES_PER_REPORT = 200
 
 
 def local_execution_state(config: Config) -> tuple[bool, str]:
@@ -98,6 +102,7 @@ class Orchestrator:
         self.runners: dict[tuple[str, int], JobRunner] = {}
         self.emergency_stop = False
         self.config_version: Any = None
+        self.server_config: dict[str, Any] | None = None  # last HostConfig from GET /v1/orchestrator/config
         self.errors: collections.deque[dict[str, str]] = collections.deque(maxlen=10)
         self._stop = threading.Event()
         self._lock = threading.Lock()
@@ -126,6 +131,10 @@ class Orchestrator:
             return False, reason
         if self.emergency_stop:
             return False, "emergency stop is active"
+        if self.server_config is not None and self.server_config.get("execution_allowed") is False:
+            reasons = self.server_config.get("blocked_reasons")
+            detail = ", ".join(str(r) for r in reasons[:5]) if isinstance(reasons, list) and reasons else "blocked"
+            return False, f"execution not allowed by the website ({detail})"
         if self._stop.is_set():
             return False, "shutting down"
         if len(self.active_runners()) >= self.config.max_concurrent:
@@ -163,7 +172,10 @@ class Orchestrator:
                     }
                     for a in self.config.agents.values()
                 ],
-                "conflicts": conflicts,
+                "conflicts": [
+                    {"kind": c["kind"], "description": str(c.get("description", ""))[:MAX_CONFLICT_DESCRIPTION]}
+                    for c in conflicts[:MAX_CONFLICTS]
+                ],
                 "errors": list(self.errors),
             }
         )
@@ -201,12 +213,14 @@ class Orchestrator:
             self.refresh_server_config()
 
     def refresh_server_config(self) -> None:
-        """Server config can only tune the heartbeat interval; it can never enable execution locally."""
+        """Server config can tune the heartbeat interval and pause claiming (``execution_allowed: false``); it can
+        never enable execution locally."""
         try:
             cfg = self.client.get_config()
         except ApiError as exc:
             self.record_error(f"config fetch failed: {exc.code}")
             return
+        self.server_config = cfg if isinstance(cfg, dict) else None
         interval = cfg.get("heartbeat_interval_seconds") if isinstance(cfg, dict) else None
         if isinstance(interval, int | float) and not isinstance(interval, bool) and 5 <= interval <= 3600:
             self.heartbeat_interval = float(interval)
@@ -264,11 +278,8 @@ class Orchestrator:
         if not self._worktrees_dirty or not self.config.repositories:
             return
         try:
-            reports = self.worktrees.reports()
-            stamp = utc_now_iso()
-            for r in reports:
-                r["reported_at"] = stamp
-            self.client.report_worktrees(reports[:200])
+            # WorktreeReport fields only: the server stamps the report time itself.
+            self.client.report_worktrees(self.worktrees.reports()[:MAX_WORKTREES_PER_REPORT])
             self._worktrees_dirty = False
         except Exception as exc:
             self.record_error(f"worktree report failed: {type(exc).__name__}")
