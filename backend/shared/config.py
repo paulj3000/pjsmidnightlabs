@@ -71,6 +71,13 @@ class Settings:
     qa_report_rate_limit_per_minute: int = 60
     qa_results_per_report_max: int = 5000
     qa_report_retention_days: int = 180
+    # v0.4: Universal Integration Engine
+    integration_queue_url: str = ""
+    integration_dlq_url: str = ""
+    integration_secret_prefix: str = "pml"
+    integration_webhook_base_url: str = ""
+    trello_api_url: str = "https://api.trello.com/1"
+    max_integration_webhook_bytes: int = 1024 * 1024
 
     @property
     def is_local(self) -> bool:
@@ -124,6 +131,13 @@ def get_settings() -> Settings:
         qa_report_rate_limit_per_minute=_int("QA_REPORT_RATE_LIMIT_PER_MINUTE", 60, 1, 10000),
         qa_results_per_report_max=_int("QA_RESULTS_PER_REPORT_MAX", 5000, 10, 20000),
         qa_report_retention_days=_int("QA_REPORT_RETENTION_DAYS", 180, 7, 3650),
+        integration_queue_url=env.get("INTEGRATION_QUEUE_URL", ""),
+        integration_dlq_url=env.get("INTEGRATION_DLQ_URL", ""),
+        integration_secret_prefix=(env.get("INTEGRATION_SECRET_PREFIX") or "pml").strip().strip("/"),
+        integration_webhook_base_url=(env.get("INTEGRATION_WEBHOOK_BASE_URL") or "").strip().rstrip("/"),
+        # The Trello API base can only be redirected (to a fake Trello) in local development and tests.
+        trello_api_url=_local_override(env, "TRELLO_API_URL", "https://api.trello.com/1"),
+        max_integration_webhook_bytes=_int("MAX_INTEGRATION_WEBHOOK_BYTES", 1024 * 1024, 1024, 5 * 1024 * 1024),
     )
 
 
