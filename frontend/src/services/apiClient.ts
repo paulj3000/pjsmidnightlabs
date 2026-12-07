@@ -20,7 +20,7 @@ export interface ApiResult<T> {
 export type TokenProvider = (forceRefresh?: boolean) => Promise<string | null>;
 
 export interface RequestOptions {
-  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   query?: Record<string, string | number | undefined | null>;
   body?: unknown;
   signal?: AbortSignal;

@@ -1,6 +1,7 @@
 import { Link } from 'react-router';
 import { StatusBadge } from '../../components/Badges';
 import { Pager } from '../../components/Pager';
+import { AgentStatusBadge, ConnectivityBadge } from '../../components/Platform';
 import { RefreshBar } from '../../components/RefreshBar';
 import { EmptyState, ErrorState, Loading } from '../../components/States';
 import { useAutoRefresh } from '../../hooks/useAutoRefresh';
@@ -9,14 +10,23 @@ import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { useQueryParams } from '../../hooks/useQueryParams';
 import { useApi } from '../../services/ApiContext';
 import { errorMessage } from '../../services/apiClient';
-import { formatDateTime, relativeTime } from '../../utils/format';
+import type { AgentStatus, PlatformAgent } from '../../types/platform';
+import { formatDateTime, labelize, relativeTime } from '../../utils/format';
 
 const PAGE_SIZE = 50;
 
 export default function Agents() {
   useDocumentTitle('Agents');
   const api = useApi();
-  const [f, setF] = useQueryParams(['q', 'project', 'status', 'sort', 'order'] as const);
+  const [f, setF] = useQueryParams([
+    'q',
+    'project',
+    'status',
+    'effective',
+    'connectivity',
+    'sort',
+    'order',
+  ] as const);
   const filterKey = JSON.stringify(f);
   const pager = useCursorPager(filterKey);
   const state = useAutoRefresh(
@@ -26,6 +36,8 @@ export default function Agents() {
           q: f.q,
           project: f.project,
           status: f.status,
+          effective_status: f.effective,
+          connectivity: f.connectivity,
           sort: f.sort || 'last_reported',
           order: f.order,
           limit: PAGE_SIZE,
@@ -74,11 +86,34 @@ export default function Agents() {
             ))}
           </select>
           <select
+            aria-label="Filter by agent status"
+            value={f.effective}
+            onChange={(e) => setF({ effective: e.target.value })}
+          >
+            <option value="">Any agent status</option>
+            {(data?.data.facets.effective_statuses ?? []).map((s) => (
+              <option key={s} value={s}>
+                {labelize(s)}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="Filter by connectivity"
+            value={f.connectivity}
+            onChange={(e) => setF({ connectivity: e.target.value })}
+          >
+            <option value="">Any connectivity</option>
+            <option value="online">Online</option>
+            <option value="late">Late</option>
+            <option value="offline">Offline</option>
+            <option value="unknown">Unknown</option>
+          </select>
+          <select
             aria-label="Filter by reported status"
             value={f.status}
             onChange={(e) => setF({ status: e.target.value })}
           >
-            <option value="">Any status</option>
+            <option value="">Any reported status</option>
             {data?.data.facets.statuses.map((s) => (
               <option key={s} value={s}>
                 {s}
@@ -91,6 +126,8 @@ export default function Agents() {
             onChange={(e) => setF({ sort: e.target.value, order: '' })}
           >
             <option value="last_reported">Last report time</option>
+            <option value="last_seen">Last seen (incl. heartbeats)</option>
+            <option value="status">Agent status</option>
             <option value="message_count">Message count</option>
             <option value="name">Name</option>
             <option value="first_reported">First report time</option>
@@ -107,9 +144,13 @@ export default function Agents() {
         {data &&
           (data.data.items.length === 0 ? (
             <EmptyState
-              title={f.q || f.project || f.status ? 'No agents match these filters' : 'No agents yet'}
+              title={
+                f.q || f.project || f.status || f.effective || f.connectivity
+                  ? 'No agents match these filters'
+                  : 'No agents yet'
+              }
             >
-              {!(f.q || f.project || f.status) && (
+              {!(f.q || f.project || f.status || f.effective || f.connectivity) && (
                 <>
                   Send your first report to see an agent here.{' '}
                   <Link to="/integration">Integration instructions</Link>
@@ -119,7 +160,7 @@ export default function Agents() {
           ) : (
             <>
               <ul className="m-0 mb-4 grid list-none grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-[0.9rem] p-0">
-                {data.data.items.map((a) => (
+                {(data.data.items as PlatformAgent[]).map((a) => (
                   <li key={a.agent_id}>
                     <Link
                       to={`/agents/${encodeURIComponent(a.agent_id)}`}
@@ -128,8 +169,24 @@ export default function Agents() {
                     >
                       <div className="flex items-start justify-between gap-2 [&_strong]:wrap-anywhere">
                         <strong>{a.agent_name}</strong>
-                        <StatusBadge status={a.latest_status} />
+                        <span className="flex flex-wrap justify-end gap-1">
+                          {a.effective_status ? (
+                            <AgentStatusBadge status={a.effective_status as AgentStatus} />
+                          ) : (
+                            <StatusBadge status={a.latest_status} />
+                          )}
+                          {a.connectivity && <ConnectivityBadge connectivity={a.connectivity} />}
+                        </span>
                       </div>
+                      {a.assignment && (
+                        <div className="line-clamp-1 text-[0.82rem] wrap-anywhere">{a.assignment}</div>
+                      )}
+                      {a.git?.repository && (
+                        <div className="text-muted text-[0.8rem] wrap-anywhere">
+                          {a.git.repository}
+                          {a.git.branch ? ` · ${a.git.branch}` : ''}
+                        </div>
+                      )}
                       {a.latest_project && (
                         <div className="text-muted text-[0.82rem]">{a.latest_project}</div>
                       )}

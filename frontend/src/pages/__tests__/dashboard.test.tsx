@@ -175,7 +175,7 @@ describe('Agents and agent details', () => {
   it('shows not found for unknown agents', async () => {
     const { ApiError } = await import('../../services/apiClient');
     const api = fakeApi({
-      getAgent: vi.fn().mockRejectedValue(new ApiError(404, 'not_found', 'Agent not found.')),
+      getAgentCorrelation: vi.fn().mockRejectedValue(new ApiError(404, 'not_found', 'Agent not found.')),
     });
     renderApp('/agents/agt_unknown', { auth: await signedInMockAuth(), api });
     expect(await screen.findByText('Agent not found')).toBeInTheDocument();

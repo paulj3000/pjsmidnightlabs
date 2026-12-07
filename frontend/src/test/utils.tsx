@@ -7,7 +7,19 @@ import { createMockAuth } from '../auth/mockAuth';
 import type { AuthService } from '../auth/types';
 import { AppRoutes } from '../App';
 import type { PmlApi } from '../services/api';
-import type { Agent, DashboardSummary, Message } from '../types/api';
+import type { Account, Agent, DashboardSummary, Message } from '../types/api';
+import {
+  page,
+  sampleActivity,
+  sampleAgentCorrelation,
+  sampleGitHubStatus,
+  sampleOverview,
+  sampleProject,
+  sampleProjectOverview,
+  samplePullRequest,
+  sampleRepository,
+  sampleRepositorySummary,
+} from './platformFixtures';
 
 export function LocationProbe() {
   const location = useLocation();
@@ -101,10 +113,34 @@ export function sampleDashboard(agents: Agent[] = [sampleAgent()]): DashboardSum
   };
 }
 
+export const sampleAccount = (overrides: Partial<Account> = {}): Account => ({
+  account_id: 'acct_0123456789abcdef0123456789abcdef',
+  display_name: 'Paul',
+  email: 'owner@example.com',
+  status: 'active',
+  created_at: '2026-01-01T00:00:00.000Z',
+  updated_at: '2026-01-01T00:00:00.000Z',
+  preferences: {
+    freshness_minutes: 15,
+    timezone: 'local',
+    date_format: 'locale',
+    heartbeat_warning_minutes: 5,
+    heartbeat_offline_minutes: 15,
+  },
+  usage_limits: {
+    rate_limit_per_minute: 600,
+    daily_message_quota: 100000,
+    max_agents: 1000,
+    max_api_keys: 25,
+  },
+  agent_count: 1,
+  ...overrides,
+});
+
 export function fakeApi(overrides: Partial<PmlApi> = {}): PmlApi {
   const notImplemented = () => vi.fn().mockRejectedValue(new Error('not mocked'));
   return {
-    getAccount: notImplemented(),
+    getAccount: vi.fn().mockResolvedValue(sampleAccount()),
     updateAccount: notImplemented(),
     getDashboard: vi.fn().mockResolvedValue(sampleDashboard()),
     listAgents: vi.fn().mockResolvedValue({
@@ -128,6 +164,35 @@ export function fakeApi(overrides: Partial<PmlApi> = {}): PmlApi {
     createApiKey: notImplemented(),
     rotateApiKey: notImplemented(),
     revokeApiKey: notImplemented(),
+    getOverview: vi.fn().mockResolvedValue(sampleOverview()),
+    getAgentCorrelation: vi.fn().mockResolvedValue(sampleAgentCorrelation()),
+    listAgentExecutions: vi.fn().mockResolvedValue([]),
+    listProjects: vi.fn().mockResolvedValue({
+      data: { items: [sampleProject()], statuses: [] },
+      pagination: { limit: 50, next_cursor: null },
+    }),
+    createProject: notImplemented(),
+    getProject: vi.fn().mockResolvedValue(sampleProject()),
+    updateProject: notImplemented(),
+    archiveProject: notImplemented(),
+    getProjectOverview: vi.fn().mockResolvedValue(sampleProjectOverview()),
+    linkProjectRepository: notImplemented(),
+    unlinkProjectRepository: notImplemented(),
+    linkProjectAgent: notImplemented(),
+    unlinkProjectAgent: notImplemented(),
+    listActivity: vi.fn().mockResolvedValue(page([sampleActivity()])),
+    listAudit: vi.fn().mockResolvedValue(page([])),
+    getGitHubStatus: vi.fn().mockResolvedValue(sampleGitHubStatus()),
+    connectGitHub: notImplemented(),
+    disconnectGitHubInstallation: notImplemented(),
+    refreshGitHubInstallation: notImplemented(),
+    listRepositories: vi.fn().mockResolvedValue([sampleRepository()]),
+    trackRepositories: notImplemented(),
+    untrackRepository: notImplemented(),
+    syncRepository: notImplemented(),
+    getRepository: vi.fn().mockResolvedValue(sampleRepositorySummary()),
+    listRepositoryResource: vi.fn().mockResolvedValue(page([])),
+    getPullRequest: vi.fn().mockResolvedValue(samplePullRequest()),
     ...overrides,
   };
 }

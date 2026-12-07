@@ -8,11 +8,14 @@ import { ErrorState, Loading, Notice } from '../../components/States';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { useApi } from '../../services/ApiContext';
 import { errorMessage } from '../../services/apiClient';
+import { Pager } from '../../components/Pager';
+import { useAutoRefresh } from '../../hooks/useAutoRefresh';
+import { useCursorPager } from '../../hooks/useCursorPager';
 import type { Account } from '../../types/api';
-import { formatDateTime, setDateStyle } from '../../utils/format';
+import { formatDateTime, labelize, setDateStyle } from '../../utils/format';
 
 export default function AccountSettings() {
-  useDocumentTitle('Account Settings');
+  useDocumentTitle('Settings');
   const api = useApi();
   const { user, service, signOut } = useAuth();
   const navigate = useNavigate();
@@ -20,6 +23,8 @@ export default function AccountSettings() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [displayName, setDisplayName] = useState('');
   const [freshness, setFreshness] = useState(15);
+  const [hbWarn, setHbWarn] = useState(5);
+  const [hbOffline, setHbOffline] = useState(15);
   const [dateFormat, setDateFormat] = useState<'locale' | 'iso'>('locale');
   const [saved, setSaved] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -35,6 +40,8 @@ export default function AccountSettings() {
         setDisplayName(a.display_name ?? '');
         setFreshness(a.preferences.freshness_minutes);
         setDateFormat(a.preferences.date_format);
+        setHbWarn(a.preferences.heartbeat_warning_minutes ?? 5);
+        setHbOffline(a.preferences.heartbeat_offline_minutes ?? 15);
         setDateStyle(a.preferences.date_format);
       })
       .catch((err) => {
@@ -47,10 +54,16 @@ export default function AccountSettings() {
     e.preventDefault();
     setSaved(null);
     setError(null);
+    if (hbOffline < hbWarn) return setError('The offline threshold must be at least the delayed threshold.');
     try {
       const updated = await api.updateAccount({
         display_name: displayName.trim(),
-        preferences: { freshness_minutes: freshness, date_format: dateFormat },
+        preferences: {
+          freshness_minutes: freshness,
+          date_format: dateFormat,
+          heartbeat_warning_minutes: hbWarn,
+          heartbeat_offline_minutes: hbOffline,
+        },
       });
       setAccount(updated);
       setDateStyle(updated.preferences.date_format);
@@ -83,7 +96,7 @@ export default function AccountSettings() {
     <div className="mx-auto max-w-[1280px]">
       <div className="mb-5 flex flex-col items-start justify-between gap-4 sm:flex-row sm:flex-wrap">
         <div>
-          <h1>Account Settings</h1>
+          <h1>Settings</h1>
           <p className="text-muted">Your private Pjs Midnight Labs account.</p>
         </div>
       </div>
@@ -129,6 +142,24 @@ export default function AccountSettings() {
             onChange={(e) => setFreshness(Number(e.target.value))}
             hint="Agents that reported within this window are shown as “Reported recently”. This does not indicate whether an agent is running."
           />
+          <Field
+            label="Heartbeat delayed after (minutes)"
+            type="number"
+            min={1}
+            max={1440}
+            value={hbWarn}
+            onChange={(e) => setHbWarn(Number(e.target.value))}
+            hint="Connectivity becomes “Delayed” when no report or heartbeat arrives for this long. Projects can override it."
+          />
+          <Field
+            label="Heartbeat offline after (minutes)"
+            type="number"
+            min={1}
+            max={10080}
+            value={hbOffline}
+            onChange={(e) => setHbOffline(Number(e.target.value))}
+            hint="Connectivity becomes “Offline” after this long. An agent's reported status is never changed by this."
+          />
           <div className="field">
             <label htmlFor="date-format">Date format</label>
             <select
@@ -159,6 +190,8 @@ export default function AccountSettings() {
           <dd>{account.usage_limits.max_api_keys.toLocaleString()}</dd>
         </dl>
       </section>
+
+      <AuditLog />
 
       <section className="card">
         <h2>Change password</h2>
@@ -198,5 +231,64 @@ export default function AccountSettings() {
         </button>
       </section>
     </div>
+  );
+}
+
+function AuditLog() {
+  const api = useApi();
+  const pager = useCursorPager('audit');
+  const state = useAutoRefresh(
+    (signal) => api.listAudit({ limit: 20, cursor: pager.cursor }, signal),
+    `audit|${pager.cursor ?? ''}`,
+    120_000,
+  );
+  const items = state.data?.data.items ?? [];
+  return (
+    <section className="card" aria-labelledby="audit-heading">
+      <h2 id="audit-heading">Audit log</h2>
+      <p className="text-muted text-[0.85rem]">
+        Changes to projects, GitHub connections and repository tracking made from this account.
+      </p>
+      {state.loading ? (
+        <Loading />
+      ) : state.error && !state.data ? (
+        <ErrorState message={errorMessage(state.error)} />
+      ) : items.length === 0 ? (
+        <p className="text-muted">No audited changes yet.</p>
+      ) : (
+        <>
+          <div className="overflow-x-auto">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>When</th>
+                  <th>Action</th>
+                  <th>Target</th>
+                  <th>By</th>
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((e) => (
+                  <tr key={e.event_id} data-testid="audit-row">
+                    <td>{formatDateTime(e.occurred_at)}</td>
+                    <td>{labelize(e.action)}</td>
+                    <td className="wrap-anywhere">
+                      {labelize(e.target_type)} <code>{e.target_id}</code>
+                    </td>
+                    <td className="wrap-anywhere">{e.actor ?? 'system'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pager
+            page={pager.page}
+            hasNext={!!state.data?.pagination?.next_cursor}
+            onPrev={pager.prev}
+            onNext={() => pager.next(state.data?.pagination?.next_cursor)}
+          />
+        </>
+      )}
+    </section>
   );
 }

@@ -2,15 +2,12 @@ import { useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router';
 import { useAuth } from '../auth/useAuth';
 import { Brand } from '../components/Brand';
+import { MODULES } from '../modules/registry';
 
-const NAV = [
-  { to: '/dashboard', label: 'Dashboard', icon: '◧' },
-  { to: '/agents', label: 'Agents', icon: '◉' },
-  { to: '/messages', label: 'Messages', icon: '☰' },
-  { to: '/api-keys', label: 'API Keys', icon: '⚿' },
-  { to: '/integration', label: 'Integration', icon: '⇄' },
-  { to: '/settings', label: 'Account Settings', icon: '⚙' },
-];
+const PRIMARY = MODULES.filter((m) => m.group === 'primary');
+const SECONDARY = MODULES.filter((m) => m.group === 'secondary');
+const LINK =
+  'flex items-center gap-2.5 rounded-control px-3 py-[0.55rem] font-medium no-underline! hover:bg-hover hover:text-ink';
 
 export function AppLayout() {
   const { user, signOut } = useAuth();
@@ -60,14 +57,32 @@ export function AppLayout() {
         }`}
       >
         <ul className="sticky top-[4.5rem] m-0 list-none p-0">
-          {NAV.map((item) => (
-            <li key={item.to}>
+          {PRIMARY.map((item) => (
+            <li key={item.id}>
               <NavLink
                 to={item.to}
                 onClick={close}
-                className={({ isActive }) =>
-                  `flex items-center gap-2.5 rounded-control px-3 py-[0.55rem] font-medium no-underline! hover:bg-hover hover:text-ink ${isActive ? 'bg-accent/14 text-ink' : 'text-muted'}`
-                }
+                className={({ isActive }) => `${LINK} ${isActive ? 'bg-accent/14 text-ink' : 'text-muted'}`}
+              >
+                <span className="w-[1.2rem] text-center text-accent" aria-hidden="true">
+                  {item.icon}
+                </span>
+                {item.label}
+              </NavLink>
+            </li>
+          ))}
+          <li
+            className="mt-4 mb-1 px-3 text-[0.72rem] tracking-[0.06em] text-muted uppercase"
+            aria-hidden="true"
+          >
+            Tools
+          </li>
+          {SECONDARY.map((item) => (
+            <li key={item.id}>
+              <NavLink
+                to={item.to}
+                onClick={close}
+                className={({ isActive }) => `${LINK} ${isActive ? 'bg-accent/14 text-ink' : 'text-muted'}`}
               >
                 <span className="w-[1.2rem] text-center text-accent" aria-hidden="true">
                   {item.icon}
@@ -77,11 +92,7 @@ export function AppLayout() {
             </li>
           ))}
           <li>
-            <NavLink
-              to="/docs"
-              onClick={close}
-              className="flex items-center gap-2.5 rounded-control px-3 py-[0.55rem] font-medium no-underline! hover:bg-hover hover:text-ink text-muted"
-            >
+            <NavLink to="/docs" onClick={close} className={`${LINK} text-muted`}>
               <span className="w-[1.2rem] text-center text-accent" aria-hidden="true">
                 ?
               </span>

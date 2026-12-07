@@ -8,6 +8,23 @@ import type {
   Message,
   Preferences,
 } from '../types/api';
+import type {
+  ActivityEvent,
+  AgentCorrelation,
+  AuditEvent,
+  Execution,
+  GitHubInstallation,
+  GitHubStatus,
+  PlatformOverview,
+  Project,
+  ProjectInput,
+  ProjectOverview,
+  ProjectStatus,
+  PullRequest,
+  Repository,
+  RepositoryResources,
+  RepositorySummary,
+} from '../types/platform';
 import type { ApiClient, ApiResult } from './apiClient';
 
 export type Query = Record<string, string | number | undefined | null>;
@@ -29,6 +46,57 @@ export interface PmlApi {
   createApiKey(name: string, expiresAt?: string): Promise<CreatedApiKey>;
   rotateApiKey(keyId: string, gracePeriodMinutes?: number): Promise<CreatedApiKey>;
   revokeApiKey(keyId: string): Promise<ApiKey>;
+
+  // ---- v0.2: overview, agents
+  getOverview(query: Query, signal?: AbortSignal): Promise<PlatformOverview>;
+  getAgentCorrelation(agentId: string, signal?: AbortSignal): Promise<AgentCorrelation>;
+  listAgentExecutions(agentId: string, signal?: AbortSignal): Promise<Execution[]>;
+
+  // ---- projects
+  listProjects(
+    query: Query,
+    signal?: AbortSignal,
+  ): Promise<ApiResult<{ items: Project[]; statuses: ProjectStatus[] }>>;
+  createProject(input: ProjectInput): Promise<Project>;
+  getProject(projectId: string, signal?: AbortSignal): Promise<Project>;
+  updateProject(projectId: string, patch: ProjectInput): Promise<Project>;
+  archiveProject(projectId: string): Promise<Project>;
+  getProjectOverview(projectId: string, signal?: AbortSignal): Promise<ProjectOverview>;
+  linkProjectRepository(projectId: string, repoId: string): Promise<Project>;
+  unlinkProjectRepository(projectId: string, repoId: string): Promise<Project>;
+  linkProjectAgent(projectId: string, agentId: string): Promise<Project>;
+  unlinkProjectAgent(projectId: string, agentId: string): Promise<Project>;
+
+  // ---- activity and audit
+  listActivity(query: Query, signal?: AbortSignal): Promise<ApiResult<{ items: ActivityEvent[] }>>;
+  listAudit(query: Query, signal?: AbortSignal): Promise<ApiResult<{ items: AuditEvent[] }>>;
+
+  // ---- GitHub
+  getGitHubStatus(signal?: AbortSignal): Promise<GitHubStatus>;
+  connectGitHub(input: {
+    code: string;
+    state: string;
+    installation_id?: number;
+    setup_action?: string;
+  }): Promise<{
+    connected: number[];
+    skipped: { installation_id: number; reason: string }[];
+    installations: GitHubInstallation[];
+  }>;
+  disconnectGitHubInstallation(installationId: number): Promise<{ repositories_revoked: number }>;
+  refreshGitHubInstallation(installationId: number): Promise<Repository[]>;
+  listRepositories(query: Query, signal?: AbortSignal): Promise<Repository[]>;
+  trackRepositories(repoIds: string[]): Promise<{ tracked: string[] }>;
+  untrackRepository(repoId: string): Promise<Repository>;
+  syncRepository(repoId: string): Promise<Repository>;
+  getRepository(repoId: string, signal?: AbortSignal): Promise<RepositorySummary>;
+  listRepositoryResource<K extends keyof RepositoryResources>(
+    repoId: string,
+    resource: K,
+    query: Query,
+    signal?: AbortSignal,
+  ): Promise<ApiResult<{ items: RepositoryResources[K][] }>>;
+  getPullRequest(repoId: string, number: number, signal?: AbortSignal): Promise<PullRequest>;
 }
 
 const enc = encodeURIComponent;
@@ -66,5 +134,110 @@ export function createApi(client: ApiClient): PmlApi {
       ).data,
     revokeApiKey: async (keyId) =>
       (await client.request<ApiKey>(`/v1/api-keys/${enc(keyId)}`, { method: 'DELETE' })).data,
+
+    getOverview: async (query, signal) =>
+      (await client.request<PlatformOverview>('/v1/overview', { query, signal })).data,
+    getAgentCorrelation: async (agentId, signal) =>
+      (await client.request<AgentCorrelation>(`/v1/agents/${enc(agentId)}/correlation`, { signal })).data,
+    listAgentExecutions: async (agentId, signal) =>
+      (await client.request<{ items: Execution[] }>(`/v1/agents/${enc(agentId)}/executions`, { signal })).data
+        .items,
+
+    listProjects: (query, signal) =>
+      client.request<{ items: Project[]; statuses: ProjectStatus[] }>('/v1/projects', { query, signal }),
+    createProject: async (input) =>
+      (await client.request<Project>('/v1/projects', { method: 'POST', body: input })).data,
+    getProject: async (projectId, signal) =>
+      (await client.request<Project>(`/v1/projects/${enc(projectId)}`, { signal })).data,
+    updateProject: async (projectId, patch) =>
+      (await client.request<Project>(`/v1/projects/${enc(projectId)}`, { method: 'PATCH', body: patch }))
+        .data,
+    archiveProject: async (projectId) =>
+      (await client.request<Project>(`/v1/projects/${enc(projectId)}/archive`, { method: 'POST', body: {} }))
+        .data,
+    getProjectOverview: async (projectId, signal) =>
+      (await client.request<ProjectOverview>(`/v1/projects/${enc(projectId)}/overview`, { signal })).data,
+    linkProjectRepository: async (projectId, repoId) =>
+      (
+        await client.request<Project>(`/v1/projects/${enc(projectId)}/repositories/${enc(repoId)}`, {
+          method: 'PUT',
+        })
+      ).data,
+    unlinkProjectRepository: async (projectId, repoId) =>
+      (
+        await client.request<Project>(`/v1/projects/${enc(projectId)}/repositories/${enc(repoId)}`, {
+          method: 'DELETE',
+        })
+      ).data,
+    linkProjectAgent: async (projectId, agentId) =>
+      (
+        await client.request<Project>(`/v1/projects/${enc(projectId)}/agents/${enc(agentId)}`, {
+          method: 'PUT',
+        })
+      ).data,
+    unlinkProjectAgent: async (projectId, agentId) =>
+      (
+        await client.request<Project>(`/v1/projects/${enc(projectId)}/agents/${enc(agentId)}`, {
+          method: 'DELETE',
+        })
+      ).data,
+
+    listActivity: (query, signal) =>
+      client.request<{ items: ActivityEvent[] }>('/v1/activity', { query, signal }),
+    listAudit: (query, signal) => client.request<{ items: AuditEvent[] }>('/v1/audit', { query, signal }),
+
+    getGitHubStatus: async (signal) => (await client.request<GitHubStatus>('/v1/github', { signal })).data,
+    connectGitHub: async (input) =>
+      (
+        await client.request<{
+          connected: number[];
+          skipped: { installation_id: number; reason: string }[];
+          installations: GitHubInstallation[];
+        }>('/v1/github/installations', { method: 'POST', body: input })
+      ).data,
+    disconnectGitHubInstallation: async (installationId) =>
+      (
+        await client.request<{ repositories_revoked: number }>(
+          `/v1/github/installations/${enc(String(installationId))}`,
+          { method: 'DELETE' },
+        )
+      ).data,
+    refreshGitHubInstallation: async (installationId) =>
+      (
+        await client.request<{ items: Repository[] }>(
+          `/v1/github/installations/${enc(String(installationId))}/refresh`,
+          { method: 'POST', body: {} },
+        )
+      ).data.items,
+    listRepositories: async (query, signal) =>
+      (await client.request<{ items: Repository[] }>('/v1/github/repositories', { query, signal })).data
+        .items,
+    trackRepositories: async (repoIds) =>
+      (
+        await client.request<{ tracked: string[] }>('/v1/github/repositories', {
+          method: 'POST',
+          body: { repo_ids: repoIds },
+        })
+      ).data,
+    untrackRepository: async (repoId) =>
+      (await client.request<Repository>(`/v1/github/repositories/${enc(repoId)}`, { method: 'DELETE' })).data,
+    syncRepository: async (repoId) =>
+      (
+        await client.request<Repository>(`/v1/github/repositories/${enc(repoId)}/sync`, {
+          method: 'POST',
+          body: {},
+        })
+      ).data,
+    getRepository: async (repoId, signal) =>
+      (await client.request<RepositorySummary>(`/v1/github/repositories/${enc(repoId)}`, { signal })).data,
+    listRepositoryResource: (repoId, resource, query, signal) =>
+      client.request(`/v1/github/repositories/${enc(repoId)}/${enc(resource)}`, { query, signal }),
+    getPullRequest: async (repoId, number, signal) =>
+      (
+        await client.request<PullRequest>(
+          `/v1/github/repositories/${enc(repoId)}/pulls/${enc(String(number))}`,
+          { signal },
+        )
+      ).data,
   };
 }
