@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "source": "synthesized",
-  "generated_at": "2026-12-07T20:21:48.932Z",
-  "git_sha": "afce3538bffd8acb2e13b221dbf055e73b721726",
+  "generated_at": "2026-12-07T21:00:05.239Z",
+  "git_sha": "76c1f369455aa8a40fdcd4c383d4ac0821eac7c0",
   "note": "Counts come from synthesizing amplify/backend.ts (the templates Amplify deploys), not from AWS. Deployed counts can differ if the deployed commit or build settings differ.",
   "release": "v0.5.2",
   "thresholds": {
@@ -24,11 +24,11 @@
       "stacks": [
         {
           "stack": "ai",
-          "resources": 50,
+          "resources": 52,
           "outputs": 5,
           "parameters": 9,
           "mappings": 0,
-          "template_bytes": 49463
+          "template_bytes": 50603
         },
         {
           "stack": "auth",
@@ -78,7 +78,7 @@
           "stack": "ai",
           "name": "AiHttpApi",
           "protocol": "HTTP",
-          "routes": 24,
+          "routes": 26,
           "integrations": 1,
           "authorizers": 1,
           "stages": 1
@@ -178,14 +178,14 @@
         {
           "stack": "ai",
           "name": "AiAiApiFunction",
-          "variables": 9,
-          "bytes": 987
+          "variables": 10,
+          "bytes": 1024
         },
         {
           "stack": "ai",
           "name": "AiAiWorkerFunction",
-          "variables": 7,
-          "bytes": 540
+          "variables": 8,
+          "bytes": 577
         },
         {
           "stack": "root",
@@ -205,12 +205,12 @@
           "scope": "stack",
           "stack": "ai",
           "metric": "resources",
-          "value": 50,
+          "value": 52,
           "limit": 500,
           "limit_key": "cfn.resources_per_template",
           "limit_kind": "fixed",
-          "percent": 10,
-          "remaining": 450,
+          "percent": 10.4,
+          "remaining": 448,
           "status": "ok"
         },
         {
@@ -253,12 +253,12 @@
           "scope": "stack",
           "stack": "ai",
           "metric": "template_bytes",
-          "value": 49463,
+          "value": 50603,
           "limit": 1000000,
           "limit_key": "cfn.template_body_bytes_s3",
           "limit_kind": "fixed",
-          "percent": 4.9,
-          "remaining": 950537,
+          "percent": 5.1,
+          "remaining": 949397,
           "status": "ok"
         },
         {
@@ -593,12 +593,12 @@
           "scope": "hierarchy",
           "stack": "all",
           "metric": "resources_per_operation",
-          "value": 528,
+          "value": 530,
           "limit": 2500,
           "limit_key": "cfn.nested_stack_resources_per_operation",
           "limit_kind": "fixed",
-          "percent": 21.1,
-          "remaining": 1972,
+          "percent": 21.2,
+          "remaining": 1970,
           "status": "ok"
         },
         {
@@ -740,12 +740,12 @@
           "stack": "ai",
           "subject": "AiHttpApi",
           "metric": "routes",
-          "value": 24,
+          "value": 26,
           "limit": 300,
           "limit_key": "apigw.http.routes_per_api",
           "limit_kind": "adjustable",
-          "percent": 8,
-          "remaining": 276,
+          "percent": 8.7,
+          "remaining": 274,
           "status": "ok"
         },
         {
@@ -1000,12 +1000,12 @@
           "stack": "ai",
           "subject": "AiAiApiFunction",
           "metric": "environment_bytes",
-          "value": 987,
+          "value": 1024,
           "limit": 4096,
           "limit_key": "lambda.environment_bytes",
           "limit_kind": "fixed",
-          "percent": 24.1,
-          "remaining": 3109,
+          "percent": 25,
+          "remaining": 3072,
           "status": "ok"
         },
         {
@@ -1013,12 +1013,12 @@
           "stack": "ai",
           "subject": "AiAiWorkerFunction",
           "metric": "environment_bytes",
-          "value": 540,
+          "value": 577,
           "limit": 4096,
           "limit_key": "lambda.environment_bytes",
           "limit_kind": "fixed",
-          "percent": 13.2,
-          "remaining": 3556,
+          "percent": 14.1,
+          "remaining": 3519,
           "status": "ok"
         },
         {
@@ -1051,12 +1051,13 @@
     },
     {
       "name": "worst_case",
-      "description": "Production with every optional feature on: SES email notifications, AI enabled, Bedrock permissions.",
+      "description": "Production with every optional feature on: SES email notifications, AI enabled, Bedrock permissions, scheduled AI reports.",
       "build_settings": [
         "AWS_APP_ID",
         "AWS_BRANCH",
         "PML_AI_BEDROCK_ENABLED",
         "PML_AI_ENABLED",
+        "PML_AI_SCHEDULED_REPORTS_ENABLED",
         "PML_ALARM_EMAIL",
         "PML_EMAIL_IDENTITY_ARN",
         "PML_EMAIL_SENDER"
@@ -1064,11 +1065,11 @@
       "stacks": [
         {
           "stack": "ai",
-          "resources": 50,
+          "resources": 59,
           "outputs": 5,
           "parameters": 9,
           "mappings": 0,
-          "template_bytes": 52417
+          "template_bytes": 62028
         },
         {
           "stack": "auth",
@@ -1118,7 +1119,7 @@
           "stack": "ai",
           "name": "AiHttpApi",
           "protocol": "HTTP",
-          "routes": 24,
+          "routes": 26,
           "integrations": 1,
           "authorizers": 1,
           "stages": 1
@@ -1224,14 +1225,20 @@
         {
           "stack": "ai",
           "name": "AiAiApiFunction",
-          "variables": 9,
-          "bytes": 985
+          "variables": 10,
+          "bytes": 1021
         },
         {
           "stack": "ai",
           "name": "AiAiWorkerFunction",
+          "variables": 8,
+          "bytes": 574
+        },
+        {
+          "stack": "ai",
+          "name": "AiAiReportSchedulerFunction",
           "variables": 7,
-          "bytes": 538
+          "bytes": 429
         },
         {
           "stack": "root",
@@ -1251,12 +1258,12 @@
           "scope": "stack",
           "stack": "ai",
           "metric": "resources",
-          "value": 50,
+          "value": 59,
           "limit": 500,
           "limit_key": "cfn.resources_per_template",
           "limit_kind": "fixed",
-          "percent": 10,
-          "remaining": 450,
+          "percent": 11.8,
+          "remaining": 441,
           "status": "ok"
         },
         {
@@ -1299,12 +1306,12 @@
           "scope": "stack",
           "stack": "ai",
           "metric": "template_bytes",
-          "value": 52417,
+          "value": 62028,
           "limit": 1000000,
           "limit_key": "cfn.template_body_bytes_s3",
           "limit_kind": "fixed",
-          "percent": 5.2,
-          "remaining": 947583,
+          "percent": 6.2,
+          "remaining": 937972,
           "status": "ok"
         },
         {
@@ -1639,12 +1646,12 @@
           "scope": "hierarchy",
           "stack": "all",
           "metric": "resources_per_operation",
-          "value": 537,
+          "value": 546,
           "limit": 2500,
           "limit_key": "cfn.nested_stack_resources_per_operation",
           "limit_kind": "fixed",
-          "percent": 21.5,
-          "remaining": 1963,
+          "percent": 21.8,
+          "remaining": 1954,
           "status": "ok"
         },
         {
@@ -1786,12 +1793,12 @@
           "stack": "ai",
           "subject": "AiHttpApi",
           "metric": "routes",
-          "value": 24,
+          "value": 26,
           "limit": 300,
           "limit_key": "apigw.http.routes_per_api",
           "limit_kind": "adjustable",
-          "percent": 8,
-          "remaining": 276,
+          "percent": 8.7,
+          "remaining": 274,
           "status": "ok"
         },
         {
@@ -2059,12 +2066,12 @@
           "stack": "ai",
           "subject": "AiAiApiFunction",
           "metric": "environment_bytes",
-          "value": 985,
+          "value": 1021,
           "limit": 4096,
           "limit_key": "lambda.environment_bytes",
           "limit_kind": "fixed",
-          "percent": 24,
-          "remaining": 3111,
+          "percent": 24.9,
+          "remaining": 3075,
           "status": "ok"
         },
         {
@@ -2072,12 +2079,25 @@
           "stack": "ai",
           "subject": "AiAiWorkerFunction",
           "metric": "environment_bytes",
-          "value": 538,
+          "value": 574,
           "limit": 4096,
           "limit_key": "lambda.environment_bytes",
           "limit_kind": "fixed",
-          "percent": 13.1,
-          "remaining": 3558,
+          "percent": 14,
+          "remaining": 3522,
+          "status": "ok"
+        },
+        {
+          "scope": "lambda",
+          "stack": "ai",
+          "subject": "AiAiReportSchedulerFunction",
+          "metric": "environment_bytes",
+          "value": 429,
+          "limit": 4096,
+          "limit_key": "lambda.environment_bytes",
+          "limit_kind": "fixed",
+          "percent": 10.5,
+          "remaining": 3667,
           "status": "ok"
         },
         {

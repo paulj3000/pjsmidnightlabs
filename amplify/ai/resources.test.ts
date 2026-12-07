@@ -138,7 +138,7 @@ describe('AiResources (production, defaults)', () => {
     // Every account-scoped route is behind the JWT authorizer; only the data-free liveness probe is public.
     expect(authOf['GET /v1/ai/health']).toBe('NONE');
     for (const [key, type] of Object.entries(authOf)) if (key !== 'GET /v1/ai/health') expect(type, key).toBe('JWT');
-    expect(routes).toHaveLength(24);
+    expect(routes).toHaveLength(26);
     expect(routes.some((r) => /ANY|proxy\+/.test(r.RouteKey))).toBe(false);
     for (const r of routes.filter((x) => x.AuthorizationType === 'JWT')) expect(r.AuthorizerId).toBeDefined();
   });
@@ -343,6 +343,7 @@ describe('AiResources (production, defaults)', () => {
         'PML_AI_BEDROCK_ENABLED',
         'PML_AI_ENABLED',
         'PML_AI_QUEUE_URL',
+        'PML_AI_SCHEDULED_REPORTS_ENABLED',
         'PML_AI_SECRET_PREFIX',
         'PML_ENVIRONMENT',
       ].sort(),
@@ -354,12 +355,14 @@ describe('AiResources (production, defaults)', () => {
         'PML_AI_BEDROCK_ENABLED',
         'PML_AI_BEDROCK_REGION',
         'PML_AI_ENABLED',
+        'PML_AI_SCHEDULED_REPORTS_ENABLED',
         'PML_AI_SECRET_PREFIX',
         'PML_ENVIRONMENT',
       ].sort(),
     );
     expect(worker.PML_AI_BEDROCK_REGION).toBe('us-west-1');
     expect(api).toMatchObject({
+      PML_AI_SCHEDULED_REPORTS_ENABLED: 'false',
       PML_AI_ENABLED: 'false',
       PML_AI_BEDROCK_ENABLED: 'false',
       PML_ENVIRONMENT: 'prod',
@@ -417,5 +420,66 @@ describe('AiResources environment isolation', () => {
     expect(json(statementsOf(dev, 'AWS::IAM::ManagedPolicy'))).toContain(':secret:pjsmidnightlabs/feature-x/ai/*');
     expect(json(dev.toJSON())).not.toContain('pjsmidnightlabs/prod/');
     dev.resourceCountIs('AWS::CloudWatch::Alarm', 0);
+  });
+});
+
+describe('Scheduled AI reports (v0.6, opt-in)', () => {
+  const SCHEDULED = { ...PROD, PML_AI_ENABLED: 'true', PML_AI_SCHEDULED_REPORTS_ENABLED: 'true' };
+  const handlers = (tpl: Template) =>
+    Object.values(tpl.findResources('AWS::Lambda::Function')).map((r) => r.Properties.Handler as string);
+
+  it('defaults the platform flag to off and rejects ambiguous values', () => {
+    expect(loadAiSettings(loadSettings(PROD), PROD).scheduledReportsEnabled).toBe(false);
+    expect(loadAiSettings(loadSettings(SCHEDULED), SCHEDULED).scheduledReportsEnabled).toBe(true);
+    expect(() => loadAiSettings(loadSettings({}), { PML_AI_SCHEDULED_REPORTS_ENABLED: 'sure' })).toThrow(
+      /PML_AI_SCHEDULED_REPORTS_ENABLED/,
+    );
+  });
+
+  it.each([
+    ['flag off', PROD],
+    ['flag on but AI off', { ...PROD, PML_AI_SCHEDULED_REPORTS_ENABLED: 'true' }],
+    ['AI on, flag off', { ...PROD, PML_AI_ENABLED: 'true' }],
+  ])('creates no schedule resources when %s', (_name, env) => {
+    const tpl = synth(env).ai;
+    tpl.resourceCountIs('AWS::Events::Rule', 0);
+    expect(handlers(tpl)).not.toContain('ai_api.pm_scheduler.handler');
+    expect(json(tpl.toJSON())).not.toMatch(/ReportScheduler|AiReportSchedule/);
+  });
+
+  it('adds an hourly rule and a bounded scheduler function with least privilege when both flags are on', () => {
+    const s = synth(SCHEDULED);
+    const tpl = s.ai;
+    tpl.resourceCountIs('AWS::Events::Rule', 1);
+    tpl.hasResourceProperties('AWS::Events::Rule', { ScheduleExpression: 'rate(1 hour)', State: 'ENABLED' });
+    expect(handlers(tpl).sort()).toEqual(['ai_api.handler.handler', 'ai_api.pm_scheduler.handler', 'ai_api.worker.handler']);
+    const fn = Object.values(tpl.findResources('AWS::Lambda::Function')).find(
+      (r) => r.Properties.Handler === 'ai_api.pm_scheduler.handler',
+    )!.Properties;
+    expect(fn.Timeout).toBe(60);
+    expect(fn.FunctionName).toBe('pjsmidnightlabs-prod-ai-report-scheduler');
+    expect(fn.Environment.Variables).toMatchObject({ PML_AI_ENABLED: 'true', PML_AI_SCHEDULED_REPORTS_ENABLED: 'true' });
+    expect(Object.keys(fn.Environment.Variables)).toContain('PML_AI_QUEUE_URL');
+    expect(json(fn.Environment.Variables)).not.toMatch(/ACCOUNTS_TABLE|AGENTS_TABLE|COGNITO/);
+    // Retries off: a failed tick is simply repeated an hour later (each period is claimed once).
+    tpl.hasResourceProperties('AWS::Events::Rule', { Targets: [{ RetryPolicy: { MaximumRetryAttempts: 0 } }] });
+    const policies = Object.values(tpl.findResources('AWS::IAM::Policy'));
+    const policy = policies.find((p) => json(p.Properties.Roles).includes('AiReportSchedulerFunction'))!;
+    const st = policy.Properties.PolicyDocument.Statement as Statement[];
+    expect(actions(st).filter((a) => a.startsWith('dynamodb:')).sort()).toEqual(
+      ['dynamodb:DeleteItem', 'dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:Query', 'dynamodb:UpdateItem'].sort(),
+    );
+    expect(json(st)).not.toMatch(/AccountsTable|AgentsTable|ApiKeysTable|MessagesTable/);
+    expect(actions(st).filter((a) => a.startsWith('sqs:'))).toEqual(['sqs:SendMessage']);
+    expect(actions(st).some((a) => /^(secretsmanager|bedrock|iam|sts|s3):/.test(a))).toBe(false);
+    expect(actions(st)).not.toContain('dynamodb:Scan');
+    // The permissions boundary covers the scheduler role too; still nothing in pml.
+    const roles = Object.values(tpl.findResources('AWS::IAM::Role'));
+    expect(roles).toHaveLength(3);
+    for (const r of roles) expect(json(r.Properties.PermissionsBoundary)).toMatch(/AiPermissionsBoundary/);
+    expect(json(s.pml.toJSON())).not.toMatch(/pm_scheduler|ReportSchedule/);
+    // With an alarm e-mail the scheduler has its own error alarm.
+    const names = Object.values(tpl.findResources('AWS::CloudWatch::Alarm')).map((r) => r.Properties.AlarmName);
+    expect(names).toContain('pjsmidnightlabs-prod-ai-report-scheduler-errors');
   });
 });

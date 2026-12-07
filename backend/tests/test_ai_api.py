@@ -163,6 +163,8 @@ def test_route_table_is_explicit(aws):
         "GET /v1/ai/projects/{projectId}/knowledge/{docId}",
         "PUT /v1/ai/projects/{projectId}/knowledge/{docId}",
         "DELETE /v1/ai/projects/{projectId}/knowledge/{docId}",
+        "GET /v1/ai/pm/report-schedule",
+        "PUT /v1/ai/pm/report-schedule",
     }
     assert all("ANY" not in key and "proxy+" not in key for key in ai_handler.ROUTES)
     assert ai_handler.ROUTES["GET /v1/ai/health"].authenticated is False

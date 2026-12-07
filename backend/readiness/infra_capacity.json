@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "source": "synthesized",
-  "generated_at": "2026-12-07T20:21:48.932Z",
-  "git_sha": "afce3538bffd8acb2e13b221dbf055e73b721726",
+  "generated_at": "2026-12-07T21:00:05.239Z",
+  "git_sha": "76c1f369455aa8a40fdcd4c383d4ac0821eac7c0",
   "scenario": "production",
   "thresholds": {
     "warn": 70,
@@ -12,9 +12,9 @@
   "stacks": [
     {
       "name": "ai",
-      "resources": 50,
+      "resources": 52,
       "limit": 500,
-      "percent": 10,
+      "percent": 10.4,
       "status": "ok"
     },
     {
@@ -58,11 +58,11 @@
     {
       "stack": "ai",
       "name": "AiHttpApi",
-      "routes": 24,
+      "routes": 26,
       "route_limit": 300,
       "integrations": 1,
       "authorizers": 1,
-      "percent": 8,
+      "percent": 8.7,
       "status": "ok",
       "limit_adjustable": true
     }
@@ -82,9 +82,9 @@
     "stacks": [
       {
         "name": "ai",
-        "resources": 50,
+        "resources": 59,
         "limit": 500,
-        "percent": 10,
+        "percent": 11.8,
         "status": "ok"
       },
       {

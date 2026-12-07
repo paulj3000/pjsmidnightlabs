@@ -326,3 +326,8 @@ ROUTES = {
     "PUT /v1/ai/projects/{projectId}/knowledge/{docId}": put_knowledge_route,
     "DELETE /v1/ai/projects/{projectId}/knowledge/{docId}": delete_knowledge_route,
 }
+
+# v0.6 AI Project Manager (PML02): report schedule (the PM analyses use POST /v1/ai/runs).
+from ai_api import pm_routes  # noqa: E402
+
+ROUTES.update(pm_routes.ROUTES)

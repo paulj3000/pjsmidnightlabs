@@ -56,6 +56,7 @@ EMAIL_TYPES = (
     "budget.exhausted",
     "sync.failed",
     "rule.failed",
+    "ai.report_ready",
 )
 EMAIL_TYPE_LABELS = {
     "agent.failed": "Agent failure",
@@ -73,6 +74,7 @@ EMAIL_TYPE_LABELS = {
     "budget.exhausted": "Budget exhausted",
     "sync.failed": "External sync failure",
     "rule.failed": "Workflow rule failure",
+    "ai.report_ready": "AI report ready",
 }
 SEVERITIES = ("info", "warning", "critical")
 SEVERITY_RANK = {"info": 0, "warning": 1, "critical": 2}
