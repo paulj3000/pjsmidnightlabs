@@ -16,7 +16,7 @@ help:
 
 install:
 	$(PYTHON) -m pip install -r requirements-dev.txt
-	npm ci
+	npm install
 
 dev:
 	@echo "Local API: http://127.0.0.1:8787   Web: http://localhost:5173   (mock sign-up code: 123456)"

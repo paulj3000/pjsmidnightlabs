@@ -3,7 +3,7 @@
 Requirements: Python 3.12+ (Lambda runs 3.13), Node 22, npm 10. No AWS account is needed for local work.
 
 ```bash
-make install        # pip install -r requirements-dev.txt && npm ci
+make install        # pip install -r requirements-dev.txt && npm install
 make dev            # local API on 127.0.0.1:8787 + Vite on http://localhost:5173 (mock auth)
 ```
 

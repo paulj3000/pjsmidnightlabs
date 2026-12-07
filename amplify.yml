@@ -15,14 +15,16 @@ backend:
         - nvm install 22 >/dev/null 2>&1 || true
         - nvm use 22 >/dev/null 2>&1 || true
         - node --version
-        - npm ci --cache .npm --prefer-offline
+        # npm install (not npm ci), as in naughtychess: Amplify's own packages bundle dependencies
+        # (e.g. @aws-amplify/data-construct) in a way that makes npm ci reject any lockfile.
+        - npm install --cache .npm --prefer-offline --no-audit --no-fund
         - npx ampx pipeline-deploy --branch $AWS_BRANCH --app-id $AWS_APP_ID --outputs-out-dir frontend
 frontend:
   phases:
     preBuild:
       commands:
         - nvm use 22 >/dev/null 2>&1 || true
-        - npm ci --cache .npm --prefer-offline
+        - npm install --cache .npm --prefer-offline --no-audit --no-fund
     build:
       commands:
         - npm run build --workspace frontend

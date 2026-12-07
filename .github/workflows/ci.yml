@@ -45,7 +45,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
-      - run: npm ci
+      - run: npm install --no-audit --no-fund # npm ci rejects Amplify's bundled deps (see amplify.yml)
       - name: Typecheck amplify/
         run: npm run typecheck:infra
       - name: Synthesize and test the backend
@@ -60,7 +60,7 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-      - run: npm ci
+      - run: npm install --no-audit --no-fund # npm ci rejects Amplify's bundled deps (see amplify.yml)
       - name: Lint, format & typecheck
         run: |
           npm run lint --workspace frontend -- --max-warnings 0
@@ -99,7 +99,7 @@ jobs:
           node-version: '22'
           cache: npm
       - run: python -m pip install -r requirements-dev.txt
-      - run: npm ci
+      - run: npm install --no-audit --no-fund # npm ci rejects Amplify's bundled deps (see amplify.yml)
       - run: npx playwright install --with-deps chromium
         working-directory: frontend
       - run: npm run test:e2e --workspace frontend
