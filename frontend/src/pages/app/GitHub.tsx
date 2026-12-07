@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
+import { GitHubAppValues } from '../../components/GitHubAppValues';
 import { ExternalLink, PageHeader } from '../../components/Platform';
+import { config } from '../../config';
 import { RefreshBar } from '../../components/RefreshBar';
 import { EmptyState, ErrorState, Loading, Notice } from '../../components/States';
 import { useAutoRefresh } from '../../hooks/useAutoRefresh';
@@ -81,6 +83,10 @@ export default function GitHub() {
           <p>{s.setup_hint}</p>
           <p className="text-muted">
             Until then, agents, projects and activity work normally; GitHub data is shown as unknown.
+          </p>
+          <GitHubAppValues apiUrl={config.apiUrl} origin={window.location.origin} />
+          <p>
+            Full walkthrough: <Link to="/docs/github-integration">GitHub integration guide</Link>.
           </p>
         </section>
       ) : (

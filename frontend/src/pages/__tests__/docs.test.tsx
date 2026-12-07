@@ -1,3 +1,4 @@
+import { gitHubAppValues } from '../../utils/githubAppValues';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
@@ -18,6 +19,27 @@ describe('Documentation', () => {
     const nav = screen.getByRole('navigation', { name: 'Documentation' });
     await user.click(within(nav).getByRole('link', { name: 'GitHub integration' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'GitHub integration' })).toBeInTheDocument();
+  });
+
+  it('shows copyable GitHub App URLs computed for this deployment', async () => {
+    renderApp('/docs/github-integration', { auth: createMockAuth() });
+    const panel = await screen.findByRole('region', { name: 'Values for this deployment' });
+    const origin = window.location.origin;
+    expect(within(panel).getByText(origin, { selector: 'code' })).toBeInTheDocument();
+    expect(within(panel).getByText(`${origin}/github/callback`)).toBeInTheDocument();
+    expect(within(panel).getByRole('button', { name: 'Copy Callback URL' })).toBeInTheDocument();
+    // The test build has no API URL, so the webhook value explains why it is missing instead of guessing.
+    expect(within(panel).getByText(/no API URL configured/)).toBeInTheDocument();
+  });
+
+  it('builds the webhook URL from the deployment API URL', () => {
+    const values = gitHubAppValues('https://api.example.com', 'https://pjsmidnightlabs.com');
+    expect(Object.fromEntries(values.map((v) => [v.field, v.value]))).toEqual({
+      'Homepage URL': 'https://pjsmidnightlabs.com',
+      'Callback URL': 'https://pjsmidnightlabs.com/github/callback',
+      'Webhook URL': 'https://api.example.com/v1/github/webhook',
+      'Setup URL': '',
+    });
   });
 
   it('renders the GitHub App setup guide as a help page', async () => {
