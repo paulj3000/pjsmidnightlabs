@@ -31,6 +31,7 @@ from shared import db
 from shared.agent_status import normalize_status
 from shared.config import Settings
 from shared.ids import agent_id_for
+from shared.report_context import validate_report_context
 from shared.timeutil import now_iso, parse_iso
 from shared.validation import EVENTS, MAX_STATUS_LENGTH, extract_scalar, validate_context
 
@@ -109,6 +110,10 @@ def build_message_item(env: dict[str, Any], settings: Settings) -> dict[str, Any
             item[f"git_{key}"] = git[key]
     if ctx.get("session_id"):
         item["session_id"] = ctx["session_id"]
+    report_context = env.get("report_context") or {}
+    if report_context:
+        # v0.5.1 structured context (labels only, never used for authorization), stored as one JSON attribute.
+        item["report_context_json"] = json.dumps(report_context, separators=(",", ":"), ensure_ascii=False)
     if env.get("legacy_s3_key"):
         item["legacy_s3_key"] = env["legacy_s3_key"]
     if settings.message_retention_days > 0:
@@ -160,6 +165,15 @@ def validate_envelope(env: Any, settings: Settings) -> dict[str, Any]:
         if issues or set(context) - set(normalized):
             raise PermanentError("invalid context")
         env["context"] = normalized
+    report_context = env.get("report_context")
+    if report_context is not None:
+        # Re-validated defensively; an invalid structured context is dropped rather than losing the message.
+        rc_issues: list[dict[str, str]] = []
+        normalized_rc = validate_report_context(report_context, rc_issues)
+        if rc_issues or not normalized_rc:
+            env.pop("report_context", None)
+        else:
+            env["report_context"] = normalized_rc
     return env
 
 
@@ -260,7 +274,7 @@ def store_message(env: dict[str, Any], settings: Settings, max_agents: int) -> S
         and previous is not None
         and previous.get("agent_status") != item["agent_status"]
     )
-    _apply_context(item, env.get("context") or {})
+    _apply_context(item, env.get("context") or {}, env.get("report_context") or {})
     return StoreResult(
         message_id, agent_id, duplicate, new_agent, latest_updated, previous, status_changed, item.get("agent_status")
     )
@@ -339,7 +353,7 @@ def store_heartbeat(env: dict[str, Any], settings: Settings, max_agents: int) ->
     if item.get("status") is not None:
         old = _apply_status(table, key, item)
         status_changed = old is not None and old.get("agent_status") != item.get("agent_status")
-    _apply_context(item, env.get("context") or {})
+    _apply_context(item, env.get("context") or {}, env.get("report_context") or {})
     return StoreResult(item["message_id"], item["agent_id"], not applied, new_agent, applied, previous, status_changed)
 
 
@@ -375,13 +389,14 @@ _CONTEXT_UNITS: dict[str, tuple[str, ...]] = {
 _UNIT_PREFIX = {"host": "", "ai": "ai_", "git": "git_", "execution": "execution_"}
 
 
-def _apply_context(item: dict[str, Any], ctx: dict[str, Any]) -> bool:
+def _apply_context(item: dict[str, Any], ctx: dict[str, Any], report_context: dict[str, Any] | None = None) -> bool:
     """Store optional agent context on the agent record, newest report wins.
 
     Grouped objects (``host``, ``ai``, ``git``, ``execution``) are replaced as a
     unit so a report about a new branch never leaves a stale pull request number.
+    The v0.5.1 structured ``report_context`` is stored as one JSON attribute (replaced as a unit).
     """
-    if not ctx:
+    if not ctx and not report_context:
         return False
     sets: list[str] = ["context_message_id = :mid", "context_updated_at = :ts"]
     removes: list[str] = []
@@ -403,6 +418,9 @@ def _apply_context(item: dict[str, Any], ctx: dict[str, Any]) -> bool:
     if ctx.get("metadata") is not None:
         sets.append("metadata_json = :meta")
         values[":meta"] = json.dumps(ctx["metadata"], separators=(",", ":"), ensure_ascii=False)
+    if report_context:
+        sets.append("report_context_json = :rctx")
+        values[":rctx"] = json.dumps(report_context, separators=(",", ":"), ensure_ascii=False)
     expression = "SET " + ", ".join(sets) + (" REMOVE " + ", ".join(removes) if removes else "")
     return _conditional(
         db.agents_table(),

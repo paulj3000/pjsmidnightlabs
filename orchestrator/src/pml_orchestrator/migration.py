@@ -22,6 +22,9 @@ from pml_orchestrator.config import Config
 log = logging.getLogger("pml_orchestrator.migration")
 AGENT_COMMANDS = frozenset({"claude", "codex", "copilot"})
 _SAFE = re.compile(r"[^A-Za-z0-9_.-]")
+_HOST_ID = re.compile(r"^hst_[0-9a-z]{26}$")
+# Detected command -> provider label for the structured report context (SDK >= 2.1).
+_PROVIDER_FOR_COMMAND = {"claude": "claude_code", "codex": "codex", "copilot": "copilot_cli"}
 
 
 def _run(argv: list[str]) -> str | None:
@@ -55,7 +58,11 @@ def agent_processes(exclude_pids: set[int] | None = None) -> list[dict[str, Any]
 def detect_conflicts(exclude_pids: set[int] | None = None) -> list[dict[str, str]]:
     conflicts = [{"kind": "tmux_session", "description": f"tmux session '{name}'"} for name in tmux_sessions()]
     conflicts += [
-        {"kind": "process", "description": f"{p['command']} process (pid {p['pid']}) not started by the Orchestrator"}
+        {
+            "kind": "process",
+            "description": f"{p['command']} process (pid {p['pid']}) not started by the Orchestrator",
+            "command": p["command"],
+        }
         for p in agent_processes(exclude_pids)
     ]
     return conflicts[:50]
@@ -70,14 +77,59 @@ def describe_mode(config: Config) -> str:
     return "managed: approved jobs are claimed and run through the configured provider adapters"
 
 
-class MonitoringForwarder:
-    """Forwards detected existing agents as heartbeats through the reporting SDK (optional dependency)."""
+def _sdk_supports_context() -> bool:
+    try:
+        import pjsmidnightlabs  # optional dependency (sdk/python)
+    except ImportError:
+        return False
+    return hasattr(pjsmidnightlabs, "ReportContext")
 
-    def __init__(self, config: Config, reporter: Any = None) -> None:
+
+class MonitoringForwarder:
+    """Forwards detected existing agents as heartbeats through the reporting SDK (optional dependency).
+
+    With SDK >= 2.1 each heartbeat also carries a structured context (this host's id and, for detected
+    processes, the provider label). Older SDKs keep receiving exactly the previous call.
+    """
+
+    def __init__(
+        self,
+        config: Config,
+        reporter: Any = None,
+        *,
+        host_id: str | None = None,
+        context_supported: bool | None = None,
+    ) -> None:
         self.config = config
         self.reporter = reporter
+        self._host_id = host_id
+        self._host_id_loaded = host_id is not None
+        self.context_supported = _sdk_supports_context() if context_supported is None else context_supported
         if reporter is None and config.monitoring.forward_status:
             self.reporter = self._make_reporter()
+
+    def _host_label(self) -> str | None:
+        if not self._host_id_loaded:
+            self._host_id_loaded = True
+            from pml_orchestrator.credentials import CredentialError, load_credential
+
+            try:
+                self._host_id = load_credential(self.config.data_dir).host_id if self.config.data_dir else None
+            except (CredentialError, OSError, ValueError):
+                self._host_id = None
+        return self._host_id if self._host_id and _HOST_ID.match(self._host_id) else None
+
+    def _context(self, conflict: dict[str, str]) -> dict[str, Any] | None:
+        if not self.context_supported:
+            return None
+        ctx: dict[str, Any] = {}
+        host_id = self._host_label()
+        if host_id:
+            ctx["host_id"] = host_id
+        provider = _PROVIDER_FOR_COMMAND.get(conflict.get("command") or "")
+        if provider:
+            ctx["provider"] = provider
+        return ctx or None
 
     def _make_reporter(self) -> Any:
         try:
@@ -101,6 +153,10 @@ class MonitoringForwarder:
         sent = 0
         for c in conflicts:
             name = _SAFE.sub("-", f"{prefix}-{c['kind']}-{c['description']}")[:64]
-            self.reporter.heartbeat(name, status="working", message=c["description"])
+            ctx = self._context(c)
+            if ctx:
+                self.reporter.heartbeat(name, status="working", message=c["description"], context=ctx)
+            else:
+                self.reporter.heartbeat(name, status="working", message=c["description"])
             sent += 1
         return sent

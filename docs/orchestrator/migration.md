@@ -49,7 +49,10 @@ branches it did not create.
 
 1. **Monitor** — install alongside the existing setup in `monitoring` mode. Optionally forward the presence of
    existing sessions as agent heartbeats through the reporting SDK (`[monitoring] forward_status = true`, a reporting
-   API key in a 0600 file). Check host facts, heartbeats and the conflicts list.
+   API key in a 0600 file). Check host facts, heartbeats and the conflicts list. With SDK 2.1 or later each
+   forwarded heartbeat also carries a structured report context (this host's id, and the provider for a detected
+   `claude`/`codex`/`copilot` process); with SDK 2.0 the heartbeats are sent exactly as before. The ids are labels on
+   the dashboard only and grant nothing.
 2. **Hybrid** — create one agent profile for new work, list it under `[agents]`, add a repository entry with its own
    `worktree_root` (separate from directories your existing agents use), enable execution locally and on the website
    for one project, run a job with the **simulated** provider, then with a real provider.

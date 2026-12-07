@@ -190,6 +190,9 @@ def process(event: dict[str, Any], settings: Settings) -> dict:
             envelope["event"] = report.event
         if context:
             envelope["context"] = context
+        if report.report_context:
+            # v0.5.1 structured context: labels only (validated formats); never used for authorization.
+            envelope["report_context"] = report.report_context
         db.sqs_client().send_message(
             QueueUrl=settings.queue_url,
             MessageBody=json.dumps(envelope, separators=(",", ":"), ensure_ascii=False),

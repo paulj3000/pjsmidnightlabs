@@ -139,6 +139,8 @@ export const MODULES: AppModule[] = [
         path: 'infrastructure/hosts/:hostId',
         element: page(() => import('../pages/app/infrastructure/HostDetail')),
       },
+      // v0.5.1 production readiness (account-level).
+      { path: 'readiness', element: page(() => import('../pages/app/infrastructure/Readiness')) },
     ],
   },
   {

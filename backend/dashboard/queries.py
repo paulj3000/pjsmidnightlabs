@@ -20,6 +20,7 @@ from shared.agent_status import (
 from shared.errors import bad_request, not_found
 from shared.ids import AGENT_ID_RE, is_ulid, ulid_time_bound
 from shared.pagination import decode_message_cursor, decode_offset_cursor, encode_cursor
+from shared.report_context import public_report_context
 from shared.timeutil import now, parse_iso
 
 AGENT_INDEX = "agent-index"
@@ -77,6 +78,7 @@ def public_agent(item: dict[str, Any], prefs: dict[str, Any] | None = None) -> d
         "git": git or None,
         "execution": execution or None,
         "metadata": _data(item.get("metadata_json")),
+        "report_context": public_report_context(_data(item.get("report_context_json"))),
     }
 
 
@@ -115,6 +117,7 @@ def public_message(item: dict[str, Any]) -> dict[str, Any]:
             if item.get(f"git_{k}") is not None
         }
         or None,
+        "report_context": public_report_context(_data(item.get("report_context_json"))),
     }
 
 

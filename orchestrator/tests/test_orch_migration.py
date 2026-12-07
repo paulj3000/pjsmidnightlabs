@@ -58,3 +58,43 @@ def test_host_facts_contain_no_personal_data(tmp_path):
     user = getpass.getuser()
     assert f"'{user}'" not in text or user == facts["hostname"]
     assert 0 <= sample["memory_percent"] <= 100 and 0 <= sample["disk_percent"] <= 100
+
+
+def test_forwarder_adds_structured_context_only_when_the_sdk_supports_it():
+    base = parse_config({"api_url": "https://x.example.com"})
+
+    class Reporter:
+        def __init__(self):
+            self.sent = []
+
+        def heartbeat(self, agent, **kw):
+            self.sent.append((agent, kw))
+
+    host_id = "hst_" + "0" * 26
+    process = {"kind": "process", "description": "claude process (pid 9) not started by the Orchestrator"}
+    new_sdk = Reporter()
+    fwd = MonitoringForwarder(base, reporter=new_sdk, host_id=host_id, context_supported=True)
+    assert fwd.forward([{**process, "command": "claude"}, {"kind": "tmux_session", "description": "t"}]) == 2
+    assert new_sdk.sent[0][1]["context"] == {"host_id": host_id, "provider": "claude_code"}
+    assert new_sdk.sent[1][1]["context"] == {"host_id": host_id}
+    # SDK 2.0: exactly the previous call (no context keyword at all).
+    old_sdk = Reporter()
+    MonitoringForwarder(base, reporter=old_sdk, host_id=host_id, context_supported=False).forward([process])
+    assert "context" not in old_sdk.sent[0][1] and old_sdk.sent[0][1]["status"] == "working"
+    # An unexpected host id format is never forwarded.
+    odd = Reporter()
+    MonitoringForwarder(base, reporter=odd, host_id="../etc", context_supported=True).forward([process])
+    assert "context" not in odd.sent[0][1]
+
+
+def test_forwarder_with_the_real_sdk_sends_context(monkeypatch):
+    import pjsmidnightlabs
+
+    base = parse_config({"api_url": "https://x.example.com"})
+    sent = []
+    reporter = pjsmidnightlabs.Reporter(api_url="https://pml.example.com/v1/report", api_key="pml_live_x")
+    monkeypatch.setattr(reporter, "_deliver", lambda body, key, url=None: sent.append(body))
+    fwd = MonitoringForwarder(base, reporter=reporter, host_id="hst_" + "1" * 26)
+    assert fwd.context_supported is True
+    fwd.forward([{"kind": "process", "description": "codex process", "command": "codex"}])
+    assert '"context": {"host_id": "hst_11111111111111111111111111", "provider": "codex"}' in sent[0]

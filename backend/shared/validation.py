@@ -28,9 +28,11 @@ from typing import Any
 
 from .config import Settings
 from .errors import ApiError, bad_request, validation_error
+from .report_context import promote_to_legacy, validate_report_context
 
 CONTEXT_FIELDS = {"project_id", "assignment", "session_id", "host", "ai", "git", "execution", "metadata"}
-ALLOWED_FIELDS = {"agent", "message", "status", "data", "event"} | CONTEXT_FIELDS
+# v0.5.1: optional structured ``context`` object (see shared/report_context.py).
+ALLOWED_FIELDS = {"agent", "message", "status", "data", "event", "context"} | CONTEXT_FIELDS
 EVENTS = ("message", "heartbeat")
 MAX_STATUS_LENGTH = 64
 MAX_METADATA_KEYS = 50
@@ -51,6 +53,7 @@ class ReportInput:
     status: str | None = None
     event: str = "message"
     context: dict[str, Any] = field(default_factory=dict)
+    report_context: dict[str, Any] = field(default_factory=dict)
 
 
 def _reject_constant(value: str) -> Any:
@@ -161,10 +164,21 @@ def validate_report(payload: Any, settings: Settings) -> ReportInput:
                     )
 
     context = validate_context(payload, issues)
+    report_context = validate_report_context(payload.get("context"), issues)
+    if report_context:
+        promote_to_legacy(report_context, context, issues)
 
     if issues:
         raise validation_error(issues)
-    return ReportInput(agent=agent, message=message, data=data or None, status=status, event=event, context=context)
+    return ReportInput(
+        agent=agent,
+        message=message,
+        data=data or None,
+        status=status,
+        event=event,
+        context=context,
+        report_context=report_context,
+    )
 
 
 def _short_text(value: Any, name: str, limit: int, issues: list) -> str | None:

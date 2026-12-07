@@ -24,6 +24,29 @@ reporter.report("LAI-15", "Development completed", {"project": "Learning Adventu
 
 See `docs/sdk/python.md` for the full reference.
 
+## Structured context (2.1)
+
+```python
+from pjsmidnightlabs import ReportContext
+
+reporter.report(
+    "Builder",
+    "Opened pull request",
+    status="reviewing",
+    context=ReportContext(job_id="job_...", attempt=1, repository="org/web", provider="claude", duration_seconds=81.5),
+)
+```
+
+Optional and additive: calls without it send exactly the 2.0 bodies. Ids are labels (never permissions), costs are
+shown as provider-reported, and against an older server the SDK resends once without the `context` object.
+
+## Changelog
+
+* **2.1.0** — optional structured `ReportContext` (host/agent/project/task/job ids, attempt, session, repository,
+  branch, commit, pull request, provider, model, duration, resource usage, provider-reported costs); automatic
+  fallback for servers that predate it; module-level `report()` accepts `context`.
+* **2.0.0** — v0.2 context fields, heartbeats, QA reports.
+
 ## Automated test results (QA Manager)
 
 ```python
