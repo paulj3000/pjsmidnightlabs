@@ -81,6 +81,18 @@ class FakeGitHub:
             self._sample(full_name)
         return repo
 
+    def set_pull_files(self, full_name: str, number: int, filenames: list[str]) -> None:
+        """Changed files served by ``GET /repos/{o}/{r}/pulls/{number}/files``."""
+        files = [{"filename": f, "status": "modified", "additions": 1, "deletions": 0} for f in filenames]
+        self.data[full_name].setdefault("pull_files", {})[number] = files
+
+    def set_commit_files(self, full_name: str, sha: str, filenames: list[str], parent: str = "d" * 40) -> None:
+        """Adds a ``files`` list (and parent) to ``GET /repos/{o}/{r}/commits/{sha}``."""
+        by_sha = self.data[full_name].setdefault("commit_by_sha", {})
+        commit = by_sha.setdefault(sha, {"sha": sha, "commit": {"message": "Change", "author": {"date": _ts(1)}}})
+        commit["files"] = [{"filename": f, "status": "modified"} for f in filenames]
+        commit["parents"] = [{"sha": parent}]
+
     def _sample(self, full_name: str) -> None:
         url = f"https://github.com/{full_name}"
         main_sha, feat_sha, old_sha = "a" * 40, "b" * 40, "c" * 40
@@ -370,7 +382,14 @@ class FakeGitHub:
             return 200, self._page(d.get("pulls", []), query)
         mp = re.match(r"^/pulls/(\d+)$", rest)
         if mp:
-            return 200, next(p for p in d["pulls"] if p["number"] == int(mp.group(1)))
+            pr = next((p for p in d.get("pulls", []) if p["number"] == int(mp.group(1))), None)
+            if pr is None:
+                raise KeyError  # unknown pull request -> 404
+            return 200, pr
+        mp = re.match(r"^/pulls/(\d+)/files$", rest)
+        if mp:
+            # Changed files of a pull request (``data[full_name]["pull_files"][number]``).
+            return 200, self._page(d.get("pull_files", {})[int(mp.group(1))], query)
         mp = re.match(r"^/pulls/(\d+)/reviews$", rest)
         if mp:
             return 200, self._page(d.get("reviews", {}).get(int(mp.group(1)), []), query)
