@@ -9,10 +9,11 @@ Entities and storage: [../architecture/entities.md](../architecture/entities.md)
 | Route group | Credential |
 | --- | --- |
 | `POST /v1/report` | `X-API-Key: pml_live_<id>_<secret>` (ingestion only) |
+| `POST /v1/qa/reports`, `POST /v1/qa/reports/uploads` (v0.3) | The same `X-API-Key` (ingestion only) |
 | `POST /v1/github/webhook` | `X-Hub-Signature-256` HMAC of the raw body with the GitHub App webhook secret (no user credential) |
-| Everything else (`/v1/account`, `/v1/dashboard`, `/v1/agents`, `/v1/messages`, `/v1/api-keys`, `/v1/overview`, `/v1/projects`, `/v1/activity`, `/v1/audit`, `/v1/github/*`) | `Authorization: Bearer <Cognito access token>` |
+| Everything else (`/v1/account`, `/v1/dashboard`, `/v1/agents`, `/v1/messages`, `/v1/api-keys`, `/v1/overview`, `/v1/projects`, `/v1/activity`, `/v1/audit`, `/v1/github/*`, v0.3: `/v1/qa/*` except the two ingestion routes, `/v1/notifications`, `/v1/realtime/ticket`) | `Authorization: Bearer <Cognito access token>` |
 
-API keys never work on dashboard routes, and Cognito tokens never work on `/v1/report`.
+API keys never work on dashboard routes, and Cognito tokens never work on `/v1/report` or the QA ingestion routes.
 
 ## Reporting
 
@@ -227,6 +228,126 @@ Handled events: `push`, `pull_request`, `pull_request_review`, `issues`, `issue_
 
 Deliveries are processed asynchronously and idempotently (by delivery id, kept 7 days). Deliveries for unknown
 installations, untracked repositories or a repository owned by another installation are acknowledged and dropped.
+
+## QA Manager (v0.3)
+
+Guides: [QA Manager overview](../qa-manager/overview.md). Field-level shapes: `frontend/src/types/qa.ts`; storage:
+[database.md](../architecture/database.md). Every `{projectId}` must be a project of the signed-in account, otherwise
+`404 not_found`. Writes on a suspended account answer `403 account_suspended`.
+
+Conventions:
+
+* Lists answer `{items}` + `pagination` (`limit`, `next_cursor`); pass `next_cursor` back as `cursor`.
+* Versioned entities (settings, plans, cases, runs, executions, defects, regression rules, release candidates) accept
+  `expected_version`; a stale value answers `409 version_conflict`.
+* Field rule violations answer `422 validation_error` with `details: [{field, issue}]`; unknown fields are rejected.
+* On `PATCH`, `null` clears an optional field.
+
+### Automated ingestion (API key)
+
+| Method & path | Body | Response |
+| --- | --- | --- |
+| `POST /v1/qa/reports` | JSON report (`suite` required; `results`, `suites`, `totals`, `junit_xml` or `upload_id`), optional `Idempotency-Key` header | `202 {"success": true, "report_id": "aqr_…", "status": "queued"}`; a replay adds `"duplicate": true` |
+| `POST /v1/qa/reports/uploads` | `{"format"?: "json"\|"junit", "project_id"?, "content_length"?}` (≤ 4 KiB) | `201 {upload_id, project_id, max_bytes, upload: {url, fields, expires_at}}` |
+
+* Inline bodies ≤ 200 KiB; uploaded reports ≤ 20 MiB. The upload grant is valid 10 minutes; the upload id must be used
+  by one report within 24 hours.
+* Unscoped keys must send `project_id`; a project-scoped key rejects any other project (`403 key_project_mismatch`).
+* 60 requests per minute per key across both routes (`429 rate_limited`, `Retry-After`). Idempotency keys are kept
+  24 hours in their own namespace.
+* At most 5,000 results are stored per report (totals count all). Reports are kept 180 days.
+* The outcome is `failed` when any result failed or errored, `passed` when at least one passed and none failed, else
+  `no_tests`. It is computed from the results only, never from `workflow.conclusion`. Pass rate = passed ÷
+  (total − skipped).
+
+| Status | `error.code` | Cause |
+| --- | --- | --- |
+| 400 | `invalid_json` / `invalid_body` / `invalid_idempotency_key` / `upload_incomplete` | Malformed body or header; uploaded object missing or of the wrong size |
+| 401 | `missing_api_key` / `invalid_api_key` / `api_key_revoked` / `api_key_expired` | Key problems |
+| 403 | `key_project_mismatch` / `account_suspended` / `account_unavailable` | Scope or account state |
+| 404 | `not_found` | Unknown project or upload |
+| 409 | `upload_already_used` | The upload id was already used by a report |
+| 413 | `payload_too_large` | Inline body > 200 KiB (use the upload flow) |
+| 415 | `unsupported_media_type` | Content-Type is not JSON |
+| 422 | `validation_error` | Field rules (see [automated-results.md](../qa-manager/automated-results.md)) |
+| 429 | `rate_limited` | Over 60 requests per minute for the key |
+| 503 | `service_unavailable` | Temporary dependency failure; safe to retry |
+
+### Dashboard routes
+
+| Method & path | Query / body | Response `data` |
+| --- | --- | --- |
+| `GET /v1/qa/overview` | `project_id`, `repository`, `subsystem`, `environment`, `release`, `test_type`, `severity`, `from`, `to` (window ≤ 366 days, default 30 days) | Account-wide QA overview |
+| `GET /v1/qa/projects/{projectId}/summary` | — | Project QA summary |
+| `GET /v1/qa/agents/{agentId}` | — | QA activity linked to the agent |
+| `GET`, `PUT /v1/qa/projects/{projectId}/settings` | `require_verification_to_close`, `default_gates`, `evidence_retention_days`, `expected_version` | QA settings |
+| `GET`, `POST /v1/qa/projects/{projectId}/plans` | List: `status` (comma list or `all`), `q`, `sort` (`updated`/`created`/`name`/`priority`), `limit` (≤ 100), `cursor`. Create: plan fields, `name` required | Plans / `201` plan |
+| `GET`, `PATCH /v1/qa/projects/{projectId}/plans/{planId}` | Plan fields | Plan detail (cases, runs) / plan |
+| `POST /v1/qa/projects/{projectId}/plans/{planId}/archive` | — | Plan |
+| `POST /v1/qa/projects/{projectId}/plans/{planId}/duplicate` | — | `201` new plan (runs stay on the source) |
+| `PUT /v1/qa/projects/{projectId}/plans/{planId}/cases` | `case_ids` (required), `pinned_versions`, `expected_version` | Plan detail |
+| `GET`, `POST /v1/qa/projects/{projectId}/cases` | List: `status` (`active`/`archived`/`all`), `test_type`, `priority`, `q`, `tag`, `feature`, `sort` (`updated`/`created`/`title`/`priority`), `limit` (≤ 200), `cursor`. Create: case fields, `title` required | Cases / `201` case |
+| `POST /v1/qa/projects/{projectId}/cases/import` | `{"format": "json"\|"csv", "content": "<document>"}` (≤ 1 MiB) | Import result (`created`, `updated`, `skipped`, `errors`, `case_ids`) |
+| `GET /v1/qa/projects/{projectId}/cases/export` | `format` (`json` default, `csv`) | Export of the active cases |
+| `GET`, `PATCH /v1/qa/projects/{projectId}/cases/{caseId}` | Case fields, `change_note` | Case (content changes create a new version) |
+| `POST /v1/qa/projects/{projectId}/cases/{caseId}/archive` | — | Case |
+| `GET /v1/qa/projects/{projectId}/cases/{caseId}/versions[/{version}]` | — | Version list / one version |
+| `GET`, `POST /v1/qa/projects/{projectId}/runs` | List: `plan_id`, `status` (`in_progress`/`completed`/`aborted`), `environment`, `commit_sha`, `limit` (≤ 100), `cursor`. Create: `plan_id` (required), `name`, `repository`, `branch`, `commit_sha`, `build_id`, `environment`, `tester`, `notes`, `case_ids` | Runs / `201` run detail |
+| `GET`, `PATCH /v1/qa/projects/{projectId}/runs/{runId}` | `notes`, `status: "aborted"`, `expected_version` | Run detail / run |
+| `POST /v1/qa/projects/{projectId}/runs/{runId}/complete` | — | Run detail (`409 run_not_in_progress`) |
+| `GET`, `PUT /v1/qa/projects/{projectId}/runs/{runId}/executions/{caseId}` | `steps` (`[{index, result?, actual_result?, notes?, evidence_ids?}]`), `result`, `notes`, `evidence_ids`, `expected_version` | Execution |
+| `POST …/executions/{caseId}/finalize` | Optional save fields | Execution (result derived from the steps unless given) |
+| `POST …/executions/{caseId}/correct` | `result` and `reason` (required) | Execution (correction kept in its history) |
+| `GET`, `POST /v1/qa/projects/{projectId}/defects` | List: `status`, `severity` (comma lists), `open=true`, `assignee`, `case_id`, `run_id`, `q`, `sort` (`updated`/`created`/`severity`/`priority`/`key`), `limit` (≤ 200), `cursor`. Create: defect fields, `title` required | Defects / `201` defect |
+| `GET`, `PATCH /v1/qa/projects/{projectId}/defects/{defectId}` | Defect fields; `status` must be an allowed transition; `note` | Defect detail (history, `allowed_transitions`) |
+| `POST /v1/qa/projects/{projectId}/defects/{defectId}/retest` | `run_id`, `case_id`, `note` | Defect detail (`409 invalid_state` unless ready for retest / retesting) |
+| `GET /v1/qa/projects/{projectId}/defects/{defectId}/github` | — | Synchronised GitHub data for the defect's issue, pull requests and fix commit |
+| `GET /v1/qa/projects/{projectId}/defects/{defectId}/issue-draft` | — | Issue title, body and new-issue URL (nothing is written to GitHub) |
+| `GET /v1/qa/projects/{projectId}/evidence` | `run_id`, `case_id`, `defect_id`, `limit` (≤ 200), `cursor` | Evidence, newest first |
+| `POST /v1/qa/projects/{projectId}/evidence/uploads` | `filename`, `content_type`, `size` (required), `kind`, `run_id`, `case_id`, `step_index`, `defect_id`, `description` | `201` evidence + pre-signed POST (10 minutes) |
+| `POST /v1/qa/projects/{projectId}/evidence/{evidenceId}/complete` | — | Evidence after size/content checks (`409 upload_missing` / `evidence_rejected`) |
+| `POST /v1/qa/projects/{projectId}/evidence/{evidenceId}/download` | — | `{url, expires_at}` (5 minutes, attachment) |
+| `DELETE /v1/qa/projects/{projectId}/evidence/{evidenceId}` | — | `{deleted}` |
+| `GET /v1/qa/projects/{projectId}/automated/reports` | `suite`, `branch`, `commit_sha`, `environment`, `outcome`, `limit` (≤ 100, default 25), `cursor` | Reports, newest first |
+| `GET /v1/qa/projects/{projectId}/automated/reports/{reportId}` | — | Report with suites |
+| `GET /v1/qa/projects/{projectId}/automated/reports/{reportId}/results` | `status` (comma list), `limit` (≤ 200), `cursor` | Results |
+| `GET /v1/qa/projects/{projectId}/automated/summary` | `branch` | Latest report and trend per suite |
+| `GET`, `POST /v1/qa/projects/{projectId}/regression/rules` | `name` (required), `description`, `file_patterns`, `repositories`, `subsystems`, `features`, `tags`, `case_ids`, `depends_on_rule_ids`, `enabled` | Rules / `201` rule |
+| `PATCH`, `DELETE /v1/qa/projects/{projectId}/regression/rules/{ruleId}` | Rule fields + `expected_version` (DELETE: `expected_version` query) | Rule / `{deleted}` |
+| `GET`, `POST /v1/qa/projects/{projectId}/regression/recommendations` | List: `limit` (≤ 50, default 20), `cursor`. Create: `repository`, `pull_number`, `commit_sha`, `changed_files` | Recommendations / `201` recommendation |
+| `GET /v1/qa/projects/{projectId}/regression/recommendations/{recId}` | — | Recommendation |
+| `POST …/recommendations/{recId}/decision` | `decision` (`approve`/`reject`), `plan_name`, `case_ids`, `note` | Recommendation (approval creates a regression plan) |
+| `GET`, `POST /v1/qa/projects/{projectId}/releases` | List: `status`, `limit` (≤ 100, default 25), `cursor`. Create: `name` (required), `version_label`, `environment`, `commits` (`[{repository, commit_sha, pull_number?}]`), `gates`, `notes` | Release candidates / `201` release candidate |
+| `GET`, `PATCH /v1/qa/projects/{projectId}/releases/{rcId}` | Release fields + `expected_version` | Release candidate detail / release candidate |
+| `POST /v1/qa/projects/{projectId}/releases/{rcId}/assess` | — | New readiness assessment |
+| `GET /v1/qa/projects/{projectId}/releases/{rcId}/assessments` | — | Assessment history |
+| `POST /v1/qa/projects/{projectId}/releases/{rcId}/decision` | `decision` (`approve`/`reject`), `notes` | Approval record (approval needs a `ready_for_approval` assessment) |
+
+Enumerations: environments `dev`, `staging`, `prod`; priorities `critical`, `high`, `medium`, `low`; defect
+severities add `informational`; execution results `not_run`, `passed`, `failed`, `blocked`, `skipped`,
+`not_applicable`; readiness statuses `not_assessed`, `in_progress`, `blocked`, `ready_for_approval`, `approved`,
+`rejected`. Defect statuses and transitions: [defects.md](../qa-manager/defects.md).
+
+## Notifications (v0.3)
+
+| Method & path | Response `data` |
+| --- | --- |
+| `GET /v1/notifications` | `{items, count, dismissed_count}`. Items are the current warnings (same objects as `attention` above) plus a stable `notification_id` (`ntf_` + 24 hex characters, derived from the warning code and its subject) |
+| `POST /v1/notifications/{notificationId}/dismiss` | `{notification_id, dismissed: true}`; an id that is not `ntf_` + 24 hex answers `404` |
+
+Notifications are computed on each request; only dismissals are stored. A dismissal applies to the whole account,
+hides the notification while the same condition persists and expires after 90 days. A different warning about the
+same subject gets a new id and shows up again.
+
+## Realtime (v0.3)
+
+`POST /v1/realtime/ticket` → `201 {ticket, expires_in: 60}`. Open `wss://<RealtimeUrl>?ticket=<ticket>` within 60
+seconds; a ticket can be used once. The access token never appears in the WebSocket URL. The socket carries hints
+only: `{"type": "changed", "topics": [...], "at": "<ISO-8601>"}` with topics `activity`, `agents`, `messages`,
+`projects`, `github`, `qa`, `notifications`, `dashboard`, `account`. Clients re-fetch through the REST API. Any
+message sent by the client is answered with `{"type": "pong"}`. An account can hold at most 50 connections; extra
+connection attempts are refused. While connected, the dashboard polls every 5 minutes as a safety net; without a live
+connection it polls every 60 seconds.
 
 ## Pagination
 

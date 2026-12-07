@@ -1,4 +1,4 @@
-"""Notifications inbox: the platform's "needs attention" warnings, with per-user dismissal.
+"""Notifications inbox: the platform's "needs attention" warnings, with per-account dismissal.
 
 Notifications are computed on request from the same correlation logic that used to feed the
 dashboard's "Needs attention" panel; nothing is stored for them except dismissals. A notification's

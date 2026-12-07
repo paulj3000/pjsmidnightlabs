@@ -151,6 +151,9 @@ test('monitoring pages refresh automatically every 60 seconds', async ({ page, r
   await expect(page.getByText('No agents yet')).toBeVisible();
   await page.getByLabel('Search by agent name').fill('Auto');
   await page.getByLabel('Search by agent name').fill('');
+  // Let the re-fetch triggered by clearing the search finish before reporting, so only the timer can reveal the agent.
+  await expect(page.getByText('No agents yet')).toBeVisible();
+  await page.waitForLoadState('networkidle');
 
   expect((await report(request, key, { agent: 'Auto-Refresh-Agent', message: 'hello' })).status()).toBe(202);
   await expect(page.getByText('No agents yet')).toBeVisible();

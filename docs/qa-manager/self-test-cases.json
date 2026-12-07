@@ -1,0 +1,1070 @@
+[
+  {
+    "title": "Register a new account",
+    "feature": "Accounts",
+    "priority": "critical",
+    "test_type": "end_to_end",
+    "tags": [
+      "self-test",
+      "accounts",
+      "smoke"
+    ],
+    "steps": [
+      {
+        "instruction": "Open the site and choose Sign up.",
+        "expected_result": "The sign-up form is shown."
+      },
+      {
+        "instruction": "Enter a new e-mail address and a password with 12+ characters (upper, lower, digit, symbol)."
+      },
+      {
+        "instruction": "Submit the form.",
+        "expected_result": "The confirmation page asks for the e-mailed code."
+      },
+      {
+        "instruction": "Try a password with fewer than 12 characters on a second attempt.",
+        "expected_result": "A clear validation error is shown."
+      }
+    ],
+    "expected_result": "A new, unconfirmed account exists and the user is asked to confirm the e-mail address.",
+    "estimated_minutes": 5,
+    "preconditions": "Signed out. Use an e-mail address you can read.",
+    "source_paths": [
+      "frontend/src/pages/public/SignUp.tsx",
+      "frontend/src/auth/"
+    ]
+  },
+  {
+    "title": "Confirm the e-mail address",
+    "feature": "Accounts",
+    "priority": "critical",
+    "test_type": "end_to_end",
+    "tags": [
+      "self-test",
+      "accounts"
+    ],
+    "steps": [
+      {
+        "instruction": "Open the confirmation e-mail and copy the code.",
+        "expected_result": "The e-mail arrives within a few minutes."
+      },
+      {
+        "instruction": "Enter the code on the confirmation page.",
+        "expected_result": "The account is confirmed and the user is signed in."
+      },
+      {
+        "instruction": "Sign out and try signing in with an unconfirmed second account.",
+        "expected_result": "The app redirects to confirmation; Resend code works."
+      }
+    ],
+    "expected_result": "Confirmed accounts can sign in; unconfirmed accounts are sent to the confirmation page.",
+    "estimated_minutes": 5,
+    "preconditions": "An account registered but not yet confirmed.",
+    "source_paths": [
+      "frontend/src/pages/public/ConfirmAccount.tsx"
+    ]
+  },
+  {
+    "title": "Sign in, sign out and reset the password",
+    "feature": "Accounts",
+    "priority": "critical",
+    "test_type": "end_to_end",
+    "tags": [
+      "self-test",
+      "accounts",
+      "smoke"
+    ],
+    "steps": [
+      {
+        "instruction": "Sign in with a wrong password.",
+        "expected_result": "A generic error is shown (no hint whether the user exists)."
+      },
+      {
+        "instruction": "Sign in with the right password.",
+        "expected_result": "The dashboard opens."
+      },
+      {
+        "instruction": "Reload the browser on /agents.",
+        "expected_result": "Still signed in; the page loads."
+      },
+      {
+        "instruction": "Sign out, then open /dashboard.",
+        "expected_result": "Redirected to sign-in."
+      },
+      {
+        "instruction": "Use Forgot password, enter the e-mailed code and a new password.",
+        "expected_result": "The new password works; the old one does not."
+      }
+    ],
+    "expected_result": "Sign-in, session persistence, sign-out and password reset work end to end.",
+    "estimated_minutes": 5,
+    "source_paths": [
+      "frontend/src/pages/public/SignIn.tsx",
+      "frontend/src/pages/public/ForgotPassword.tsx",
+      "frontend/src/pages/public/ResetPassword.tsx"
+    ]
+  },
+  {
+    "title": "Create, rotate and revoke an API key",
+    "feature": "API keys",
+    "priority": "critical",
+    "test_type": "functional",
+    "tags": [
+      "self-test",
+      "api-keys",
+      "security"
+    ],
+    "steps": [
+      {
+        "instruction": "Open API Keys and create a key named self-test.",
+        "expected_result": "The full key is shown exactly once with a copy button."
+      },
+      {
+        "instruction": "Close the dialog.",
+        "expected_result": "Only the prefix, name and status remain visible."
+      },
+      {
+        "instruction": "Rotate the key with a grace period.",
+        "expected_result": "Both the old and new keys are accepted until the grace period ends."
+      },
+      {
+        "instruction": "Revoke the new key and send a report with it.",
+        "expected_result": "The report is rejected with 401 api_key_revoked."
+      }
+    ],
+    "expected_result": "Keys are shown once, listed without secrets, rotate with a grace period and are revoked immediately.",
+    "estimated_minutes": 5,
+    "source_paths": [
+      "backend/api_keys/",
+      "frontend/src/pages/app/ApiKeys.tsx"
+    ]
+  },
+  {
+    "title": "Project-scoped API key restrictions",
+    "feature": "API keys",
+    "priority": "high",
+    "test_type": "security",
+    "tags": [
+      "self-test",
+      "api-keys",
+      "security",
+      "qa-automated"
+    ],
+    "steps": [
+      {
+        "instruction": "Create an API key scoped to project A.",
+        "expected_result": "The key list shows the project."
+      },
+      {
+        "instruction": "POST /v1/qa/reports with that key and project_id of project B.",
+        "expected_result": "403 key_project_mismatch."
+      },
+      {
+        "instruction": "POST /v1/qa/reports with that key and no project_id.",
+        "expected_result": "202; the report appears in project A."
+      }
+    ],
+    "expected_result": "A project-scoped key can only report to its own project.",
+    "estimated_minutes": 5,
+    "source_paths": [
+      "backend/qa/ingest.py",
+      "backend/authorizer/"
+    ]
+  },
+  {
+    "title": "Agent report is accepted and shown",
+    "feature": "Agent reporting",
+    "priority": "critical",
+    "test_type": "integration",
+    "tags": [
+      "self-test",
+      "reporting",
+      "smoke"
+    ],
+    "steps": [
+      {
+        "instruction": "Copy the curl example from the Integration page and run it with a valid key.",
+        "expected_result": "202 with a message_id."
+      },
+      {
+        "instruction": "Open Agents.",
+        "expected_result": "The agent appears with the reported status and message within about 10 seconds."
+      },
+      {
+        "instruction": "Send a report whose message is <script>alert(1)</script>.",
+        "expected_result": "The text is shown literally; nothing executes."
+      },
+      {
+        "instruction": "Send a report without X-API-Key, with invalid JSON and with a 40 KB body.",
+        "expected_result": "401, 400 and 413 respectively."
+      }
+    ],
+    "expected_result": "Valid reports are stored and displayed; invalid ones get the documented error codes.",
+    "estimated_minutes": 5,
+    "source_paths": [
+      "backend/ingestion/",
+      "backend/processor/"
+    ]
+  },
+  {
+    "title": "Heartbeats update connectivity",
+    "feature": "Heartbeats",
+    "priority": "high",
+    "test_type": "integration",
+    "tags": [
+      "self-test",
+      "reporting",
+      "heartbeats"
+    ],
+    "steps": [
+      {
+        "instruction": "Send {\"agent\": \"Self-Test Agent\", \"event\": \"heartbeat\"} every minute for 3 minutes.",
+        "expected_result": "The agent shows online."
+      },
+      {
+        "instruction": "Stop sending for longer than the warning threshold (default 5 minutes).",
+        "expected_result": "The agent shows delayed."
+      },
+      {
+        "instruction": "Wait past the offline threshold (default 15 minutes).",
+        "expected_result": "The agent shows offline and a notification appears."
+      },
+      {
+        "instruction": "Check the activity timeline.",
+        "expected_result": "Heartbeats are not logged one by one."
+      }
+    ],
+    "expected_result": "Connectivity follows heartbeats and is kept separate from the reported status.",
+    "estimated_minutes": 20,
+    "source_paths": [
+      "backend/processor/",
+      "backend/correlation/"
+    ]
+  },
+  {
+    "title": "Create, edit and archive a project",
+    "feature": "Projects",
+    "priority": "high",
+    "test_type": "functional",
+    "tags": [
+      "self-test",
+      "projects"
+    ],
+    "steps": [
+      {
+        "instruction": "Create a project with a name, description and status Planning.",
+        "expected_result": "The project appears in the list."
+      },
+      {
+        "instruction": "Edit the status to Testing in two tabs; save the second tab after the first.",
+        "expected_result": "The second save reports a version conflict."
+      },
+      {
+        "instruction": "Archive the project.",
+        "expected_result": "It moves to the archived filter and is read-only."
+      }
+    ],
+    "expected_result": "Projects are created, edited with optimistic concurrency and archived.",
+    "estimated_minutes": 5,
+    "source_paths": [
+      "backend/projects/",
+      "frontend/src/pages/app/Projects.tsx"
+    ]
+  },
+  {
+    "title": "Connect GitHub and choose repositories",
+    "feature": "GitHub",
+    "priority": "critical",
+    "test_type": "end_to_end",
+    "tags": [
+      "self-test",
+      "github"
+    ],
+    "steps": [
+      {
+        "instruction": "Open GitHub and choose Connect GitHub.",
+        "expected_result": "GitHub asks to install the App with read-only permissions."
+      },
+      {
+        "instruction": "Install the App on selected repositories and return.",
+        "expected_result": "The installation is listed for this account."
+      },
+      {
+        "instruction": "Track one repository.",
+        "expected_result": "An initial sync starts and finishes; branches, pull requests and runs appear."
+      }
+    ],
+    "expected_result": "The GitHub App is connected without personal access tokens and the repository syncs.",
+    "estimated_minutes": 5,
+    "preconditions": "The GitHub App is registered (docs/github/github-app-setup.md).",
+    "source_paths": [
+      "backend/github/",
+      "frontend/src/pages/app/GitHub.tsx"
+    ]
+  },
+  {
+    "title": "Repository sync and refresh",
+    "feature": "GitHub",
+    "priority": "high",
+    "test_type": "integration",
+    "tags": [
+      "self-test",
+      "github",
+      "sync"
+    ],
+    "steps": [
+      {
+        "instruction": "Push a commit to a tracked repository."
+      },
+      {
+        "instruction": "Press Refresh on the repository page.",
+        "expected_result": "The commit, branch and workflow run appear."
+      },
+      {
+        "instruction": "Untrack the repository.",
+        "expected_result": "Its synchronized data is purged and it no longer appears in projects."
+      }
+    ],
+    "expected_result": "On-demand sync picks up new GitHub data and untracking purges it.",
+    "estimated_minutes": 5,
+    "source_paths": [
+      "backend/github/"
+    ]
+  },
+  {
+    "title": "Signed webhooks are processed",
+    "feature": "GitHub webhooks",
+    "priority": "high",
+    "test_type": "integration",
+    "tags": [
+      "self-test",
+      "github",
+      "webhooks",
+      "security"
+    ],
+    "steps": [
+      {
+        "instruction": "Open a pull request in a tracked repository.",
+        "expected_result": "The pull request appears within a minute without a manual refresh."
+      },
+      {
+        "instruction": "Redeliver the same webhook from the GitHub App settings.",
+        "expected_result": "No duplicate data or activity is created."
+      },
+      {
+        "instruction": "Send a request to /v1/github/webhook with a wrong signature.",
+        "expected_result": "It is rejected with 401."
+      }
+    ],
+    "expected_result": "Only correctly signed deliveries are processed, exactly once.",
+    "estimated_minutes": 5,
+    "source_paths": [
+      "backend/github/"
+    ]
+  },
+  {
+    "title": "Activity timeline and audit log",
+    "feature": "Activity",
+    "priority": "medium",
+    "test_type": "functional",
+    "tags": [
+      "self-test",
+      "activity"
+    ],
+    "steps": [
+      {
+        "instruction": "Open Activity after creating a plan, completing a run and sending an automated report.",
+        "expected_result": "The QA events (plan created, run started and completed, automated report received) are listed."
+      },
+      {
+        "instruction": "Filter by event type Agent.",
+        "expected_result": "Only agent events are listed."
+      },
+      {
+        "instruction": "Page through older events.",
+        "expected_result": "Pagination continues without duplicates."
+      },
+      {
+        "instruction": "Open Settings → Audit log.",
+        "expected_result": "Configuration changes such as key creation and QA settings changes are listed."
+      }
+    ],
+    "expected_result": "Activity and audit entries are complete, filterable and paginated.",
+    "estimated_minutes": 5,
+    "source_paths": [
+      "backend/activity/",
+      "frontend/src/pages/app/Activity.tsx"
+    ]
+  },
+  {
+    "title": "Notifications inbox",
+    "feature": "Notifications",
+    "priority": "high",
+    "test_type": "functional",
+    "tags": [
+      "self-test",
+      "notifications"
+    ],
+    "steps": [
+      {
+        "instruction": "Make an agent go offline (stop its heartbeats).",
+        "expected_result": "The inbox button next to the avatar shows a count."
+      },
+      {
+        "instruction": "Choose the inbox button.",
+        "expected_result": "The Notifications page lists the warning with a link to the agent."
+      },
+      {
+        "instruction": "Dismiss the notification.",
+        "expected_result": "It disappears and the count drops; other open tabs update too."
+      },
+      {
+        "instruction": "Let the agent come back and go offline again for a different reason.",
+        "expected_result": "A new notification appears only for a new problem."
+      }
+    ],
+    "expected_result": "Warnings formerly shown as Needs attention on the dashboard appear in the inbox and can be dismissed.",
+    "estimated_minutes": 5,
+    "source_paths": [
+      "backend/notifications/",
+      "frontend/src/components/NotificationsInbox.tsx",
+      "frontend/src/pages/app/Notifications.tsx"
+    ]
+  },
+  {
+    "title": "Live updates over WebSocket",
+    "feature": "Live updates",
+    "priority": "high",
+    "test_type": "end_to_end",
+    "tags": [
+      "self-test",
+      "realtime"
+    ],
+    "steps": [
+      {
+        "instruction": "Open the dashboard.",
+        "expected_result": "The refresh bar shows Live updates."
+      },
+      {
+        "instruction": "Send an agent report from a terminal.",
+        "expected_result": "The dashboard updates within a few seconds without a reload."
+      },
+      {
+        "instruction": "Block the WebSocket host in the browser developer tools and reload.",
+        "expected_result": "The bar shows Auto-refresh every 60s and data still refreshes."
+      },
+      {
+        "instruction": "Check the browser network log for the socket URL.",
+        "expected_result": "The URL carries a one-time ticket, never an access token."
+      }
+    ],
+    "expected_result": "Pages update live when connected and fall back to polling when not.",
+    "estimated_minutes": 5,
+    "source_paths": [
+      "backend/realtime/",
+      "frontend/src/services/realtime.ts",
+      "frontend/src/services/RealtimeProvider.tsx"
+    ]
+  },
+  {
+    "title": "Account isolation across all modules",
+    "feature": "Security",
+    "priority": "critical",
+    "test_type": "security",
+    "tags": [
+      "self-test",
+      "security",
+      "isolation"
+    ],
+    "steps": [
+      {
+        "instruction": "Sign in as account B in a private window."
+      },
+      {
+        "instruction": "Open URLs copied from account A: an agent, a project, a test plan, a defect, an automated report.",
+        "expected_result": "Every page shows not found."
+      },
+      {
+        "instruction": "Send a QA report with account B's key naming account A's project_id.",
+        "expected_result": "404 Project not found."
+      },
+      {
+        "instruction": "Check account B's dashboard, notifications and activity.",
+        "expected_result": "Nothing from account A is shown."
+      }
+    ],
+    "expected_result": "No data from one account is visible to or writable by another account.",
+    "estimated_minutes": 15,
+    "source_paths": [
+      "backend/qa/common.py",
+      "backend/qa/keys.py"
+    ]
+  },
+  {
+    "title": "Create and organize a test plan",
+    "feature": "QA plans",
+    "priority": "high",
+    "test_type": "functional",
+    "tags": [
+      "self-test",
+      "qa",
+      "qa-plans"
+    ],
+    "steps": [
+      {
+        "instruction": "Open QA → Test Plans and create a plan with a subsystem, target release and environment.",
+        "expected_result": "The plan is created as Draft."
+      },
+      {
+        "instruction": "Add three cases and reorder them.",
+        "expected_result": "The order is kept after a reload."
+      },
+      {
+        "instruction": "Pin one case to its current version, then edit that case.",
+        "expected_result": "The plan keeps the pinned version."
+      },
+      {
+        "instruction": "Duplicate the plan, then archive the original.",
+        "expected_result": "The copy has the same cases and no runs; the original is archived."
+      }
+    ],
+    "expected_result": "Plans hold an ordered list of cases, can pin versions, be duplicated and archived.",
+    "estimated_minutes": 5,
+    "source_paths": [
+      "backend/qa/plans.py",
+      "frontend/src/pages/app/qa/TestPlans.tsx"
+    ]
+  },
+  {
+    "title": "Test case versions",
+    "feature": "QA cases",
+    "priority": "high",
+    "test_type": "functional",
+    "tags": [
+      "self-test",
+      "qa",
+      "qa-cases"
+    ],
+    "steps": [
+      {
+        "instruction": "Create a case with two steps.",
+        "expected_result": "The case shows version 1."
+      },
+      {
+        "instruction": "Change a step and save with a change note.",
+        "expected_result": "Version 2 is created; version 1 is still viewable."
+      },
+      {
+        "instruction": "Change only the requirements.",
+        "expected_result": "No new content version is created."
+      }
+    ],
+    "expected_result": "Content changes create immutable versions; metadata changes do not.",
+    "estimated_minutes": 5,
+    "source_paths": [
+      "backend/qa/cases.py"
+    ]
+  },
+  {
+    "title": "Import and export test cases",
+    "feature": "QA cases",
+    "priority": "high",
+    "test_type": "functional",
+    "tags": [
+      "self-test",
+      "qa",
+      "qa-cases",
+      "import"
+    ],
+    "steps": [
+      {
+        "instruction": "Test Cases → Import: choose docs/qa-manager/self-test-cases.json.",
+        "expected_result": "The result lists created cases and no errors."
+      },
+      {
+        "instruction": "Export JSON and import it again unchanged.",
+        "expected_result": "All rows are skipped (no changes); nothing is duplicated."
+      },
+      {
+        "instruction": "Export CSV and open it in a spreadsheet.",
+        "expected_result": "Cells starting with = + - @ are prefixed with an apostrophe."
+      },
+      {
+        "instruction": "Import a CSV row with an unknown priority.",
+        "expected_result": "That row is reported with its row number; other rows import."
+      }
+    ],
+    "expected_result": "Import is idempotent by case_id, reports per-row errors and exports are spreadsheet-safe.",
+    "estimated_minutes": 5,
+    "source_paths": [
+      "backend/qa/cases.py",
+      "frontend/src/pages/app/qa/TestCases.tsx"
+    ]
+  },
+  {
+    "title": "Execute a manual test run",
+    "feature": "Manual execution",
+    "priority": "critical",
+    "test_type": "functional",
+    "tags": [
+      "self-test",
+      "qa",
+      "qa-runs"
+    ],
+    "steps": [
+      {
+        "instruction": "Start a run from a plan with environment staging and a commit SHA.",
+        "expected_result": "Every case is listed as not run."
+      },
+      {
+        "instruction": "Record step results for a case and save without finalizing.",
+        "expected_result": "Results are kept after a reload."
+      },
+      {
+        "instruction": "Finalize with one failed step.",
+        "expected_result": "The derived result is failed."
+      },
+      {
+        "instruction": "Try to finalize another case as passed while a step is blocked.",
+        "expected_result": "The request is refused."
+      },
+      {
+        "instruction": "Complete the run.",
+        "expected_result": "Counts show only finalized results; skipped and blocked never count as passed."
+      }
+    ],
+    "expected_result": "Runs snapshot case versions, derive results from steps and complete with correct counts.",
+    "estimated_minutes": 15,
+    "source_paths": [
+      "backend/qa/runs.py",
+      "frontend/src/pages/app/qa/ExecuteRun.tsx"
+    ]
+  },
+  {
+    "title": "Correct a finalized execution",
+    "feature": "Manual execution",
+    "priority": "medium",
+    "test_type": "functional",
+    "tags": [
+      "self-test",
+      "qa",
+      "qa-runs",
+      "audit"
+    ],
+    "steps": [
+      {
+        "instruction": "Open a finalized execution and choose Correct result.",
+        "expected_result": "A reason is required."
+      },
+      {
+        "instruction": "Change failed to passed with a reason.",
+        "expected_result": "The new result shows with the correction history."
+      },
+      {
+        "instruction": "Check the audit log.",
+        "expected_result": "The correction is recorded with actor and reason."
+      }
+    ],
+    "expected_result": "Finalized results change only through an audited correction.",
+    "estimated_minutes": 5,
+    "source_paths": [
+      "backend/qa/runs.py"
+    ]
+  },
+  {
+    "title": "Create a defect from a failed execution",
+    "feature": "Defects",
+    "priority": "critical",
+    "test_type": "functional",
+    "tags": [
+      "self-test",
+      "qa",
+      "qa-defects"
+    ],
+    "steps": [
+      {
+        "instruction": "From a failed execution choose Create defect.",
+        "expected_result": "Title, steps, expected and actual behavior are prefilled."
+      },
+      {
+        "instruction": "Save with severity high.",
+        "expected_result": "The defect gets a DEF-<n> key and status open."
+      },
+      {
+        "instruction": "Try to create a defect from a passed execution via the API.",
+        "expected_result": "422: only failed or blocked executions create defects."
+      }
+    ],
+    "expected_result": "Defects created from executions carry the run, case version and environment.",
+    "estimated_minutes": 5,
+    "source_paths": [
+      "backend/qa/defects.py"
+    ]
+  },
+  {
+    "title": "Defect workflow requires a passing retest",
+    "feature": "Defects",
+    "priority": "critical",
+    "test_type": "functional",
+    "tags": [
+      "self-test",
+      "qa",
+      "qa-defects"
+    ],
+    "steps": [
+      {
+        "instruction": "Move a defect open → assigned → in_development → ready_for_retest.",
+        "expected_result": "Each transition is recorded in history."
+      },
+      {
+        "instruction": "Try to close it directly.",
+        "expected_result": "Refused while Require verification to close is on."
+      },
+      {
+        "instruction": "Try to mark it verified without a retest.",
+        "expected_result": "409 retest_required."
+      },
+      {
+        "instruction": "Record a passing retest from a new run, then mark verified and close.",
+        "expected_result": "The defect closes."
+      },
+      {
+        "instruction": "Reopen it.",
+        "expected_result": "The previous retest is cleared."
+      }
+    ],
+    "expected_result": "The status machine and verification policy are enforced.",
+    "estimated_minutes": 10,
+    "source_paths": [
+      "backend/qa/defects.py"
+    ]
+  },
+  {
+    "title": "GitHub correlation and issue draft for a defect",
+    "feature": "Defects",
+    "priority": "medium",
+    "test_type": "integration",
+    "tags": [
+      "self-test",
+      "qa",
+      "qa-defects",
+      "github"
+    ],
+    "steps": [
+      {
+        "instruction": "Link a defect to a tracked repository, a pull request and a fix commit."
+      },
+      {
+        "instruction": "Open the GitHub panel after the pull request is merged and checks pass.",
+        "expected_result": "A retest-may-be-ready hint is shown; the status does not change."
+      },
+      {
+        "instruction": "Open the issue draft.",
+        "expected_result": "Title and body are prefilled, secrets such as tokens are redacted, and Open new issue on GitHub only pre-fills the title."
+      }
+    ],
+    "expected_result": "Correlation is read-only and never changes the defect or writes to GitHub.",
+    "estimated_minutes": 5,
+    "source_paths": [
+      "backend/qa/defects.py"
+    ]
+  },
+  {
+    "title": "Attach evidence to an execution step and a defect",
+    "feature": "Evidence",
+    "priority": "high",
+    "test_type": "functional",
+    "tags": [
+      "self-test",
+      "qa",
+      "qa-evidence",
+      "security"
+    ],
+    "steps": [
+      {
+        "instruction": "Upload a PNG screenshot to a step of an execution.",
+        "expected_result": "The upload completes and the file is listed as available."
+      },
+      {
+        "instruction": "Upload an .svg or .html file.",
+        "expected_result": "Rejected: not an allowed evidence type."
+      },
+      {
+        "instruction": "Upload a .png file whose content is text.",
+        "expected_result": "Rejected after upload with a reason; the object is deleted."
+      },
+      {
+        "instruction": "Download the screenshot.",
+        "expected_result": "The browser downloads it as an attachment (it does not open inline)."
+      },
+      {
+        "instruction": "Delete the evidence.",
+        "expected_result": "It disappears from the step and the defect."
+      }
+    ],
+    "expected_result": "Only allow-listed, content-checked files are stored and they are always downloaded, never rendered.",
+    "estimated_minutes": 5,
+    "source_paths": [
+      "backend/qa/evidence.py"
+    ]
+  },
+  {
+    "title": "Send a JSON automated test report",
+    "feature": "Automated reporting",
+    "priority": "critical",
+    "test_type": "integration",
+    "tags": [
+      "self-test",
+      "qa",
+      "qa-automated"
+    ],
+    "steps": [
+      {
+        "instruction": "POST /v1/qa/reports with a JSON report of three results (passed, failed, skipped).",
+        "expected_result": "202 with report_id and status queued."
+      },
+      {
+        "instruction": "Open QA → Automated.",
+        "expected_result": "The report shows outcome failed, pass rate 50% and the failed message as text."
+      },
+      {
+        "instruction": "Send a report with workflow conclusion success and only passed results.",
+        "expected_result": "Outcome passed; the workflow conclusion is shown separately."
+      }
+    ],
+    "expected_result": "Automated outcomes come from test results, never from the CI workflow conclusion.",
+    "estimated_minutes": 5,
+    "source_paths": [
+      "backend/qa/ingest.py",
+      "backend/qa/processor.py",
+      "backend/qa/report_model.py"
+    ]
+  },
+  {
+    "title": "Send a JUnit report and a large report upload",
+    "feature": "Automated reporting",
+    "priority": "high",
+    "test_type": "integration",
+    "tags": [
+      "self-test",
+      "qa",
+      "qa-automated",
+      "junit"
+    ],
+    "steps": [
+      {
+        "instruction": "Run examples/qa/send-junit.sh with a small pytest JUnit file.",
+        "expected_result": "The report appears with suites and results."
+      },
+      {
+        "instruction": "Repeat with a JUnit file larger than 200 KiB.",
+        "expected_result": "The script uses the upload flow; the report appears."
+      },
+      {
+        "instruction": "Send JUnit XML containing a DOCTYPE declaration.",
+        "expected_result": "422 validation_error on junit_xml."
+      },
+      {
+        "instruction": "Send the same request twice with the same Idempotency-Key.",
+        "expected_result": "The second answer has duplicate true and the same report_id."
+      }
+    ],
+    "expected_result": "JUnit and large reports are processed safely and idempotently.",
+    "estimated_minutes": 5,
+    "source_paths": [
+      "backend/qa/junit.py",
+      "backend/qa/ingest.py",
+      "examples/qa/send-junit.sh"
+    ]
+  },
+  {
+    "title": "Python SDK reports from GitHub Actions",
+    "feature": "Automated reporting",
+    "priority": "medium",
+    "test_type": "integration",
+    "tags": [
+      "self-test",
+      "qa",
+      "qa-automated",
+      "sdk",
+      "github-actions"
+    ],
+    "steps": [
+      {
+        "instruction": "Add examples/qa/github-actions-qa.yml to a repository with the PML_API_KEY secret."
+      },
+      {
+        "instruction": "Push a commit with one failing test.",
+        "expected_result": "The workflow fails and the QA report is still sent (if: always())."
+      },
+      {
+        "instruction": "Open the report.",
+        "expected_result": "Commit, branch and workflow run link are filled from GitHub Actions."
+      }
+    ],
+    "expected_result": "CI reports carry commit and build association and are sent even when tests fail.",
+    "estimated_minutes": 15,
+    "source_paths": [
+      "sdk/python/src/pjsmidnightlabs/qa.py",
+      "examples/qa/github-actions-qa.yml"
+    ]
+  },
+  {
+    "title": "Automated ingestion rate limit",
+    "feature": "Automated reporting",
+    "priority": "low",
+    "test_type": "performance",
+    "tags": [
+      "self-test",
+      "qa",
+      "qa-automated"
+    ],
+    "steps": [
+      {
+        "instruction": "Send more than 60 reports within one minute with the same key.",
+        "expected_result": "Requests over the limit get 429 rate_limited with Retry-After."
+      },
+      {
+        "instruction": "Wait for the next minute.",
+        "expected_result": "Reports are accepted again."
+      }
+    ],
+    "expected_result": "The per-key QA report rate limit is enforced.",
+    "estimated_minutes": 5,
+    "source_paths": [
+      "backend/qa/ingest.py"
+    ]
+  },
+  {
+    "title": "Regression recommendation from a pull request",
+    "feature": "Regression",
+    "priority": "high",
+    "test_type": "regression",
+    "tags": [
+      "self-test",
+      "qa",
+      "qa-regression"
+    ],
+    "steps": [
+      {
+        "instruction": "Create a rule with file pattern backend/qa/** and tag qa.",
+        "expected_result": "The rule is saved."
+      },
+      {
+        "instruction": "Request a recommendation for a pull request that changes backend/qa/runs.py.",
+        "expected_result": "Cases tagged qa are recommended, each with the matching reason."
+      },
+      {
+        "instruction": "Request one for a repository that is not tracked.",
+        "expected_result": "Coverage is marked incomplete and the explanation says why."
+      },
+      {
+        "instruction": "Approve the recommendation with a plan name.",
+        "expected_result": "A plan with the recommended cases is created."
+      }
+    ],
+    "expected_result": "Recommendations are deterministic, explained, and become plans only when approved.",
+    "estimated_minutes": 5,
+    "source_paths": [
+      "backend/qa/regression.py",
+      "backend/qa/github_files.py"
+    ]
+  },
+  {
+    "title": "Release readiness assessment and approval",
+    "feature": "Release readiness",
+    "priority": "critical",
+    "test_type": "user_acceptance",
+    "tags": [
+      "self-test",
+      "qa",
+      "qa-readiness"
+    ],
+    "steps": [
+      {
+        "instruction": "Create a release candidate with one commit (full SHA) and environment staging.",
+        "expected_result": "Default gates are copied from QA settings."
+      },
+      {
+        "instruction": "Assess it before any tests ran on that commit.",
+        "expected_result": "Gates are incomplete or unknown and the status is in progress."
+      },
+      {
+        "instruction": "Complete a passing run of the configured plan on that commit and send a passing automated report."
+      },
+      {
+        "instruction": "Assess again.",
+        "expected_result": "Manual and automated gates pass; with all other required gates satisfied the status is ready for approval."
+      },
+      {
+        "instruction": "Approve, then change the commits.",
+        "expected_result": "The approval is replaced; a new assessment is required."
+      }
+    ],
+    "expected_result": "Gates only count evidence recorded for the candidate's commits and environment; approval needs a ready assessment.",
+    "estimated_minutes": 20,
+    "source_paths": [
+      "backend/qa/readiness.py"
+    ]
+  },
+  {
+    "title": "Open critical defect blocks a release",
+    "feature": "Release readiness",
+    "priority": "high",
+    "test_type": "functional",
+    "tags": [
+      "self-test",
+      "qa",
+      "qa-readiness",
+      "qa-defects"
+    ],
+    "steps": [
+      {
+        "instruction": "Create a critical defect and leave it open."
+      },
+      {
+        "instruction": "Assess a release candidate with the default defect threshold.",
+        "expected_result": "The defect threshold gate fails and the status is blocked."
+      },
+      {
+        "instruction": "Try to approve the release.",
+        "expected_result": "409 not_ready."
+      }
+    ],
+    "expected_result": "A failed required gate blocks approval.",
+    "estimated_minutes": 5,
+    "source_paths": [
+      "backend/qa/readiness.py"
+    ]
+  },
+  {
+    "title": "QA overview and project QA tab",
+    "feature": "QA overview",
+    "priority": "medium",
+    "test_type": "functional",
+    "tags": [
+      "self-test",
+      "qa"
+    ],
+    "steps": [
+      {
+        "instruction": "Open QA → Overview with no filters.",
+        "expected_result": "Latest and historical results, open defects and trends are shown; empty values show as —."
+      },
+      {
+        "instruction": "Filter by project and environment.",
+        "expected_result": "Figures change to the selected scope."
+      },
+      {
+        "instruction": "Open a project and its QA tab.",
+        "expected_result": "Plans, recent runs, open defects and latest automated results for that project are shown."
+      }
+    ],
+    "expected_result": "QA figures are scoped correctly and never invent a pass rate when nothing ran.",
+    "estimated_minutes": 5,
+    "source_paths": [
+      "backend/qa/overview.py",
+      "frontend/src/pages/app/qa/QaOverview.tsx"
+    ]
+  }
+]

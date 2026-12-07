@@ -53,6 +53,30 @@ Playwright starts `npx vite --mode e2e --port 5173 --strictPort` with `frontend/
 settings against `http://localhost:8787`). `npm run build:e2e --workspace frontend` builds that mode. Production builds
 refuse mock auth.
 
+## v0.3: QA Manager locally
+
+`scripts/local_api.py` also runs the QA ingestion handler (`POST /v1/qa/reports` and `POST /v1/qa/reports/uploads`)
+and drains the QA queue through the QA processor right after each accepted report, so automated results show up at
+once. Pre-signed report-upload URLs are rewritten to a local `/__local_s3/<bucket>` endpoint backed by the in-memory
+S3; that endpoint only accepts automated-report upload keys, so evidence file uploads from the dashboard are not
+stored locally. There is no WebSocket server locally: without `VITE_REALTIME_URL` the dashboard polls every 60 s.
+
+Sample QA data (three `[Sample]` projects, each with four test cases, a plan, a completed manual run, a defect raised
+from the failed execution and one automated report):
+
+```bash
+make dev   # or: python scripts/local_api.py
+PML_ENVIRONMENT=local python scripts/seed_qa_samples.py --email you@example.com
+```
+
+* Use the email you sign in with in the mock-auth dashboard; the script derives the same mock user id
+  (`--user` overrides it). `--api` defaults to `http://127.0.0.1:8787`.
+* It refuses to run unless `PML_ENVIRONMENT` is `local` or `test` **and** the API host is `localhost`, `127.0.0.1` or
+  `::1`. It only uses the Python standard library.
+* It is idempotent: projects whose name already exists (archived ones included) are skipped. It creates one
+  unscoped API key named `[Sample] QA seed reporter` for the automated reports.
+* The local API keeps data in memory, so re-run the script after restarting it.
+
 ## Quality gates
 
 | Command | What it runs |
