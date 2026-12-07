@@ -192,3 +192,14 @@ def test_github_configured_without_installation(aws, monkeypatch):
     monkeypatch.setattr(gh_config, "load_config", lambda force=False: fake_config)
     comps, _ = get()
     assert comps["github_app"]["status"] == "configured" and "not installed" in comps["github_app"]["detail"]
+
+
+def test_email_reports_configured_when_ses_owner_config_is_set(aws, monkeypatch):
+    """v0.5.1 SES email: a valid sender + identity ARN is 'configured' (never 'healthy' without an observation)."""
+    monkeypatch.setenv("PML_EMAIL_SENDER", "Midnight Labs <alerts@example.com>")
+    monkeypatch.setenv("PML_EMAIL_IDENTITY_ARN", "arn:aws:ses:us-west-1:123456789012:identity/example.com")
+    comps, _ = get()
+    assert comps["email"]["status"] == "configured"
+    monkeypatch.setenv("PML_EMAIL_IDENTITY_ARN", "not-an-arn")
+    comps, _ = get()
+    assert comps["email"]["status"] == "not_configured"

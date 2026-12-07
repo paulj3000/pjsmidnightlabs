@@ -230,8 +230,14 @@ def check_email(ctx: dict[str, Any]) -> dict[str, Any]:
         if status == "healthy" and not result.get("observed"):
             status = "configured"  # never healthy without an observation
         return _component("email", name, status, str(result.get("detail") or "Email status reported."), docs)
+    owner_config = getattr(module, "owner_config", None) if module else None
     configured = getattr(module, "is_configured", None) if module else None
-    flag = bool(configured()) if callable(configured) else any(os.environ.get(k) for k in EMAIL_ENV_HINTS)
+    if callable(owner_config):  # v0.5.1 SES email: sender + identity ARN set and valid
+        flag = bool((owner_config() or {}).get("configured"))
+    elif callable(configured):
+        flag = bool(configured())
+    else:
+        flag = any(os.environ.get(k) for k in EMAIL_ENV_HINTS)
     if flag:
         return _component(
             "email", name, "configured", "An email sender is configured; delivery has not been verified here.", docs

@@ -29,11 +29,18 @@ web() {
 
   echo "-- security headers on /"
   local h
-  for h in strict-transport-security content-security-policy x-content-type-options x-frame-options \
-    referrer-policy permissions-policy; do
+  for h in strict-transport-security x-content-type-options x-frame-options referrer-policy permissions-policy; do
     if grep -qi "^$h:" "$tmp/h"; then pass "$(grep -i "^$h:" "$tmp/h" | tr -d '\r' | cut -c1-140)"; else fail "missing $h"; fi
   done
-  grep -i '^content-security-policy:' "$tmp/h" | grep -q "frame-ancestors 'none'" &&
+  # v0.5.1 ships the CSP in report-only mode first (customHttp.yml); either form passes, report-only is noted.
+  if grep -qi '^content-security-policy:' "$tmp/h"; then
+    pass "CSP enforced"
+  elif grep -qi '^content-security-policy-report-only:' "$tmp/h"; then
+    pass "CSP present in report-only mode (enforce after a clean signed-in session)"
+  else
+    fail "missing content-security-policy (enforced or report-only)"
+  fi
+  grep -iE '^content-security-policy(-report-only)?:' "$tmp/h" | grep -q "frame-ancestors 'none'" &&
     pass "CSP frame-ancestors 'none'" || info "CSP frame-ancestors not set (X-Frame-Options covers legacy browsers)"
   info "index.html $(grep -i '^cache-control:' "$tmp/h" | tr -d '\r')"
 
