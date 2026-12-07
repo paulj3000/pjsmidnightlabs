@@ -42,7 +42,11 @@ def _task_summary(task: dict[str, Any]) -> dict[str, Any]:
 
 
 def _tasks(account_id: str, project_id: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    tasks = [t for t in bridge.load_tasks(account_id, project_id) if not t.get("archived_at")]
+    tasks = [
+        t
+        for t in bridge.load_tasks(account_id, project_id)
+        if t.get("status") != "archived" and not t.get("archived_at")
+    ]
     active = [t for t in tasks if t.get("status") in ACTIVE]
     active.sort(key=lambda t: (PRIORITY_RANK.get(t.get("priority") or "medium", 9), t.get("updated_at") or ""))
     section = {
@@ -250,7 +254,7 @@ def command_center(account_id: str, project_id: str) -> dict[str, Any]:
                 {
                     "severity": "warning",
                     "message": f"Job for {label} awaits approval.",
-                    "link": f"/app/jobs/{job['job_id']}",
+                    "link": f"/orchestrator/jobs/{job['job_id']}",
                 }
             )
         elif status in ("recovery_required", "interrupted"):
@@ -258,7 +262,7 @@ def command_center(account_id: str, project_id: str) -> dict[str, Any]:
                 {
                     "severity": "critical" if status == "recovery_required" else "warning",
                     "message": f"Job for {label} is {status.replace('_', ' ')}.",
-                    "link": f"/app/jobs/{job['job_id']}",
+                    "link": f"/orchestrator/jobs/{job['job_id']}",
                 }
             )
     for job in out["recent_jobs"]:
@@ -268,7 +272,7 @@ def command_center(account_id: str, project_id: str) -> dict[str, Any]:
                 {
                     "severity": "error",
                     "message": f"Job for {label} {job['status'].replace('_', ' ')}.",
-                    "link": f"/app/jobs/{job['job_id']}",
+                    "link": f"/orchestrator/jobs/{job['job_id']}",
                 }
             )
     for task in (out["tasks"] or {}).get("blocked_items", [])[:10]:
@@ -276,7 +280,7 @@ def command_center(account_id: str, project_id: str) -> dict[str, Any]:
             {
                 "severity": "warning",
                 "message": f"{task.get('key') or task.get('task_id')} is blocked.",
-                "link": f"/app/projects/{project_id}/tasks/{task.get('task_id')}",
+                "link": f"/tasks/{task.get('task_id')}?project={project_id}",
             }
         )
     for host in out["hosts"]:

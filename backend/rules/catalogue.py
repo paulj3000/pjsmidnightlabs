@@ -6,8 +6,8 @@ triggers, actions, condition keys and parameters are rejected with 422.
 
 Triggers are derived from activity events (``activity.service.record_activity``) by
 :func:`match_triggers`, which maps the existing activity types (agents, GitHub, QA) and the v0.4/v0.5
-ones (``task.*``, ``job.*``, ``host.offline``) onto catalogue triggers and extracts a small set of
-normalized *facts* (task id, host id, repository …) used by conditions and actions.
+ones (``work.task_transitioned``, ``task.*``, ``job.*``, ``host.offline``) onto catalogue triggers and
+extracts a small set of normalized *facts* (task id, host id, repository …) used by conditions and actions.
 """
 
 from __future__ import annotations
@@ -216,6 +216,10 @@ def check_combination(trigger: Any, action: Any, mode: Any, issues: list[dict[st
 TASK_NUMBER_RE = re.compile(r"\bTASK-(\d{1,7})\b")
 DONE_TASK_STATUSES = frozenset({"verified", "completed"})
 JOB_FAILED_TYPES = frozenset({"job.failed", "job.timed_out"})
+# v0.4 ``work.tasks.transition_task`` records ``work.task_transitioned`` with details
+# ``{task_id, key, from, to, actor_type, override}`` (project in ``project_ids``). ``task.*`` is kept for
+# dry-run events and older callers.
+TASK_TRANSITION_TYPES = frozenset({"work.task_transitioned"})
 PR_OPENED_TYPES = frozenset(
     {"github.pull_request.opened", "github.pull_request.reopened", "github.pull_request.ready_for_review"}
 )
@@ -328,7 +332,7 @@ def match_triggers(event: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
     elif (etype == "qa.defect_status_changed" and d.get("to") == "verified") or etype == "defect.verified":
         facts = {**base, "defect_id": _str(d.get("defect_id")), "defect_key": _str(d.get("key"))}
         out.append(("defect.verified", facts))
-    elif etype.startswith("task."):
+    elif etype in TASK_TRANSITION_TYPES or etype.startswith("task."):
         to = d.get("to") or d.get("status")
         facts = _task_facts(base, d)
         if to == "ready_for_qa" or etype == "task.ready_for_qa":
@@ -351,7 +355,7 @@ def match_triggers(event: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
 def maps_to_trigger(activity_type: str | None) -> bool:
     """Cheap pre-check so most activity (messages, pushes, heartbeats) never loads any rule."""
     t = activity_type or ""
-    return t in MAPPED_TYPES or t.startswith("task.")
+    return t in MAPPED_TYPES or t in TASK_TRANSITION_TYPES or t.startswith("task.")
 
 
 def conditions_match(conditions: dict[str, str], facts: dict[str, Any]) -> bool:

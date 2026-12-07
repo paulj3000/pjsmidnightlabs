@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import inspect
 import logging
+import re
+from decimal import Decimal
 from typing import Any
 
 from qa.common import get_item, load_all
@@ -181,6 +183,49 @@ def unsatisfied_dependencies(account_id: str, project_id: str, task_id: str) -> 
     return list(value or []) if done else []
 
 
+_TASK_SHA_RE = re.compile(r"^[0-9a-f]{7,40}$")
+_TASK_REPO_RE = re.compile(r"^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$")
+MAX_TASK_COMMITS = 100
+MAX_TASK_PRS = 50
+
+
+def task_commit_refs(commits: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """Commits in the shape ``work.tasks`` accepts (``{repository, sha}``, sha 7-40 hex); others are dropped.
+
+    A job may report commits the task model cannot store (a 64-character SHA-256 object id, no repository):
+    one such entry must not make the whole link update fail.
+    """
+    out: list[dict[str, Any]] = []
+    for ref in commits or []:
+        repo = ref.get("repository") if isinstance(ref, dict) else None
+        sha = str(ref.get("sha") or "").lower() if isinstance(ref, dict) else ""
+        entry = {"repository": repo, "sha": sha}
+        if isinstance(repo, str) and _TASK_REPO_RE.match(repo) and _TASK_SHA_RE.match(sha) and entry not in out:
+            out.append(entry)
+    return out[:MAX_TASK_COMMITS]
+
+
+def task_pull_request_refs(prs: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """Pull requests in the shape ``work.tasks`` accepts (``{repository, number}``); others are dropped."""
+    out: list[dict[str, Any]] = []
+    for ref in prs or []:
+        repo = ref.get("repository") if isinstance(ref, dict) else None
+        number = ref.get("number") if isinstance(ref, dict) else None
+        if isinstance(number, Decimal) and number == int(number):
+            number = int(number)
+        entry = {"repository": repo, "number": number}
+        if (
+            isinstance(repo, str)
+            and _TASK_REPO_RE.match(repo)
+            and isinstance(number, int)
+            and not isinstance(number, bool)
+            and 1 <= number <= 10**9
+            and entry not in out
+        ):
+            out.append(entry)
+    return out[:MAX_TASK_PRS]
+
+
 def record_task_result(
     account_id: str,
     project_id: str,
@@ -193,18 +238,26 @@ def record_task_result(
     job_id: str,
     outcome: str,
 ) -> None:
-    """Record an agent job result on the task: links (``source="agent"``) and actual duration.
+    """Record an agent job result on the task: commit and pull request links (``source="agent"``).
 
+    Calls ``work.tasks.update_links(account_id, project_id, task_id, actor, *, add, source)``, which only adds
+    association entries (never removes, never touches ``status``) and writes a ``link`` history entry with
+    ``actor_type="agent"``. ``actual_duration_seconds``/``details`` are passed only to an implementation that
+    accepts them (v0.4 computes the task's actual duration itself, on completion by a user).
     Never transitions, verifies or completes the task. Fail-safe: errors are logged, never raised.
     """
     fn = _official("work.tasks", "update_links")
     if fn is None:
         return
     add: dict[str, list] = {}
+    commits = task_commit_refs(commits)
+    pull_requests = task_pull_request_refs(pull_requests)
     if commits:
         add["commits"] = commits
     if pull_requests:
         add["pull_requests"] = pull_requests
+    if not add:
+        return
     kwargs: dict[str, Any] = {"add": add, "source": "agent"}
     try:
         params = inspect.signature(fn).parameters

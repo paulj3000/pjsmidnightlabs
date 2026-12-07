@@ -192,7 +192,7 @@ def after_transition(
             severity=kind[1],
             title=f"Job for {job.get('task_key') or job.get('task_id')}: {to_status.replace('_', ' ')}",
             project_id=job.get("project_id"),
-            link=f"/app/jobs/{job['job_id']}",
+            link=f"/orchestrator/jobs/{job['job_id']}",
             dedupe_key=f"{kind[0]}:{job['job_id']}:{int(job.get('attempt', 0))}:{to_status}",
             details={"job_id": job["job_id"], "reason": reason},
         )

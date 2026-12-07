@@ -290,7 +290,12 @@ def test_corrective_task_recommendation_with_defect(aws, monkeypatch):
     status, applied = rec_route("apply", rec["recommendation_id"])
     assert status == 200, applied
     assert created == [(acct, pid, "def_01jabcdefghjkmnpqrstvwxyz0", "user-a")]
-    assert applied["data"]["result"] == {"task_id": TASK_ID, "created": True}
+    assert applied["data"]["result"] == {
+        "task_id": TASK_ID,
+        "key": None,
+        "defect_id": "def_01jabcdefghjkmnpqrstvwxyz0",
+        "created": True,
+    }
 
 
 def test_external_update_never_writes_externally(aws):

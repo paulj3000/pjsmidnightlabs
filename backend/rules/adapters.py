@@ -55,7 +55,26 @@ def unsatisfied(account_id: str, project_id: str, task_id: str) -> list[dict[str
 
 
 def create_corrective_task(account_id: str, project_id: str, defect_id: str, actor: str) -> dict[str, Any]:
-    return _fn("work.corrective", "create_corrective_task")(account_id, project_id, defect_id, actor)
+    """``work.corrective.create_corrective_task(account_id, project_id, defect_id, payload, actor)`` returns
+    ``(task, created)``; normalised here to ``{"task": ..., "created": ...}``. Idempotent per defect."""
+    result = _fn("work.corrective", "create_corrective_task")(account_id, project_id, defect_id, {}, actor)
+    if isinstance(result, tuple):
+        task, created = result
+        return {"task": task, "created": bool(created)}
+    return result if isinstance(result, dict) else {}
+
+
+def execution_defect_ids(account_id: str, project_id: str, run_id: str, case_id: str) -> list[str]:
+    """Defects logged from one QA execution (``EXEC#<run>#<case>.defect_ids``), newest last. One bounded read."""
+    from qa.common import get_item, is_id
+    from qa.keys import EXEC, qa_partition
+
+    if not is_id("run", run_id) or not is_id("case", case_id):
+        return []
+    item = get_item(qa_partition(account_id, project_id), f"{EXEC}{run_id}#{case_id}", consistent=True)
+    if not item or item.get("account_id", account_id) != account_id:
+        return []
+    return [d for d in item.get("defect_ids") or [] if isinstance(d, str)]
 
 
 def active_jobs_for_host(account_id: str, host_id: str) -> list[dict[str, Any]]:

@@ -231,6 +231,7 @@ def plan_action(
                 "type": "test_case",
                 "id": facts.get("case_id") or facts.get("run_id") or "",
                 "project_id": project_id,
+                **({"run_id": facts["run_id"]} if facts.get("run_id") and facts.get("case_id") else {}),
             }
         )
         plan.update(
@@ -317,13 +318,23 @@ def perform(account_id: str, plan: dict[str, Any], *, actor: str, by_user: bool)
         )
         return {"task_id": target["id"], "status": (task or {}).get("status", params["to_status"])}
     if action == "recommend_corrective_task":
+        if target.get("type") == "test_case" and target.get("run_id"):
+            # The failure was recorded before its defect: use the defect logged since from that execution.
+            logged = adapters.execution_defect_ids(account_id, target["project_id"], target["run_id"], target["id"])
+            if logged:
+                target = {"type": "defect", "id": logged[-1], "project_id": target["project_id"]}
         if target.get("type") != "defect":
             raise ApiError(
                 409, "defect_required", "Log a defect for this failure first, then create the corrective task from it."
             )
         result = adapters.create_corrective_task(account_id, target["project_id"], target["id"], actor)
-        task = (result or {}).get("task") or result or {}
-        return {"task_id": task.get("task_id"), "created": (result or {}).get("created", True)}
+        task = (result or {}).get("task") or {}
+        return {
+            "task_id": task.get("task_id"),
+            "key": task.get("key"),
+            "defect_id": target["id"],
+            "created": bool((result or {}).get("created", True)),
+        }
     if action == "recommend_external_update":
         # Never writes to an external service: the user continues on the integration actions page.
         return {"link": plan.get("link"), "external_write": False}
