@@ -1,5 +1,7 @@
 import { Link } from 'react-router';
 import { useDocumentTitle } from '../../../hooks/useDocumentTitle';
+import { QA_DOCS } from './qaDocs';
+import { INTEGRATION_DOCS, TASK_DOCS, type MarkdownHelpDoc } from './workDocs';
 
 const GUIDES = [
   {
@@ -20,7 +22,8 @@ export default function DocsHome() {
     <article className="max-w-[900px]">
       <h1>Documentation</h1>
       <p className="text-[1.1rem] text-muted">
-        Guides for connecting your agents and repositories to Pjs Midnight Labs.
+        Guides for connecting your agents and repositories to Pjs Midnight Labs, managing tasks and
+        requirements, integrating Trello and GitHub Issues, and testing your releases with the QA Manager.
       </p>
       <ul className="m-0 mt-6 grid list-none grid-cols-1 gap-4 p-0 sm:grid-cols-2">
         {GUIDES.map((g) => (
@@ -35,6 +38,70 @@ export default function DocsHome() {
           </li>
         ))}
       </ul>
+      <section aria-labelledby="docs-qa-heading" className="mt-10">
+        <h2 id="docs-qa-heading">Quality Assurance</h2>
+        <p className="text-muted">
+          Plan and run tests, track defects with evidence, collect automated results from CI, and decide
+          whether a release is ready.
+        </p>
+        <ul className="m-0 mt-4 grid list-none grid-cols-1 gap-3 p-0 sm:grid-cols-2">
+          {QA_DOCS.map((d) => (
+            <li key={d.path}>
+              <Link
+                to={`/docs/${d.path}`}
+                className="block h-full rounded-card border border-line bg-card p-4 text-ink no-underline! hover:border-accent"
+              >
+                <h3 className="mt-0 text-[1rem]">{d.title} →</h3>
+                <p className="mb-0 text-[0.9rem] text-muted">{d.description}</p>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </section>
+      <DocSection
+        id="docs-tasks-heading"
+        heading="Tasks and requirements"
+        intro="Plan and track development work: tasks, the Kanban board, requirements with traceability, milestones, dependencies and corrective tasks from QA defects."
+        docs={TASK_DOCS}
+      />
+      <DocSection
+        id="docs-integrations-heading"
+        heading="Integrations"
+        intro="Connect Trello boards and GitHub issues to your tasks, with explicit field ownership, conflict resolution and writes disabled by default."
+        docs={INTEGRATION_DOCS}
+      />
     </article>
+  );
+}
+
+function DocSection({
+  id,
+  heading,
+  intro,
+  docs,
+}: {
+  id: string;
+  heading: string;
+  intro: string;
+  docs: MarkdownHelpDoc[];
+}) {
+  return (
+    <section aria-labelledby={id} className="mt-10">
+      <h2 id={id}>{heading}</h2>
+      <p className="text-muted">{intro}</p>
+      <ul className="m-0 mt-4 grid list-none grid-cols-1 gap-3 p-0 sm:grid-cols-2">
+        {docs.map((d) => (
+          <li key={d.path}>
+            <Link
+              to={`/docs/${d.path}`}
+              className="block h-full rounded-card border border-line bg-card p-4 text-ink no-underline! hover:border-accent"
+            >
+              <h3 className="mt-0 text-[1rem]">{d.title} →</h3>
+              <p className="mb-0 text-[0.9rem] text-muted">{d.description}</p>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

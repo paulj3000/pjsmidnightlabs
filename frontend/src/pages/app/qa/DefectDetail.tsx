@@ -14,7 +14,9 @@ import { ErrorState, Loading, Notice } from '../../../components/States';
 import { useDocumentTitle } from '../../../hooks/useDocumentTitle';
 import { useApi } from '../../../services/ApiContext';
 import { ApiError, errorMessage } from '../../../services/apiClient';
+import type { ExternalActionResult } from '../../../types/integrations';
 import type { DefectDetail as DefectDetailType, DefectStatus, IssueDraft } from '../../../types/qa';
+import type { CorrectiveTaskResult } from '../../../types/work';
 import { formatDateTime, labelize } from '../../../utils/format';
 import { DEFECT_STATUS_LABELS, ENVIRONMENT_LABELS } from '../../../utils/qaLabels';
 import { DefectFields, defectInput, type DefectFormValues } from './defectForm';
@@ -76,6 +78,8 @@ function DefectBody({ defectId }: { defectId: string }) {
         <History defect={d} />
       </div>
       <div className="flex min-w-0 flex-col gap-4">
+        <CorrectiveTaskCard defect={d} projectId={projectId} />
+        <TrelloCardAction defect={d} projectId={projectId} />
         <GitHubCard defect={d} projectId={projectId} />
         <IssueDraftCard defect={d} projectId={projectId} />
       </div>
@@ -636,6 +640,151 @@ function IssueDraftCard({ defect, projectId }: { defect: DefectDetailType; proje
           {draft.new_issue_url && (
             <ExternalLink href={draft.new_issue_url}>Open new issue on GitHub</ExternalLink>
           )}
+        </>
+      )}
+    </section>
+  );
+}
+
+/** v0.4: one corrective task per defect (the API deduplicates and reports created vs existing). */
+function CorrectiveTaskCard({ defect, projectId }: { defect: DefectDetailType; projectId: string }) {
+  const api = useApi();
+  const [result, setResult] = useState<CorrectiveTaskResult | null>(null);
+  const [agentId, setAgentId] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const existingId = result?.task.task_id ?? defect.corrective_task_id ?? null;
+
+  async function create(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      setResult(
+        await api.work.createCorrectiveTask(
+          projectId,
+          defect.defect_id,
+          agentId.trim() ? { assigned_agent_id: agentId.trim() } : {},
+        ),
+      );
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="card" aria-labelledby="corrective-heading">
+      <h3 id="corrective-heading">Corrective task</h3>
+      <p className="text-[0.85rem] text-muted">
+        Creates a development task to fix this defect, with its reproduction steps and a retest acceptance
+        criterion. There is at most one corrective task per defect, and fixing it does not close this defect.
+      </p>
+      {result && (
+        <Notice kind={result.created ? 'success' : 'info'}>
+          {result.created ? 'Created corrective task ' : 'A corrective task already exists: '}
+          <Link to={qaLink(`/tasks/${result.task.task_id}`, projectId)}>{result.task.key}</Link>
+          {result.created ? '.' : ' (no new task was created).'}
+        </Notice>
+      )}
+      {!result && existingId && (
+        <p className="text-[0.88rem]">
+          <Link to={qaLink(`/tasks/${existingId}`, projectId)}>Open the corrective task</Link>
+        </p>
+      )}
+      {!existingId && (
+        <form onSubmit={create}>
+          <div className="field">
+            <label htmlFor="corrective-agent">Assign to agent (optional)</label>
+            <input
+              id="corrective-agent"
+              value={agentId}
+              maxLength={64}
+              placeholder="agt_…"
+              onChange={(e) => setAgentId(e.target.value)}
+            />
+          </div>
+          <ActionError error={error} />
+          <button type="submit" className="btn btn-secondary btn-sm" disabled={busy}>
+            {busy ? 'Creating…' : 'Create corrective task'}
+          </button>
+        </form>
+      )}
+    </section>
+  );
+}
+
+/**
+ * v0.4: offered only when a Trello connection has writes enabled with "Create cards" and the project
+ * has a bound board. Anything else (including a failed lookup) renders nothing.
+ */
+function TrelloCardAction({ defect, projectId }: { defect: DefectDetailType; projectId: string }) {
+  const api = useApi();
+  const target = useLoader(async (signal) => {
+    const connections = await api.integrations.listConnections(signal);
+    const writable = connections.filter(
+      (c) =>
+        c.provider === 'trello' &&
+        c.status === 'active' &&
+        c.write_enabled &&
+        c.write_permissions.includes('create_item') &&
+        c.capabilities.includes('create_item'),
+    );
+    for (const c of writable) {
+      const binding = (await api.integrations.listBindings(c.connection_id, signal)).find(
+        (b) => b.project_id === projectId,
+      );
+      if (binding) return { connection: c, binding };
+    }
+    return null;
+  }, `trello|${projectId}`);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const [created, setCreated] = useState<ExternalActionResult | null>(null);
+  const t = target.data;
+  if (!t) return null;
+
+  async function createCard() {
+    if (!t) return;
+    setBusy(true);
+    setError(null);
+    try {
+      setCreated(
+        await api.integrations.defectExternalAction(projectId, defect.defect_id, {
+          connection_id: t.connection.connection_id,
+          action: 'create_card',
+          binding_id: t.binding.binding_id,
+        }),
+      );
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="card" aria-labelledby="trello-heading">
+      <h3 id="trello-heading">Trello</h3>
+      <p className="text-[0.85rem] text-muted">
+        {`Writes are enabled on the Trello connection “${t.connection.name}”. The card is created on the board “${t.binding.container_name}”, bound to this project.`}
+      </p>
+      {created ? (
+        <Notice kind="success">
+          Trello card created. {created.url && <ExternalLink href={created.url}>Open the card</ExternalLink>}
+        </Notice>
+      ) : (
+        <>
+          <ActionError error={error} />
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            disabled={busy}
+            onClick={() => void createCard()}
+          >
+            {busy ? 'Creating…' : 'Create Trello card'}
+          </button>
         </>
       )}
     </section>

@@ -253,8 +253,7 @@ Documented hooks only — **none of these is implemented in v0.2**.
 * **Activity categories** `qa`, `deployment`, `ai`, `trello` are already accepted as `category` filter values. A new
   producer only needs a new `type` prefix (e.g. `qa.run.completed`, `deployment.succeeded`, `trello.card.moved`)
   and a call to `record_activity`; `details` carries its own `schema_version`.
-* **QA runs**: could live in the account or project scope (e.g. `ACCT#<a>#PROJECT#<id>` / `QARUN#<ulid>`) and be linked
-  to commits/PRs by explicit SHA or PR number, the same way agent correlation works.
+* **QA runs**: implemented in v0.3 — see *v0.3 entities* below.
 * **Deployments**: could use the project's `default_production_branch` and `production_url`, and record
   `deployment.*` activity.
 * **Trello**: card ↔ project/agent links could be kept like `repository_ids` / `agent_ids` (string sets on the
@@ -262,3 +261,95 @@ Documented hooks only — **none of these is implemented in v0.2**.
 * **New warnings**: add a `code` in `correlation/service.py`; clients must tolerate unknown codes.
 * **Agent context**: new report fields must be optional so v0.1 reports stay valid; the server rejects unknown
   top-level fields, so a new field needs a server release first.
+
+## v0.3 entities (QA Manager, notifications, live updates)
+
+Source of truth: `backend/qa/keys.py` (key layout), `backend/qa/*.py` (rules, in each module's docstring),
+`frontend/src/types/qa.ts` (exact JSON shapes), `docs/qa-manager/api-contract.md`. User guides:
+[../qa-manager/overview.md](../qa-manager/overview.md). Decisions: [ADR-0014](adr/0014-qa-manager-single-table.md)
+to [ADR-0018](adr/0018-notifications-inbox.md).
+
+All QA items of a project share the partition `ACCT#<account_id>#QA#<project_id>` in `pml-platform` and carry
+`account_id` and `project_id`. Ids are prefixed ULIDs.
+
+| Entity | sk | Id prefix | Notes |
+| --- | --- | --- | --- |
+| QASettings | `SETTINGS` | — | `require_verification_to_close`, `default_gates`, `evidence_retention_days`, `version`; defaults when absent |
+| Defect counter | `SEQ#defect` | — | Atomic counter for `DEF-<n>` |
+| TestPlan | `PLAN#<plan_id>` | `tpl_` | Versioned; `gsi1` entry for the first agent tester |
+| TestPlanCase | `PLANCASE#<plan_id>#<case_id>` | — | `position`, optional `pinned_version` |
+| TestCase | `CASE#<case_id>` | `tc_` | Head: `current_version`, `version`, `latest_*` result fields |
+| TestCaseVersion | `CASEV#<case_id>#<n:06d>` | — | Immutable content snapshot |
+| TestRun | `RUN#<run_id>` | `trn_` | Commit, environment, counts, `case_results` map |
+| TestExecution | `EXEC#<run_id>#<case_id>` | — | `case_snapshot`, embedded step results (TestStepResult), `finalized`, `corrections` |
+| Execution correction | `EXECHIST#<run_id>#<ulid>` | — | Immutable |
+| Defect | `DEFECT#<defect_id>` | `def_` | `key` = `DEF-<n>`; `gsi1` entry when assigned to an agent |
+| DefectHistory | `DEFHIST#<defect_id>#<ulid>` | — | Immutable |
+| EvidenceAttachment | `EVID#<evidence_id>` | `evd_` | `pending` / `available` / `rejected`; TTL from evidence retention; object in S3 |
+| Report upload grant | `UPLOAD#<upload_id>` | `upl_` | 24 h TTL; bound to one report |
+| AutomatedTestReport | `AREPORT#<report_id>` | `aqr_` | Totals, outcome, workflow conclusion; TTL `QA_REPORT_RETENTION_DAYS` |
+| AutomatedTestSuite | `ASUITE#<report_id>#<n:04d>` | — | Same TTL |
+| AutomatedTestResult | `ARESULT#<report_id>#<n:06d>` | — | Same TTL; ≤ 5,000 per report |
+| RegressionRule | `RRULE#<rule_id>` | `rrl_` | ≤ 200 per project |
+| RegressionRecommendation | `RREC#<rec_id>` | `rrc_` | `proposed` / `approved` / `rejected`, `plan_id` |
+| ReleaseCandidate | `RC#<rc_id>` | `rc_` | Commits and embedded QualityGates |
+| ReadinessAssessment | `ASSESS#<rc_id>#<assessment_id>` | `ras_` | Embedded QualityGateResults; immutable |
+| QAApproval | `APPROVAL#<rc_id>#<approval_id>` | `apv_` | Immutable |
+
+Outside the QA partition:
+
+| pk | sk | Entity | TTL |
+| --- | --- | --- | --- |
+| `ACCT#<a>#QAAGENT#<agent_id>` (gsi1pk) | `DEFECT#<id>` / `PLAN#<id>` (gsi1sk) | Agent's QA work index | — |
+| `ACCT#<a>` | `DISMISS#<notification_id>` | Notification dismissal | 90 days |
+| `WSTICKET#<sha256(ticket)>` | `TICKET` | WebSocket ticket → account | 60 s |
+| `ACCT#<a>#WS` | `CONN#<connection_id>` | Live WebSocket connection | ~2 h 10 min |
+| `WSCONN#<connection_id>` | `CONN` | Connection → account | ~2 h 10 min |
+
+In `pml-accounts`: `RATE#qa#<key_id>#<minute>` (QA report rate limit) and `IDEMP#<account_id>#<sha256("qa:" + key)>`
+(QA idempotency, 24 h). Evidence and uploaded reports live in the QA evidence bucket under
+`acct/<account_id>/projects/<project_id>/evidence/<evidence_id>` and `…/qa-reports/<upload_id>`.
+
+Notifications are not stored: they are computed from the correlation warnings on request (see *Warning* above); only
+dismissals are kept.
+
+
+## v0.4 entities (Task Manager, requirements, milestones, integrations)
+
+Source of truth: `backend/work/keys.py` and `backend/integrations/keys.py` (key layout), `backend/work/*.py` and
+`backend/integrations/*.py` (rules, in each module's docstring), `frontend/src/types/work.ts` and
+`frontend/src/types/integrations.ts` (exact JSON shapes), [docs/work/api-contract.md](../work/api-contract.md). User
+guides: [../work/task-manager.md](../work/task-manager.md), [../integrations/overview.md](../integrations/overview.md).
+Decisions: [ADR-0019](adr/0019-task-manager-single-table.md) to [ADR-0023](adr/0023-dependency-engine.md).
+
+Work items of a project share the partition `ACCT#<account_id>#WORK#<project_id>`; integration items of an account
+share `ACCT#<account_id>#INTEG`. All items carry `account_id`. Ids are prefixed ULIDs.
+
+| Entity | Partition / sk | Id prefix | Notes |
+| --- | --- | --- | --- |
+| TaskWorkflow (settings) | WORK / `SETTINGS` | — | Policy: completion rule, dependency overrides, disabled transitions, QA criteria rule, WIP limits, subsystem/component catalog; `version` |
+| Counters | WORK / `SEQ#task`, `SEQ#req`, `SEQ#ms` | — | `TASK-<n>`, `REQ-<n>`, `MS-<n>` |
+| Task | WORK / `TASK#<task_id>` | `tsk_` | Fields in [task-manager.md](../work/task-manager.md#task-fields); embedded TaskAssignment (developer, agent, agent group), acceptance criteria with evidence, link lists, `external_refs` (TaskExternalReference); `gsi1` entry while an agent is assigned |
+| TaskHistory | WORK / `TASKHIST#<task_id>#<ulid>` | — | Immutable: `create`, `update` (`changes`), `transition` (`from`, `to`, `reason`, `override`, `actor`, `actor_type`), `link` |
+| TaskComment | WORK / `TASKCMT#<task_id>#<ulid>` | `tcm_` | Immutable plain text; imported comments carry `external {provider, id}` |
+| TaskDependency | WORK / `DEP#<task_id>#<prereq_task_id>` | — | `type` (`prerequisite`, `blocks`, `related`), `prerequisite_project_id` |
+| Reverse dependency | WORK (prerequisite's project) / `RDEP#<prereq_task_id>#<task_id>` | — | `dependent_project_id`; written with `DEP` in one transaction |
+| Corrective-task claim | WORK / `CORR#<defect_id>` | — | Conditional claim: one corrective task per defect (`state`, `claim_id`, `task_id`) |
+| Requirement | WORK / `REQ#<requirement_id>` | `req_` | Head; `version` = content version, `revision` = concurrency counter |
+| RequirementVersion | WORK / `REQV#<requirement_id>#<version:06d>` | — | Immutable snapshot of title, description, business justification, acceptance criteria, type, priority |
+| Requirement history | WORK / `REQHIST#<requirement_id>#<ulid>` | — | Immutable create / update / transition entries |
+| Milestone | WORK / `MS#<milestone_id>` | `ms_` | Requirements, test plans, `depends_on`, completion criteria, `release_candidate_id`; progress is computed, not stored |
+| Saved view | WORK / `VIEW#<view_id>` | `tvw_` | Filters, sort, layout; ≤ 50 per project |
+| ExternalIntegration (connection) | INTEG / `CONN#<connection_id>` | `int_` | Provider, status, external account, capabilities, `write_enabled`, `write_permissions`, `auto_sync`, `callback_url`; **no credentials** |
+| Binding | INTEG / `BIND#<connection_id>#<binding_id>` | `bnd_` | Board → project, list/label maps, field ownership, status policy, allowed/completion lists, `webhook_id` |
+| ExternalResource + SynchronizationState | INTEG / `XRES#<connection_id>#<kind>#<external_id>` | — | `task_id`, `base` (field hashes), `external_marker`, `sync_version`, `provenance`, open conflicts, imported comment ids, custom fields |
+| Task → external lookup | INTEG / `XTASK#<project_id>#<task_id>#<connection_id>#<external_id>` | — | Reverse lookup for external actions |
+| SynchronizationConflict | INTEG / `CONFLICT#<conflict_id>` | `cfl_` | Field, both values, status, resolution, resolver |
+| Sync run | INTEG / `SYNC#<sync_id>` | `syn_` | Type, status, counts, ≤ 20 errors; TTL 90 days |
+| Webhook dedupe | INTEG / `WHEVT#<connection_id>#<event_id>` | — | TTL 7 days |
+| Connection lookup | `INTEGCONN#<connection_id>` / `LOOKUP` | — | Connection → account, provider, status, callback URL (public webhook only); `gsi1pk = INTEG#ACTIVE` while auto-sync is on |
+| GitHub issue import claim | INTEG / `XRES#github_issues#issue#<project_id>:<repo_id>:<number>` | — | Dedupe of issue imports per project |
+
+Outside DynamoDB: Trello credentials in Secrets Manager, `<prefix>/integrations/<account_id>/<connection_id>`
+([ADR-0021](adr/0021-integration-credentials-secrets-manager.md)). The QA `Defect` gains the additive attribute
+`corrective_task_id`.

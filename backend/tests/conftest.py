@@ -98,3 +98,7 @@ def aws(monkeypatch) -> Iterator[dict[str, Any]]:
             "qa_bucket": "pml-test-qa-evidence",
         }
         db.reset_clients()
+
+
+# v0.4 integration engine: the ``trello`` (fake Trello + integration queues) and ``log_lines`` fixtures.
+from fake_trello import log_lines, trello  # noqa: E402, F401

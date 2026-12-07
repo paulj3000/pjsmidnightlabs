@@ -37,6 +37,17 @@ export interface PmlSettings {
   /** Days before QA evidence and uploaded report objects (`acct/` prefix) expire from the evidence bucket. */
   qaEvidenceRetentionDays: number;
   qaProcessorMaxConcurrency: number;
+  // v0.4: Universal Integration Engine (Trello and GitHub Issues sync)
+  /**
+   * Name prefix of the per-connection integration secrets: `<prefix>/integrations/<account>/<connection>`.
+   * Derived from the environment so IAM can scope each deployment to its own secrets.
+   */
+  integrationSecretPrefix: string;
+  integrationProcessorMaxConcurrency: number;
+  integrationReconcileHours: number;
+  /** Route-level throttle on the public provider webhook (requests per second / burst). */
+  integrationWebhookRateLimit: number;
+  integrationWebhookBurstLimit: number;
 }
 
 type Env = Record<string, string | undefined>;
@@ -98,9 +109,10 @@ export function loadSettings(env: Env = process.env): PmlSettings {
     throw new Error('PML_ALARM_EMAIL is not a valid e-mail address.');
   }
 
+  const environment = isProduction ? 'prod' : branch ? branchSubdomain(branch) : 'sandbox';
   return {
     isProduction,
-    environment: isProduction ? 'prod' : branch ? branchSubdomain(branch) : 'sandbox',
+    environment,
     allowedOrigins: [...origins],
     alarmEmail,
     logRetention,
@@ -125,5 +137,10 @@ export function loadSettings(env: Env = process.env): PmlSettings {
     githubProcessorMaxConcurrency: int(env, 'PML_GITHUB_PROCESSOR_MAX_CONCURRENCY', 2, 2, 50),
     qaEvidenceRetentionDays: int(env, 'PML_QA_EVIDENCE_RETENTION_DAYS', 365, 1, 3650),
     qaProcessorMaxConcurrency: int(env, 'PML_QA_PROCESSOR_MAX_CONCURRENCY', 2, 2, 50),
+    integrationSecretPrefix: `pjsmidnightlabs/${environment}`,
+    integrationProcessorMaxConcurrency: int(env, 'PML_INTEGRATION_PROCESSOR_MAX_CONCURRENCY', 2, 2, 50),
+    integrationReconcileHours: int(env, 'PML_INTEGRATION_RECONCILE_HOURS', 1, 1, 24),
+    integrationWebhookRateLimit: int(env, 'PML_INTEGRATION_WEBHOOK_RATE_LIMIT', 20, 1, 1000),
+    integrationWebhookBurstLimit: int(env, 'PML_INTEGRATION_WEBHOOK_BURST_LIMIT', 40, 1, 2000),
   };
 }

@@ -101,6 +101,124 @@ Uninstalling the App on GitHub, removing repositories from it, or disconnecting 
 repositories and purges their synchronized GitHub data. Disconnecting in the dashboard does not uninstall the App on
 GitHub; users should uninstall it there to remove GitHub-side access.
 
+## v0.3: QA Manager, notifications and live updates
+
+Details: [docs/qa-manager/security.md](../qa-manager/security.md).
+
+### Tenant isolation
+* QA data of a project lives in `ACCT#<account_id>#QA#<project_id>`, built from the authenticated account and a
+  validated project id of that account; foreign project ids answer `404`. Every referenced id (case, run, defect,
+  evidence) must belong to the same project; readers re-check `account_id`; cursors are positions inside the caller's
+  partition, checked against the entity prefix.
+* Automated ingestion (`POST /v1/qa/reports`) uses the same API key authentication as `/v1/report`; the account
+  comes from the key, project-scoped keys are pinned to their project, and the processor re-verifies key, account
+  and project before storing anything. The raw key is never queued, stored or logged.
+
+### Untrusted report and evidence content
+* Report contents are data only: never executed, evaluated or rendered as HTML. JUnit XML with `<!DOCTYPE`/`<!ENTITY>`
+  is rejected before parsing (no XXE or entity expansion); size, element, suite and result counts are capped;
+  `system-out`/`system-err` are dropped; messages are plain text with control characters removed.
+* The CI workflow conclusion never decides a test outcome.
+* Evidence: content-type allow-list (no SVG/HTML), extension check, size limit, magic-byte and text/markup checks after
+  upload (failures deleted), object keys from server ids only, pre-signed POST (10 min) and attachment-only pre-signed
+  GET (5 min) with a forced safe content type. The bucket is private (block public access, TLS only, SSE-S3,
+  bucket-owner-enforced, origin-restricted CORS) and no role can list it.
+* Issue drafts redact token-, key- and password-like values.
+
+### Live updates
+* The WebSocket carries change hints only (`{"type": "changed", "topics": [...]}`), never customer data; pages
+  re-fetch through the authorized REST API.
+* Sockets authenticate with a random single-use ticket (60 s, stored as a SHA-256 hash) issued to a signed-in user by
+  `POST /v1/realtime/ticket`; JWTs never appear in WebSocket URLs. Connections are bound to the ticket's account,
+  limited to 50 per account and expire after about two hours. Stage throttling 50 rps (burst 100).
+
+### Notifications
+* Notifications are computed per request for the authenticated account; dismissals are stored under `ACCT#<a>` with a
+  90-day TTL and ids are validated (`ntf_` + 24 hex) before use.
+
+### IAM additions
+| Function | Grants |
+| --- | --- |
+| `qa-ingestion` | API keys `GetItem`/`UpdateItem`; accounts `GetItem`/`PutItem`/`UpdateItem`/`DeleteItem`; platform `GetItem`/`PutItem`/`UpdateItem`; `sqs:SendMessage` to the QA queue; `s3:PutObject` on `acct/*` |
+| `qa-processor` | Platform read/write incl. `BatchWriteItem`; accounts and API keys `GetItem`; `s3:GetObject`/`s3:DeleteObject` on `acct/*`; send to the QA DLQ; manage WebSocket connections |
+| `dashboard` | `s3:PutObject`/`s3:GetObject`/`s3:DeleteObject` on `acct/*`; manage WebSocket connections |
+| `realtime` | Platform `GetItem`/`PutItem`/`DeleteItem`/`Query` |
+
+Still no `Scan` and no `s3:ListBucket` anywhere.
+
+### Audit
+QA settings changes, case imports, plan updates/archiving, run aborts, execution corrections, defect closures,
+evidence rejection/deletion, release candidate changes and release decisions are written to the audit log; case
+versions, execution corrections, defect history, assessments and approvals are immutable records.
+
+## v0.4: Task Manager, requirements and integrations
+
+Details: [docs/work/security.md](../work/security.md), [integrations overview](../integrations/overview.md),
+[Trello](../integrations/trello.md).
+
+### Tenant isolation
+* Work data lives in `ACCT#<account_id>#WORK#<project_id>` and integration data in `ACCT#<account_id>#INTEG`, built
+  from the authenticated account and validated project ids; ids of other accounts and malformed ids answer `404`
+  on every new endpoint (covered by cross-account tests). Cross-project dependencies require both projects to belong
+  to the caller's account.
+* Queue messages carry an account id and connection id produced by the platform itself; the processor re-checks the
+  connection in that account's partition before doing anything.
+
+### Credential handling
+* Trello API keys, tokens and application secrets are accepted only in the connect and rotate requests, format-checked
+  without echoing values, verified with Trello, and stored in AWS Secrets Manager, one secret per connection
+  (`<prefix>/integrations/<account_id>/<connection_id>`, [ADR-0021](../architecture/adr/0021-integration-credentials-secrets-manager.md)).
+* They are never written to DynamoDB, SQS, S3, activity, audit or logs, and never returned to the frontend (connection
+  responses list capabilities and the external username only). The Trello adapter sends them in the
+  `Authorization: OAuth …` header (never in URLs), never logs URLs, headers or bodies, and redacts itself in `repr`.
+* Rotation verifies the new credentials first and requires the same Trello member. Disconnect schedules the secret
+  for deletion (7-day recovery window); a failed connect deletes it immediately. A provider `401` marks the connection
+  `revoked` and stops synchronization.
+
+### Webhook authentication
+* `HEAD|POST /v1/integrations/trello/webhooks/{connectionId}` is public (own Lambda, no Cognito). The connection id is
+  an unguessable ULID mapped to one account through a global lookup item.
+* Every `POST` must carry `X-Trello-Webhook = base64(HMAC-SHA1(app_secret, raw body + callback URL))`, computed with
+  the connection's own secret and its registered callback URL and compared in constant time before the body is
+  parsed. Missing/invalid signatures answer `401` without detail and are logged (connection id only).
+* Bodies are limited to 1 MiB; valid deliveries are reduced to identifiers and queued; the item is re-read from Trello
+  (payload content is never trusted, stored or logged); event ids are deduplicated (7 days). Disconnected
+  connections answer `410` so Trello deletes the webhook.
+
+### Write gating
+* External writes are disabled by default. A write needs the connection's `write_enabled`, the action's capability in
+  the user-granted `write_permissions` and the provider-discovered capability; otherwise `403 external_write_disabled`.
+  Enabling writes and granting permissions are audited.
+* There is no delete, archive or close action for external items. Moving a card into a completion list also needs a
+  user-verified task and the `export_verified_only` policy. GitHub remains read-only: no new GitHub App permission.
+* Only an authenticated user can move a task to `verified`/`completed` or a requirement to `verified`; agents, GitHub
+  events and synchronization are refused. Dependency overrides need a policy, a reason and are audited.
+
+### Untrusted external content
+* Card names, descriptions, comments, labels, member names, custom fields and GitHub issue titles are untrusted data:
+  sanitized and length-limited on import, stored and rendered as plain text (no HTML, no Markdown execution, no
+  `dangerouslySetInnerHTML`), links only for provider `https://` URLs.
+* Instructions found in task text or imported content are never executed and never change permissions, statuses or
+  settings.
+* Field ownership with conflicts (no last-write-wins) means an external tool cannot silently overwrite fields owned by
+  Midnight Labs ([ADR-0022](../architecture/adr/0022-field-ownership-no-last-write-wins.md)).
+
+### IAM additions
+| Function | Grants |
+| --- | --- |
+| `dashboard` | Secrets Manager create/put/get/delete on `<prefix>/integrations/*` only; `sqs:SendMessage` to the integration queue |
+| `integration-webhook` | Platform `GetItem`; Secrets Manager `GetSecretValue` on `<prefix>/integrations/*`; `sqs:SendMessage` to the integration queue |
+| `integration-processor` | Platform read/write (no `Scan`); Secrets Manager `GetSecretValue` on `<prefix>/integrations/*`; consume the integration queue, send to its DLQ |
+| `integration-reconcile` | Platform `Query` on `gsi1`; `sqs:SendMessage` to the integration queue |
+
+The infrastructure definition in `amplify/pml/resources.ts` is authoritative; the table describes the intended least
+privilege.
+
+### Audit
+Workflow policy changes, dependency overrides, integration connect, credential rotation, write and auto-sync changes,
+binding create/update/delete, external writes, conflict resolutions and disconnects are written to the audit log; task
+and requirement history, requirement versions and comments are immutable records.
+
 ## Known limitations / recommendations
 * Configure SES for Cognito; consider MFA (TOTP) and advanced security features for production.
 * Consider AWS WAF on the API (IP rate rules) if abuse appears.

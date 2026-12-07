@@ -10,7 +10,8 @@ curl -X POST "$PML_API_URL" -H "Content-Type: application/json" -H "X-API-Key: $
 ```
 
 The dashboard (React SPA on Amplify Hosting, Cognito sign-in) shows agents, latest status, message history, filters
-and search, and refreshes every 60 seconds. Each account only ever sees its own data.
+and search, and updates live over a WebSocket (falling back to polling every 60 seconds). Each account only ever sees
+its own data.
 
 **v0.2 — project management and GitHub integration** adds:
 
@@ -37,6 +38,29 @@ curl -X POST "$PML_API_URL" -H "Content-Type: application/json" -H "X-API-Key: $
   -d '{"agent":"Builder Agent","event":"heartbeat"}'
 ```
 
+**v0.3 — QA Manager** adds a quality-assurance workspace per project:
+
+- **Test plans and cases** — versioned test cases with steps, tags and links to requirements, issues and source
+  paths; JSON/CSV import and export; plans that pin case versions.
+- **Manual execution** — runs with step-by-step results, notes and evidence, finalization and audited corrections.
+- **Defects** — `DEF-n` keys, a fixed status workflow with optional verification before closing, retests from
+  executions, GitHub issue drafts and correlation with synchronised pull requests and commits.
+- **Evidence** — screenshots, videos, logs, JSON/CSV, PDFs and archives uploaded straight to a private S3 bucket through short-lived
+  pre-signed URLs, with type, size and content checks.
+- **Automated results** — CI pipelines and agents send JSON or JUnit reports to `POST /v1/qa/reports` with an API key;
+  reports are queued, processed asynchronously and trended per suite. The outcome comes from the test results, never
+  from the workflow conclusion.
+- **Regression selection and release readiness** — rules map changed files to cases and propose regression plans;
+  release candidates are assessed against configurable gates and approved or rejected by people.
+- **Notifications inbox and live updates** — warnings move from the dashboard into a dismissible inbox; open pages
+  refresh within about a second when something changes.
+
+```bash
+# v0.3 automated test report (JUnit XML or JSON results)
+curl -X POST "${PML_API_URL%/v1/report}/v1/qa/reports" -H "Content-Type: application/json" -H "X-API-Key: $PML_API_KEY" \
+  -d '{"suite":"unit","project_id":"prj_…","results":[{"name":"test_login","status":"passed"}]}'
+```
+
 **Stack:** React 19 · TypeScript · Vite · React Router · Amazon Cognito · API Gateway (HTTP API) · Lambda (Python 3.13,
 arm64) · SQS + DLQ · DynamoDB · AWS Amplify Gen 2 (CDK) · Tailwind CSS · CloudWatch · GitHub Actions CI.
 
@@ -48,6 +72,7 @@ make dev            # http://localhost:5173 — mock sign-in (confirmation code 
                     # includes an offline fake GitHub: "Connect GitHub" installs a demo App with demo-org repos
 make check          # lint, unit tests, template validation, production build
 make test-e2e       # Playwright
+PML_ENVIRONMENT=local python scripts/seed_qa_samples.py --email you@example.com   # sample QA data (local API only)
 ```
 
 ## Documentation
@@ -64,6 +89,9 @@ make test-e2e       # Playwright
 | Security | [docs/security/security.md](docs/security/security.md) |
 | Operations | [monitoring](docs/operations/monitoring.md), [troubleshooting](docs/operations/troubleshooting.md) |
 | Legacy S3 reports | [docs/migration/legacy-s3.md](docs/migration/legacy-s3.md) |
+| Task Manager, requirements, milestones (v0.4) | [task manager](docs/work/task-manager.md), [Kanban](docs/work/kanban.md), [requirements](docs/work/requirements.md), [milestones](docs/work/milestones.md), [dependencies](docs/work/dependencies.md), [defect-to-task](docs/work/defect-to-task.md), [security](docs/work/security.md), [costs](docs/work/costs.md), [owner QA checklist](docs/work/owner-qa-checklist.md), [owner QA test plans](docs/work/owner-qa-plans.md) |
+| Integrations (v0.4) | [overview](docs/integrations/overview.md), [Trello setup](docs/integrations/trello.md), [GitHub Issues](docs/integrations/github-issues.md), [synchronization policies](docs/integrations/synchronization-policies.md) |
+| QA Manager (v0.3) | [overview](docs/qa-manager/overview.md), [automated results](docs/qa-manager/automated-results.md), [GitHub Actions](docs/qa-manager/github-actions.md), [security](docs/qa-manager/security.md), [infrastructure](docs/qa-manager/infrastructure.md), [owner QA checklist](docs/qa-manager/owner-qa-checklist.md), [self-test plan](docs/qa-manager/self-test-plan.md) |
 | Owner QA checklist, QA integration | [docs/qa/owner-qa-checklist.md](docs/qa/owner-qa-checklist.md), [docs/qa/qa-integration.md](docs/qa/qa-integration.md) |
 | Changes | [CHANGELOG.md](CHANGELOG.md) |
 | Plan & progress | [docs/engineering/development-plan.md](docs/engineering/development-plan.md) |
@@ -72,10 +100,10 @@ make test-e2e       # Playwright
 
 ```
 backend/      Lambda code (shared, authorizer, ingestion, processor, dashboard, accounts, api_keys, projects, github,
-              correlation, activity) + tests (backend/tests/fake_github.py is an offline GitHub for tests/local dev)
+              correlation, activity, qa, notifications, realtime, work, integrations) + tests (backend/tests/fake_github.py is an offline GitHub for tests/local dev)
 frontend/     React SPA (src/, e2e/)
 sdk/python/   pjsmidnightlabs reporting SDK
-scripts/      local_api.py (local dev server), migrate_s3_reports.py
+scripts/      local_api.py (local dev server), migrate_s3_reports.py, seed_qa_samples.py (local QA sample data)
 deploy/       Amplify rewrites and security headers
 docs/         documentation
 legacy/       V1 static site and read-only S3 reports Lambda (reference only, not deployed by V2)
@@ -91,3 +119,15 @@ v0.2 resources are additive (a new `pml-platform` table, a GitHub queue and DLQ,
 GitHub Lambdas, routes and alarms). GitHub features stay inactive until the GitHub App is registered and its
 credentials are stored ([docs/github/github-app-setup.md](docs/github/github-app-setup.md)). Live AWS deployment and
 a live GitHub App have not been verified by the automated tests; see the owner QA checklist.
+
+v0.3 resources are additive as well (a QA reports queue and DLQ, a private QA evidence bucket, QA ingestion and
+processor Lambdas, a WebSocket API with its Lambda, routes and alarms); see
+[docs/qa-manager/infrastructure.md](docs/qa-manager/infrastructure.md). They have not been verified against a live AWS
+deployment; see the [QA Manager owner checklist](docs/qa-manager/owner-qa-checklist.md).
+
+v0.4 adds the Task Manager (tasks, Kanban board, requirements with traceability, milestones, dependencies,
+defect-to-task) and the Universal Integration Engine (Trello, GitHub Issues). Task data lives in the existing
+`pml-platform` table (no new table); integrations add a sync queue with DLQ, webhook/processor/reconcile Lambdas and
+one Secrets Manager secret per Trello connection. External writes are disabled by default and GitHub stays read-only.
+A real Trello account and the Amplify deployment have not been verified by the automated tests; see the
+[v0.4 owner checklist](docs/work/owner-qa-checklist.md) and [Trello setup](docs/integrations/trello.md).

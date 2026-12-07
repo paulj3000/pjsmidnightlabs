@@ -285,6 +285,7 @@ export interface WorkSettings {
 
 export interface DependencyGraph {
   nodes: Array<TaskSummary & { cross_project: boolean }>;
+  /** `from` is the prerequisite, `to` the dependent task that waits for it. */
   edges: Array<{ from: string; to: string; type: DependencyType; satisfied: boolean }>;
 }
 

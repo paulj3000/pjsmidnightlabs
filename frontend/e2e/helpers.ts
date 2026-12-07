@@ -43,3 +43,39 @@ export async function report(
     data: body,
   });
 }
+
+/** Creates a project through the Projects page and returns its id (the browser stays on the project). */
+export async function createProject(page: Page, name: string): Promise<string> {
+  await page
+    .getByRole('navigation', { name: 'Dashboard' })
+    .getByRole('link', { name: 'Projects', exact: true })
+    .click();
+  await page.getByRole('button', { name: 'New project' }).click();
+  await page.getByLabel('Project name').fill(name);
+  await page.getByRole('button', { name: 'Create project' }).click();
+  await expect(page).toHaveURL(/\/projects\/prj_[0-9a-z]{26}$/);
+  return page.url().split('/projects/')[1];
+}
+
+/**
+ * Dashboard API calls as a signed-in mock user (the same `dev:<userId>:<email>` bearer token the app's
+ * mock auth sends; only scripts/local_api.py accepts it). Used to set up data the UI is then checked on.
+ */
+export function dashboardApi(request: APIRequestContext, email: string) {
+  const token = `dev:mock-${email.toLowerCase().replace(/[^a-z0-9]/g, '-')}:${email}`;
+  const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+  const call = async (method: 'GET' | 'POST' | 'PATCH', path: string, data?: unknown) => {
+    const res = await request.fetch(`${API}${path}`, { method, headers, data });
+    return { status: res.status(), body: await res.json() };
+  };
+  const ok = async (method: 'POST' | 'PATCH', path: string, data: unknown) => {
+    const res = await call(method, path, data);
+    expect(res.status, JSON.stringify(res.body)).toBeLessThan(300);
+    return res.body.data;
+  };
+  return {
+    get: (path: string) => call('GET', path),
+    post: (path: string, data: unknown) => ok('POST', path, data),
+    patch: (path: string, data: unknown) => ok('PATCH', path, data),
+  };
+}

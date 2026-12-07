@@ -52,6 +52,17 @@ describe('settings', () => {
     expect(() => loadSettings({ PML_LOG_RETENTION_DAYS: '8' })).toThrow(/PML_LOG_RETENTION_DAYS/);
     expect(() => loadSettings({ PML_ALARM_EMAIL: 'nope' })).toThrow(/PML_ALARM_EMAIL/);
   });
+
+  it('derives the integration secret prefix per environment and validates integration limits', () => {
+    expect(loadSettings(PROD).integrationSecretPrefix).toBe('pjsmidnightlabs/prod');
+    expect(loadSettings(DEV).integrationSecretPrefix).toBe('pjsmidnightlabs/feature-x');
+    expect(loadSettings({}).integrationSecretPrefix).toBe('pjsmidnightlabs/sandbox');
+    expect(loadSettings({}).integrationReconcileHours).toBe(1);
+    expect(() => loadSettings({ PML_INTEGRATION_RECONCILE_HOURS: '0' })).toThrow(/PML_INTEGRATION_RECONCILE_HOURS/);
+    expect(() => loadSettings({ PML_INTEGRATION_PROCESSOR_MAX_CONCURRENCY: '1' })).toThrow(
+      /PML_INTEGRATION_PROCESSOR_MAX_CONCURRENCY/,
+    );
+  });
 });
 
 describe('PmlResources (production)', () => {
@@ -215,13 +226,16 @@ describe('PmlResources (production)', () => {
     const routes = Object.values(t.findResources('AWS::ApiGatewayV2::Route'))
       .map((r) => r.Properties as { RouteKey: string; AuthorizationType: string })
       .filter((r) => !r.RouteKey.startsWith('$'));
-    // 40 v0.1/v0.2 routes + 64 v0.3 dashboard routes + 2 QA ingestion routes.
-    expect(routes).toHaveLength(106);
+    // 40 v0.1/v0.2 routes + 64 v0.3 dashboard routes + 2 QA ingestion routes
+    // + 61 v0.4 dashboard routes + 2 integration webhook routes (HEAD and POST).
+    expect(routes).toHaveLength(169);
     const open = new Set([
       'POST /v1/report',
       'POST /v1/github/webhook',
       'POST /v1/qa/reports',
       'POST /v1/qa/reports/uploads',
+      'HEAD /v1/integrations/trello/webhooks/{connectionId}',
+      'POST /v1/integrations/trello/webhooks/{connectionId}',
     ]);
     for (const route of routes) {
       expect(route.AuthorizationType).toBe(open.has(route.RouteKey) ? 'NONE' : 'JWT');
@@ -244,7 +258,7 @@ describe('PmlResources (production)', () => {
   });
 
   it('creates the alarms routed to an SNS topic with the e-mail subscription', () => {
-    t.resourceCountIs('AWS::CloudWatch::Alarm', 16);
+    t.resourceCountIs('AWS::CloudWatch::Alarm', 20);
     t.hasResourceProperties('AWS::CloudWatch::Alarm', { AlarmName: 'pjsmidnightlabs-prod-dlq-not-empty' });
     t.hasResourceProperties('AWS::CloudWatch::Alarm', { AlarmName: 'pjsmidnightlabs-prod-github-dlq-not-empty' });
     t.hasResourceProperties('AWS::Logs::MetricFilter', {
@@ -451,6 +465,224 @@ describe('PmlResources (production)', () => {
     t.hasResourceProperties('AWS::CloudWatch::Alarm', { AlarmName: 'pjsmidnightlabs-prod-qa-processor-errors' });
   });
 
+  // ---------------------------------------------------------------- v0.4: Integration Engine
+  const statementsOf = (prefix: string) => {
+    const found = Object.entries(t.findResources('AWS::IAM::Policy')).find(([id]) => id.startsWith(prefix));
+    expect(found).toBeDefined();
+    return found![1].Properties.PolicyDocument.Statement as Array<{ Action: string | string[]; Resource: unknown }>;
+  };
+  const secretStatements = (prefix: string) =>
+    statementsOf(prefix).filter((st) => [st.Action].flat().some((a) => a.startsWith('secretsmanager:')));
+
+  it('creates the integration-sync queue and dead-letter queue (SSE, TLS-only) with a partial-batch consumer', () => {
+    t.hasResourceProperties('AWS::SQS::Queue', {
+      QueueName: 'pjsmidnightlabs-integration-sync',
+      VisibilityTimeout: 720,
+      MessageRetentionPeriod: 345600,
+      SqsManagedSseEnabled: true,
+      RedrivePolicy: Match.objectLike({
+        maxReceiveCount: 5,
+        deadLetterTargetArn: { 'Fn::GetAtt': [Match.stringLikeRegexp('^PmlIntegrationSyncDeadLetterQueue'), 'Arn'] },
+      }),
+    });
+    t.hasResourceProperties('AWS::SQS::Queue', {
+      QueueName: 'pjsmidnightlabs-integration-sync-dlq',
+      MessageRetentionPeriod: 1209600,
+      SqsManagedSseEnabled: true,
+    });
+    const queuePolicies = Object.values(t.findResources('AWS::SQS::QueuePolicy')).map((p) => JSON.stringify(p));
+    for (const queue of ['PmlIntegrationSyncQueue', 'PmlIntegrationSyncDeadLetterQueue']) {
+      const policy = queuePolicies.find((p) => p.includes(`"${queue}`) && p.includes('aws:SecureTransport'));
+      expect(policy, `${queue} enforces TLS`).toBeDefined();
+    }
+    t.hasResourceProperties('AWS::Lambda::EventSourceMapping', {
+      BatchSize: 5,
+      FunctionResponseTypes: ['ReportBatchItemFailures'],
+      ScalingConfig: { MaximumConcurrency: 2 },
+      EventSourceArn: { 'Fn::GetAtt': [Match.stringLikeRegexp('^PmlIntegrationSyncQueue'), 'Arn'] },
+    });
+    const processor = functionByHandler('integrations.processor.handler');
+    expect(processor.Timeout * 6).toBeLessThanOrEqual(720);
+    expect(Object.keys(processor.Environment.Variables)).toEqual(
+      expect.arrayContaining([
+        'INTEGRATION_QUEUE_URL',
+        'INTEGRATION_DLQ_URL',
+        'INTEGRATION_SECRET_PREFIX',
+        'INTEGRATION_WEBHOOK_BASE_URL',
+        'REALTIME_ENDPOINT',
+      ]),
+    );
+    expect(processor.Environment.Variables.INTEGRATION_SECRET_PREFIX).toBe('pjsmidnightlabs/prod');
+    t.hasResourceProperties('AWS::Lambda::Function', {
+      Handler: 'integrations.processor.handler',
+      FunctionName: 'pjsmidnightlabs-prod-integration-processor',
+      Runtime: 'python3.13',
+      Architectures: ['arm64'],
+    });
+    expect(policyOf('PmlIntegrationProcessorFunctionServiceRoleDefaultPolicy')).toContain(
+      'execute-api:ManageConnections',
+    );
+  });
+
+  it('runs the integration reconciler hourly with query-only table access', () => {
+    t.hasResourceProperties('AWS::Lambda::Function', {
+      Handler: 'integrations.processor.reconcile_handler',
+      FunctionName: 'pjsmidnightlabs-prod-integration-reconcile',
+    });
+    t.hasResourceProperties('AWS::Events::Rule', {
+      ScheduleExpression: 'rate(1 hour)',
+      Targets: [Match.objectLike({ Arn: { 'Fn::GetAtt': [Match.stringLikeRegexp('^PmlIntegrationReconcile'), 'Arn'] } })],
+    });
+    const reconcile = policyOf('PmlIntegrationReconcileFunctionServiceRoleDefaultPolicy');
+    expect(reconcile).toContain('dynamodb:Query');
+    expect(reconcile).toContain('sqs:SendMessage');
+    for (const denied of ['dynamodb:PutItem', 'dynamodb:UpdateItem', 'dynamodb:DeleteItem', 'secretsmanager:']) {
+      expect(reconcile).not.toContain(denied);
+    }
+  });
+
+  it('serves the public Trello webhook (HEAD and POST) without an authorizer, throttled per route', () => {
+    const routes = Object.values(t.findResources('AWS::ApiGatewayV2::Route')).map(
+      (r) => r.Properties as { RouteKey: string; AuthorizationType: string; AuthorizerId?: unknown },
+    );
+    const path = '/v1/integrations/trello/webhooks/{connectionId}';
+    for (const method of ['HEAD', 'POST']) {
+      const route = routes.find((r) => r.RouteKey === `${method} ${path}`);
+      expect(route, `${method} ${path}`).toBeDefined();
+      expect(route!.AuthorizationType).toBe('NONE');
+      expect(route!.AuthorizerId).toBeUndefined();
+    }
+    // Every other integration route is a dashboard route behind Cognito.
+    for (const route of routes.filter((r) => r.RouteKey.includes(' /v1/integrations') && !r.RouteKey.endsWith(path))) {
+      expect(route.AuthorizationType).toBe('JWT');
+    }
+    t.hasResourceProperties('AWS::ApiGatewayV2::Stage', {
+      StageName: '$default',
+      RouteSettings: {
+        [`HEAD ${path}`]: { ThrottlingRateLimit: 20, ThrottlingBurstLimit: 40 },
+        [`POST ${path}`]: { ThrottlingRateLimit: 20, ThrottlingBurstLimit: 40 },
+      },
+    });
+    t.hasResourceProperties('AWS::Lambda::Function', {
+      Handler: 'integrations.webhook.handler',
+      FunctionName: 'pjsmidnightlabs-prod-integration-webhook',
+    });
+    const webhook = policyOf('PmlIntegrationWebhookFunctionServiceRoleDefaultPolicy');
+    expect(webhook).toContain('dynamodb:GetItem');
+    for (const denied of ['dynamodb:PutItem', 'dynamodb:UpdateItem', 'dynamodb:Query', 'secretsmanager:PutSecretValue']) {
+      expect(webhook).not.toContain(denied);
+    }
+  });
+
+  it('scopes integration secret access to the deployment prefix, never a wildcard secret', () => {
+    const expectedResource = {
+      'Fn::Join': [
+        '',
+        [
+          'arn:',
+          { Ref: 'AWS::Partition' },
+          ':secretsmanager:us-west-1:123456789012:secret:pjsmidnightlabs/prod/integrations/*',
+        ],
+      ],
+    };
+    const cases: Array<[string, string[]]> = [
+      [
+        'PmlDashboardFunctionServiceRoleDefaultPolicy',
+        [
+          'secretsmanager:CreateSecret',
+          'secretsmanager:PutSecretValue',
+          'secretsmanager:GetSecretValue',
+          'secretsmanager:DeleteSecret',
+          'secretsmanager:DescribeSecret',
+          'secretsmanager:TagResource',
+        ],
+      ],
+      ['PmlIntegrationProcessorFunctionServiceRoleDefaultPolicy', ['secretsmanager:GetSecretValue']],
+      ['PmlIntegrationWebhookFunctionServiceRoleDefaultPolicy', ['secretsmanager:GetSecretValue']],
+    ];
+    for (const [prefix, actions] of cases) {
+      const integration = secretStatements(prefix).filter((st) => JSON.stringify(st.Resource).includes('/integrations/'));
+      expect(integration).toHaveLength(1);
+      expect([integration[0].Action].flat().sort()).toEqual([...actions].sort());
+      expect(integration[0].Resource).toEqual(expectedResource);
+    }
+    // No role anywhere has secretsmanager:* or a secret resource that is a bare wildcard.
+    for (const policy of Object.values(t.findResources('AWS::IAM::Policy'))) {
+      const statements = policy.Properties.PolicyDocument.Statement as Array<{ Action: unknown; Resource: unknown }>;
+      for (const st of statements) {
+        const actions = [st.Action].flat() as string[];
+        if (!actions.some((a) => a.startsWith('secretsmanager:'))) continue;
+        expect(actions).not.toContain('secretsmanager:*');
+        for (const resource of [st.Resource].flat()) {
+          expect(resource).not.toBe('*');
+          expect(JSON.stringify(resource)).not.toMatch(/:secret:\*/);
+        }
+      }
+    }
+    // Only the dashboard may create, change or delete integration secrets.
+    for (const prefix of [
+      'PmlIntegrationProcessorFunctionServiceRoleDefaultPolicy',
+      'PmlIntegrationWebhookFunctionServiceRoleDefaultPolicy',
+      'PmlIntegrationReconcileFunctionServiceRoleDefaultPolicy',
+      'PmlGitHubProcessorFunctionServiceRoleDefaultPolicy',
+      'PmlQaProcessorFunctionServiceRoleDefaultPolicy',
+    ]) {
+      const doc = policyOf(prefix);
+      for (const action of ['CreateSecret', 'PutSecretValue', 'DeleteSecret']) {
+        expect(doc).not.toContain(`secretsmanager:${action}`);
+      }
+    }
+    // The dashboard sends manual sync jobs and reads linked items in bounded batches.
+    const dashboard = policyOf('PmlDashboardFunctionServiceRoleDefaultPolicy');
+    expect(dashboard).toContain('dynamodb:BatchGetItem');
+    const dashboardFn = functionByHandler('dashboard.handler.handler');
+    expect(Object.keys(dashboardFn.Environment.Variables)).toEqual(
+      expect.arrayContaining(['INTEGRATION_QUEUE_URL', 'INTEGRATION_SECRET_PREFIX', 'INTEGRATION_WEBHOOK_BASE_URL']),
+    );
+  });
+
+  it('registers every v0.4 dashboard route behind Cognito through the shared API-scoped permission', () => {
+    const routes = Object.values(t.findResources('AWS::ApiGatewayV2::Route')).map(
+      (r) => r.Properties as { RouteKey: string; AuthorizationType: string },
+    );
+    const byKey = new Map(routes.map((r) => [r.RouteKey, r]));
+    for (const key of [
+      'POST /v1/projects/{projectId}/tasks/bulk',
+      'POST /v1/projects/{projectId}/tasks/import/github-issues',
+      'GET /v1/projects/{projectId}/tasks/{taskId}',
+      'POST /v1/integrations/trello',
+      'GET /v1/integrations/conflicts',
+      'GET /v1/integrations/{connectionId}',
+      'GET /v1/tasks',
+      'GET /v1/work/overview',
+    ]) {
+      expect(byKey.get(key)?.AuthorizationType, key).toBe('JWT');
+    }
+    const dashboardPermissions = Object.values(t.findResources('AWS::Lambda::Permission')).filter((p) =>
+      JSON.stringify(p.Properties.FunctionName).includes('PmlDashboardFunction'),
+    );
+    expect(dashboardPermissions.length).toBeLessThan(45);
+  });
+
+  it('alarms on the integration dead-letter queue and function errors', () => {
+    for (const name of [
+      'integration-dlq-not-empty',
+      'integration-processor-errors',
+      'integration-webhook-errors',
+      'integration-reconcile-errors',
+    ]) {
+      t.hasResourceProperties('AWS::CloudWatch::Alarm', { AlarmName: `pjsmidnightlabs-prod-${name}` });
+    }
+    t.hasResourceProperties('AWS::CloudWatch::Alarm', {
+      AlarmName: 'pjsmidnightlabs-prod-integration-dlq-not-empty',
+      MetricName: 'ApproximateNumberOfMessagesVisible',
+      Threshold: 0,
+      Dimensions: [
+        { Name: 'QueueName', Value: { 'Fn::GetAtt': [Match.stringLikeRegexp('^PmlIntegrationSyncDeadLetterQueue'), 'QueueName'] } },
+      ],
+    });
+  });
+
   it('exposes the QA report and real-time URLs as outputs', () => {
     const outputs = t.toJSON().Outputs as Record<string, { Value: unknown }>;
     const key = (name: string) => Object.keys(outputs).find((k) => k.startsWith(`Pml${name}`));
@@ -458,6 +690,9 @@ describe('PmlResources (production)', () => {
     expect(JSON.stringify(outputs[key('RealtimeUrl')!].Value)).toContain('wss://');
     expect(JSON.stringify(outputs[key('QaReportUrl')!].Value)).toContain('/v1/qa/reports');
     expect(key('QaEvidenceBucketName')).toBeDefined();
+    expect(JSON.stringify(outputs[key('IntegrationWebhookUrl')!].Value)).toContain('/v1/integrations/trello/webhooks/');
+    expect(key('IntegrationSyncQueueUrl')).toBeDefined();
+    expect(key('IntegrationSyncDeadLetterQueueUrl')).toBeDefined();
   });
 });
 
@@ -526,5 +761,14 @@ describe('PmlResources (non-production)', () => {
     for (const queue of Object.values(t.findResources('AWS::SQS::Queue'))) {
       expect(queue.Properties.QueueName).toBeUndefined();
     }
+    // Each branch only reaches its own integration secrets.
+    const processor = Object.values(t.findResources('AWS::Lambda::Function')).find(
+      (f) => f.Properties.Handler === 'integrations.processor.handler',
+    );
+    expect(processor!.Properties.Environment.Variables.INTEGRATION_SECRET_PREFIX).toBe('pjsmidnightlabs/feature-x');
+    expect(JSON.stringify(t.findResources('AWS::IAM::Policy'))).toContain(
+      ':secret:pjsmidnightlabs/feature-x/integrations/*',
+    );
+    expect(JSON.stringify(t.findResources('AWS::IAM::Policy'))).not.toContain(':secret:pjsmidnightlabs/prod/');
   });
 });

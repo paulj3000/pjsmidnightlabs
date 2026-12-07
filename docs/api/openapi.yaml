@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
   title: Pjs Midnight Labs API
-  version: 2.0.0
+  version: 4.0.0
   description: |
-    Reporting endpoint for external applications (API key) and the authenticated
+    Reporting endpoints for external applications (API key: `/v1/report`, `/v1/qa/reports`) and the authenticated
     dashboard API (Cognito access token). All responses are JSON.
 
     * Success: `{"success": true, "data": ..., "pagination"?: {...}}`
@@ -24,6 +24,20 @@ tags:
   - name: Projects
   - name: Activity
   - name: GitHub
+  - name: QA
+    description: QA Manager dashboard routes (v0.3, Cognito)
+  - name: QA Ingestion
+    description: Automated test reports (v0.3, API key)
+  - name: Notifications
+  - name: Realtime
+  - name: Tasks
+    description: Task Manager, workflow policy, dependencies, views, dashboard, defect-to-task (v0.4, Cognito)
+  - name: Requirements
+    description: Requirements, versions and traceability (v0.4, Cognito)
+  - name: Milestones
+    description: Milestones with explainable progress (v0.4, Cognito)
+  - name: Integrations
+    description: Universal Integration Engine, Trello and GitHub Issues (v0.4; the Trello webhook receiver is public and signature-authenticated)
 security:
   - cognito: []
 paths:
@@ -638,6 +652,1855 @@ paths:
         '401': { $ref: '#/components/responses/Error' }
         '413': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
+  /v1/qa/reports:
+    post:
+      tags: [QA Ingestion]
+      summary: Submit an automated test report (JSON results or JUnit XML)
+      description: |
+        Same API key as `/v1/report`. Inline bodies up to 200 KiB; larger reports go through
+        `POST /v1/qa/reports/uploads` and are referenced with `upload_id`. The report is queued and processed
+        asynchronously. The outcome (`failed`, `passed`, `no_tests`) is computed from the results only, never from
+        `workflow.conclusion`. Each key may make 60 QA requests per minute.
+      security:
+        - apiKey: []
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/QaReportRequest' }
+            examples:
+              json:
+                value:
+                  suite: unit
+                  framework: pytest
+                  project_id: prj_01jexampleproject000000000
+                  commit_sha: 3f2a9c1d0e4b5a6978877665544332211aabbccd
+                  results:
+                    - { name: test_login, classname: tests.test_auth, status: passed, duration_ms: 12 }
+                    - { name: test_logout, status: failed, message: 'AssertionError: expected 302, got 500' }
+              junit:
+                value:
+                  format: junit
+                  suite: e2e
+                  project_id: prj_01jexampleproject000000000
+                  junit_xml: '<testsuite name="login"><testcase name="works" classname="login" time="0.4"/></testsuite>'
+              upload:
+                value: { format: junit, suite: e2e, project_id: prj_01jexampleproject000000000, upload_id: upl_01jexampleupload0000000000 }
+      responses:
+        '202':
+          description: Queued (or an idempotent replay with `duplicate`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QaReportAccepted' }
+        '400': { description: 'invalid_json, invalid_body, invalid_idempotency_key, upload_incomplete', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '401': { description: 'missing_api_key, invalid_api_key, api_key_revoked, api_key_expired', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '403': { description: 'key_project_mismatch, account_suspended, account_unavailable', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '404': { description: 'not_found (project or upload)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: upload_already_used, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '413': { description: 'payload_too_large (inline body > 200 KiB)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '415': { description: unsupported_media_type, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: 'validation_error (`error.details` lists `{field, issue}`)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { description: 'service_unavailable; safe to retry', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /v1/qa/reports/uploads:
+    post:
+      tags: [QA Ingestion]
+      summary: Get a pre-signed S3 POST for a large report (up to 20 MiB)
+      description: |
+        Upload the file within 10 minutes as `multipart/form-data` to `upload.url` with every entry of
+        `upload.fields`, then reference `upload_id` in `POST /v1/qa/reports` within 24 hours. An upload id can be used
+        by one report only. Request body at most 4 KiB.
+      security:
+        - apiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                format: { type: string, enum: [junit, json], description: Format of the file that will be uploaded }
+                project_id: { type: string, pattern: '^prj_[0-9a-z]{26}$', description: Required for unscoped keys }
+                content_length: { type: integer, minimum: 1, maximum: 20971520 }
+      responses:
+        '201':
+          description: Upload grant
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { const: true }
+                  upload_id: { type: string, pattern: '^upl_[0-9a-z]{26}$' }
+                  project_id: { type: string }
+                  max_bytes: { type: integer, example: 20971520 }
+                  upload:
+                    type: object
+                    properties:
+                      url: { type: string, format: uri }
+                      fields: { type: object, additionalProperties: { type: string } }
+                      expires_at: { type: string, format: date-time }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '415': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Error' }
+  /v1/qa/overview:
+    get:
+      tags: [QA]
+      summary: Account-wide QA overview (all projects)
+      parameters:
+        - { name: project_id, in: query, schema: { type: string, pattern: '^prj_[0-9a-z]{26}$' } }
+        - { name: repository, in: query, schema: { type: string, maxLength: 200 } }
+        - { name: subsystem, in: query, schema: { type: string, maxLength: 200 } }
+        - { name: environment, in: query, schema: { $ref: '#/components/schemas/QaEnvironment' } }
+        - { name: release, in: query, schema: { type: string, maxLength: 200 } }
+        - { name: test_type, in: query, schema: { $ref: '#/components/schemas/QaTestType' } }
+        - { name: severity, in: query, schema: { $ref: '#/components/schemas/QaDefectSeverity' } }
+        - { name: from, in: query, description: 'ISO-8601 date or timestamp (default: 30 days before `to`)', schema: { type: string } }
+        - { name: to, in: query, description: 'ISO-8601 date (inclusive) or timestamp; window at most 366 days', schema: { type: string } }
+      responses:
+        '200': { $ref: '#/components/responses/QaObject' }
+        '400': { $ref: '#/components/responses/Error' }
+  /v1/qa/projects/{projectId}/summary:
+    get:
+      tags: [QA]
+      summary: QA summary of one project
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+      responses:
+        '200': { $ref: '#/components/responses/QaObject' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/qa/agents/{agentId}:
+    get:
+      tags: [QA]
+      summary: QA activity of one agent (reports, runs, defects it is linked to)
+      parameters: [{ $ref: '#/components/parameters/AgentId' }]
+      responses:
+        '200': { $ref: '#/components/responses/QaObject' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/qa/projects/{projectId}/settings:
+    get:
+      tags: [QA]
+      summary: QA settings of a project
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+      responses:
+        '200': { $ref: '#/components/responses/QaObject' }
+        '404': { $ref: '#/components/responses/Error' }
+    put:
+      tags: [QA]
+      summary: Update QA settings
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                require_verification_to_close: { type: boolean }
+                default_gates: { type: array, items: { type: object }, description: Default release-readiness gates }
+                evidence_retention_days: { type: integer, minimum: 1, description: 'At most the deployment maximum (default 365)' }
+                expected_version: { type: integer }
+      responses:
+        '200': { $ref: '#/components/responses/QaObject' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/qa/projects/{projectId}/plans:
+    get:
+      tags: [QA]
+      summary: List test plans
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+        - { name: status, in: query, description: 'Comma list of plan statuses, or `all`', schema: { type: string } }
+        - { name: q, in: query, schema: { type: string, maxLength: 200 } }
+        - { name: sort, in: query, schema: { type: string, enum: [updated, created, name, priority], default: updated } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200': { $ref: '#/components/responses/QaPage' }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+    post:
+      tags: [QA]
+      summary: Create a test plan
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+      requestBody: { $ref: '#/components/requestBodies/QaPlan' }
+      responses:
+        '201': { $ref: '#/components/responses/QaObject' }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/qa/projects/{projectId}/plans/{planId}:
+    get:
+      tags: [QA]
+      summary: Test plan with its cases and runs
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/PlanId' }]
+      responses:
+        '200': { $ref: '#/components/responses/QaObject' }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [QA]
+      summary: Update a test plan
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/PlanId' }]
+      requestBody: { $ref: '#/components/requestBodies/QaPlan' }
+      responses:
+        '200': { $ref: '#/components/responses/QaObject' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/qa/projects/{projectId}/plans/{planId}/archive:
+    post:
+      tags: [QA]
+      summary: Archive a test plan
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/PlanId' }]
+      responses:
+        '200': { $ref: '#/components/responses/QaObject' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/qa/projects/{projectId}/plans/{planId}/duplicate:
+    post:
+      tags: [QA]
+      summary: Duplicate a test plan (runs stay on the source)
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/PlanId' }]
+      responses:
+        '201': { $ref: '#/components/responses/QaObject' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/qa/projects/{projectId}/plans/{planId}/cases:
+    put:
+      tags: [QA]
+      summary: Replace the cases of a plan (optionally pinning case versions)
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/PlanId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [case_ids]
+              properties:
+                case_ids: { type: array, items: { type: string, pattern: '^tc_[0-9a-z]{26}$' } }
+                pinned_versions: { type: object, additionalProperties: { type: integer }, description: case id -> version }
+                expected_version: { type: integer }
+      responses:
+        '200': { $ref: '#/components/responses/QaObject' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/qa/projects/{projectId}/cases:
+    get:
+      tags: [QA]
+      summary: List test cases
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+        - { name: status, in: query, schema: { type: string, enum: [active, archived, all], default: active } }
+        - { name: test_type, in: query, schema: { $ref: '#/components/schemas/QaTestType' } }
+        - { name: priority, in: query, schema: { $ref: '#/components/schemas/QaPriority' } }
+        - { name: q, in: query, schema: { type: string, maxLength: 200 } }
+        - { name: tag, in: query, schema: { type: string, maxLength: 64 } }
+        - { name: feature, in: query, schema: { type: string, maxLength: 200 } }
+        - { name: sort, in: query, schema: { type: string, enum: [updated, created, title, priority], default: updated } }
+        - { $ref: '#/components/parameters/Limit200' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200': { $ref: '#/components/responses/QaPage' }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+    post:
+      tags: [QA]
+      summary: Create a test case
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+      requestBody: { $ref: '#/components/requestBodies/QaCase' }
+      responses:
+        '201': { $ref: '#/components/responses/QaObject' }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/qa/projects/{projectId}/cases/import:
+    post:
+      tags: [QA]
+      summary: Import test cases from JSON or CSV (body at most 1 MiB)
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [format, content]
+              properties:
+                format: { type: string, enum: [json, csv] }
+                content: { type: string, description: The exported document as text }
+      responses:
+        '200': { $ref: '#/components/responses/QaObject' }
+        '404': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/qa/projects/{projectId}/cases/export:
+    get:
+      tags: [QA]
+      summary: Export the active test cases
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+        - { name: format, in: query, schema: { type: string, enum: [json, csv], default: json } }
+      responses:
+        '200': { $ref: '#/components/responses/QaObject' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/qa/projects/{projectId}/cases/{caseId}:
+    get:
+      tags: [QA]
+      summary: One test case (current version)
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/CaseId' }]
+      responses:
+        '200': { $ref: '#/components/responses/QaObject' }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [QA]
+      summary: Update a test case (content changes create a new version)
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/CaseId' }]
+      requestBody: { $ref: '#/components/requestBodies/QaCase' }
+      responses:
+        '200': { $ref: '#/components/responses/QaObject' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/qa/projects/{projectId}/cases/{caseId}/archive:
+    post:
+      tags: [QA]
+      summary: Archive a test case
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/CaseId' }]
+      responses:
+        '200': { $ref: '#/components/responses/QaObject' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/qa/projects/{projectId}/cases/{caseId}/versions:
+    get:
+      tags: [QA]
+      summary: Version history of a test case
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/CaseId' }]
+      responses:
+        '200': { $ref: '#/components/responses/QaItems' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/qa/projects/{projectId}/cases/{caseId}/versions/{version}:
+    get:
+      tags: [QA]
+      summary: One version of a test case
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+        - { $ref: '#/components/parameters/CaseId' }
+        - { name: version, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200': { $ref: '#/components/responses/QaObject' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/qa/projects/{projectId}/runs:
+    get:
+      tags: [QA]
+      summary: List manual test runs
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+        - { name: plan_id, in: query, schema: { type: string, pattern: '^tpl_[0-9a-z]{26}$' } }
+        - { name: status, in: query, schema: { type: string, enum: [in_progress, completed, aborted] } }
+        - { name: environment, in: query, schema: { $ref: '#/components/schemas/QaEnvironment' } }
+        - { name: commit_sha, in: query, schema: { type: string, pattern: '^[0-9a-f]{7,40}$' } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200': { $ref: '#/components/responses/QaPage' }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+    post:
+      tags: [QA]
+      summary: Start a run of a plan (snapshots the plan's case versions)
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [plan_id]
+              properties:
+                plan_id: { type: string, pattern: '^tpl_[0-9a-z]{26}$' }
+                name: { type: string }
+                repository: { type: string, description: owner/name }
+                branch: { type: string }
+                commit_sha: { type: string, pattern: '^[0-9a-fA-F]{7,40}$' }
+                build_id: { type: string }
+                environment: { $ref: '#/components/schemas/QaEnvironment' }
+                tester: { type: string }
+                notes: { type: string }
+                case_ids: { type: array, items: { type: string }, description: Optional subset of the plan's cases }
+      responses:
+        '201': { $ref: '#/components/responses/QaObject' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/qa/projects/{projectId}/runs/{runId}:
+    get:
+      tags: [QA]
+      summary: Run with its executions and counts
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/RunId' }]
+      responses:
+        '200': { $ref: '#/components/responses/QaObject' }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [QA]
+      summary: Update run notes or abort the run
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/RunId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                notes: { type: string, maxLength: 5000 }
+                status: { type: string, enum: [aborted] }
+                expected_version: { type: integer }
+      responses:
+        '200': { $ref: '#/components/responses/QaObject' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/qa/projects/{projectId}/runs/{runId}/complete:
+    post:
+      tags: [QA]
+      summary: Complete a run in progress
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/RunId' }]
+      responses:
+        '200': { $ref: '#/components/responses/QaObject' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { description: run_not_in_progress, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /v1/qa/projects/{projectId}/runs/{runId}/executions/{caseId}:
+    get:
+      tags: [QA]
+      summary: One execution (a case inside a run)
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/RunId' }, { $ref: '#/components/parameters/CaseId' }]
+      responses:
+        '200': { $ref: '#/components/responses/QaObject' }
+        '404': { $ref: '#/components/responses/Error' }
+    put:
+      tags: [QA]
+      summary: Save execution progress (step results, notes, evidence)
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/RunId' }, { $ref: '#/components/parameters/CaseId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                result: { $ref: '#/components/schemas/QaResult' }
+                notes: { type: string, maxLength: 5000 }
+                evidence_ids: { type: array, items: { type: string, pattern: '^evd_[0-9a-z]{26}$' } }
+                steps:
+                  type: array
+                  maxItems: 100
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [index]
+                    properties:
+                      index: { type: integer }
+                      result: { $ref: '#/components/schemas/QaResult' }
+                      actual_result: { type: string }
+                      notes: { type: string }
+                      evidence_ids: { type: array, items: { type: string } }
+                expected_version: { type: integer }
+      responses:
+        '200': { $ref: '#/components/responses/QaObject' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { description: 'run_not_in_progress, execution_finalized, version_conflict', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/qa/projects/{projectId}/runs/{runId}/executions/{caseId}/finalize:
+    post:
+      tags: [QA]
+      summary: Finalize an execution (result derived from the steps unless given)
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/RunId' }, { $ref: '#/components/parameters/CaseId' }]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { type: object, description: Same fields as the save (PUT) body }
+      responses:
+        '200': { $ref: '#/components/responses/QaObject' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/qa/projects/{projectId}/runs/{runId}/executions/{caseId}/correct:
+    post:
+      tags: [QA]
+      summary: Correct the result of a finalized execution (kept in its history)
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/RunId' }, { $ref: '#/components/parameters/CaseId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [result, reason]
+              properties:
+                result: { $ref: '#/components/schemas/QaResult' }
+                reason: { type: string, maxLength: 1000 }
+                expected_version: { type: integer }
+      responses:
+        '200': { $ref: '#/components/responses/QaObject' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { description: execution_not_finalized, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/qa/projects/{projectId}/defects:
+    get:
+      tags: [QA]
+      summary: List defects
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+        - { name: status, in: query, description: Comma list of defect statuses, schema: { type: string } }
+        - { name: severity, in: query, description: Comma list of severities, schema: { type: string } }
+        - { name: open, in: query, description: '`true` = open statuses only', schema: { type: string, enum: ['true'] } }
+        - { name: assignee, in: query, schema: { type: string, maxLength: 200 } }
+        - { name: case_id, in: query, schema: { type: string } }
+        - { name: run_id, in: query, schema: { type: string } }
+        - { name: q, in: query, description: Title/description substring or exact key (DEF-12), schema: { type: string, maxLength: 200 } }
+        - { name: sort, in: query, schema: { type: string, enum: [updated, created, severity, priority, key], default: updated } }
+        - { $ref: '#/components/parameters/Limit200' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200': { $ref: '#/components/responses/QaPage' }
+        '400': { description: 'invalid_filter, invalid_sort', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '404': { $ref: '#/components/responses/Error' }
+    post:
+      tags: [QA]
+      summary: Create a defect (optionally from a failed execution with `run_id` + `case_id`)
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+      requestBody: { $ref: '#/components/requestBodies/QaDefect' }
+      responses:
+        '201': { $ref: '#/components/responses/QaObject' }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/qa/projects/{projectId}/defects/{defectId}:
+    get:
+      tags: [QA]
+      summary: Defect with history and allowed transitions
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/DefectId' }]
+      responses:
+        '200': { $ref: '#/components/responses/QaObject' }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [QA]
+      summary: Update a defect or change its status (only allowed transitions)
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/DefectId' }]
+      requestBody: { $ref: '#/components/requestBodies/QaDefect' }
+      responses:
+        '200': { $ref: '#/components/responses/QaObject' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/qa/projects/{projectId}/defects/{defectId}/retest:
+    post:
+      tags: [QA]
+      summary: Record a retest from an execution (defect must be ready_for_retest or retesting)
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/DefectId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [run_id, case_id]
+              properties:
+                run_id: { type: string, pattern: '^trn_[0-9a-z]{26}$' }
+                case_id: { type: string, pattern: '^tc_[0-9a-z]{26}$' }
+                note: { type: string, maxLength: 2000 }
+      responses:
+        '200': { $ref: '#/components/responses/QaObject' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { description: invalid_state, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/qa/projects/{projectId}/defects/{defectId}/github:
+    get:
+      tags: [QA]
+      summary: Synchronised GitHub data for the defect's issue, pull requests and fix commit
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/DefectId' }]
+      responses:
+        '200': { $ref: '#/components/responses/QaObject' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/qa/projects/{projectId}/defects/{defectId}/issue-draft:
+    get:
+      tags: [QA]
+      summary: GitHub issue draft (title, body, new-issue URL); nothing is written to GitHub
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/DefectId' }]
+      responses:
+        '200': { $ref: '#/components/responses/QaObject' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/qa/projects/{projectId}/evidence:
+    get:
+      tags: [QA]
+      summary: List evidence attachments (newest first)
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+        - { name: run_id, in: query, schema: { type: string } }
+        - { name: case_id, in: query, schema: { type: string } }
+        - { name: defect_id, in: query, schema: { type: string } }
+        - { $ref: '#/components/parameters/Limit200' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200': { $ref: '#/components/responses/QaPage' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/qa/projects/{projectId}/evidence/uploads:
+    post:
+      tags: [QA]
+      summary: Request a pre-signed S3 POST for an evidence file (valid 10 minutes, at most 25 MiB)
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [filename, content_type, size]
+              properties:
+                filename: { type: string }
+                content_type: { type: string, description: Allow-listed types only; SVG and HTML are never accepted }
+                size: { type: integer, minimum: 1, maximum: 26214400 }
+                kind: { type: string }
+                run_id: { type: string }
+                case_id: { type: string }
+                step_index: { type: integer }
+                defect_id: { type: string }
+                description: { type: string }
+      responses:
+        '201': { $ref: '#/components/responses/QaObject' }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /v1/qa/projects/{projectId}/evidence/{evidenceId}/complete:
+    post:
+      tags: [QA]
+      summary: Confirm an upload (size, magic bytes and text checks run before it becomes available)
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/EvidenceId' }]
+      responses:
+        '200': { $ref: '#/components/responses/QaObject' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/qa/projects/{projectId}/evidence/{evidenceId}/download:
+    post:
+      tags: [QA]
+      summary: Pre-signed download URL (valid 5 minutes, served as an attachment)
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/EvidenceId' }]
+      responses:
+        '200': { $ref: '#/components/responses/QaObject' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /v1/qa/projects/{projectId}/evidence/{evidenceId}:
+    delete:
+      tags: [QA]
+      summary: Delete an evidence attachment and its object
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/EvidenceId' }]
+      responses:
+        '200': { $ref: '#/components/responses/QaObject' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/qa/projects/{projectId}/automated/reports:
+    get:
+      tags: [QA]
+      summary: List automated reports (newest first)
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+        - { name: suite, in: query, schema: { type: string } }
+        - { name: branch, in: query, schema: { type: string } }
+        - { name: commit_sha, in: query, schema: { type: string } }
+        - { name: environment, in: query, schema: { $ref: '#/components/schemas/QaEnvironment' } }
+        - { name: outcome, in: query, schema: { type: string, enum: [passed, failed, no_tests] } }
+        - { $ref: '#/components/parameters/Limit100' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200': { $ref: '#/components/responses/QaPage' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/qa/projects/{projectId}/automated/reports/{reportId}:
+    get:
+      tags: [QA]
+      summary: One automated report with its suites
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/ReportId' }]
+      responses:
+        '200': { $ref: '#/components/responses/QaObject' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/qa/projects/{projectId}/automated/reports/{reportId}/results:
+    get:
+      tags: [QA]
+      summary: Results of an automated report
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+        - { $ref: '#/components/parameters/ReportId' }
+        - { name: status, in: query, description: 'Comma list of passed, failed, skipped, error', schema: { type: string } }
+        - { $ref: '#/components/parameters/Limit200' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200': { $ref: '#/components/responses/QaPage' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/qa/projects/{projectId}/automated/summary:
+    get:
+      tags: [QA]
+      summary: Latest report per suite with pass-rate trend
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+        - { name: branch, in: query, schema: { type: string } }
+      responses:
+        '200': { $ref: '#/components/responses/QaItems' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/qa/projects/{projectId}/regression/rules:
+    get:
+      tags: [QA]
+      summary: List regression rules
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+      responses:
+        '200': { $ref: '#/components/responses/QaItems' }
+        '404': { $ref: '#/components/responses/Error' }
+    post:
+      tags: [QA]
+      summary: Create a regression rule
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+      requestBody: { $ref: '#/components/requestBodies/QaRegressionRule' }
+      responses:
+        '201': { $ref: '#/components/responses/QaObject' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/qa/projects/{projectId}/regression/rules/{ruleId}:
+    patch:
+      tags: [QA]
+      summary: Update a regression rule
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/RuleId' }]
+      requestBody: { $ref: '#/components/requestBodies/QaRegressionRule' }
+      responses:
+        '200': { $ref: '#/components/responses/QaObject' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [QA]
+      summary: Delete a regression rule
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+        - { $ref: '#/components/parameters/RuleId' }
+        - { name: expected_version, in: query, schema: { type: integer } }
+      responses:
+        '200': { $ref: '#/components/responses/QaObject' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /v1/qa/projects/{projectId}/regression/recommendations:
+    get:
+      tags: [QA]
+      summary: List regression recommendations (newest first)
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200': { $ref: '#/components/responses/QaPage' }
+        '404': { $ref: '#/components/responses/Error' }
+    post:
+      tags: [QA]
+      summary: Compute a recommendation from changed files (given, or read from a synchronised pull request)
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                repository: { type: string, description: owner/name }
+                pull_number: { type: integer, minimum: 1 }
+                commit_sha: { type: string }
+                changed_files: { type: array, items: { type: string } }
+      responses:
+        '201': { $ref: '#/components/responses/QaObject' }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/qa/projects/{projectId}/regression/recommendations/{recId}:
+    get:
+      tags: [QA]
+      summary: One regression recommendation
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/RecId' }]
+      responses:
+        '200': { $ref: '#/components/responses/QaObject' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/qa/projects/{projectId}/regression/recommendations/{recId}/decision:
+    post:
+      tags: [QA]
+      summary: Approve (creates a regression plan) or reject a proposed recommendation
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/RecId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [approve, reject] }
+                plan_name: { type: string, maxLength: 120 }
+                case_ids: { type: array, items: { type: string }, description: Optional subset of the recommended cases }
+                note: { type: string, maxLength: 2000 }
+      responses:
+        '200': { $ref: '#/components/responses/QaObject' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/qa/projects/{projectId}/releases:
+    get:
+      tags: [QA]
+      summary: List release candidates
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+        - { name: status, in: query, schema: { type: string, enum: [not_assessed, in_progress, blocked, ready_for_approval, approved, rejected] } }
+        - { $ref: '#/components/parameters/Limit100' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200': { $ref: '#/components/responses/QaPage' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    post:
+      tags: [QA]
+      summary: Create a release candidate
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+      requestBody: { $ref: '#/components/requestBodies/QaRelease' }
+      responses:
+        '201': { $ref: '#/components/responses/QaObject' }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/qa/projects/{projectId}/releases/{rcId}:
+    get:
+      tags: [QA]
+      summary: Release candidate with its latest assessment and approvals
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/RcId' }]
+      responses:
+        '200': { $ref: '#/components/responses/QaObject' }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [QA]
+      summary: Update a release candidate
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/RcId' }]
+      requestBody: { $ref: '#/components/requestBodies/QaRelease' }
+      responses:
+        '200': { $ref: '#/components/responses/QaObject' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/qa/projects/{projectId}/releases/{rcId}/assess:
+    post:
+      tags: [QA]
+      summary: Evaluate the gates now and store an assessment
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/RcId' }]
+      responses:
+        '200': { $ref: '#/components/responses/QaObject' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /v1/qa/projects/{projectId}/releases/{rcId}/assessments:
+    get:
+      tags: [QA]
+      summary: Assessment history of a release candidate
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/RcId' }]
+      responses:
+        '200': { $ref: '#/components/responses/QaItems' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/qa/projects/{projectId}/releases/{rcId}/decision:
+    post:
+      tags: [QA]
+      summary: Approve or reject a release candidate (approval needs a ready_for_approval assessment)
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/RcId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [approve, reject] }
+                notes: { type: string, maxLength: 2000 }
+      responses:
+        '200': { $ref: '#/components/responses/QaObject' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/notifications:
+    get:
+      tags: [Notifications]
+      summary: Notifications inbox (computed on request from current warnings, minus dismissed ones)
+      responses:
+        '200':
+          description: Notifications
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { const: true }
+                  data:
+                    type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          allOf:
+                            - { $ref: '#/components/schemas/Warning' }
+                            - { type: object, properties: { notification_id: { type: string, pattern: '^ntf_[0-9a-f]{24}$' } } }
+                      count: { type: integer }
+                      dismissed_count: { type: integer }
+  /v1/notifications/{notificationId}/dismiss:
+    post:
+      tags: [Notifications]
+      summary: Dismiss a notification for the account (hidden while the same condition persists, up to 90 days)
+      parameters:
+        - { name: notificationId, in: path, required: true, schema: { type: string, pattern: '^ntf_[0-9a-f]{24}$' } }
+      responses:
+        '200':
+          description: Dismissed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { const: true }
+                  data: { type: object, properties: { notification_id: { type: string }, dismissed: { const: true } } }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/realtime/ticket:
+    post:
+      tags: [Realtime]
+      summary: Single-use WebSocket ticket (valid 60 s)
+      description: |
+        Open `wss://<RealtimeUrl>?ticket=<ticket>`. The connection receives hints only:
+        `{"type": "changed", "topics": [...], "at": "<ISO-8601>"}` with topics from `activity`, `agents`,
+        `messages`, `projects`, `github`, `qa`, `notifications`, `dashboard`, `account`; the browser then re-fetches
+        the affected data through this API. At most 50 connections per account (`$connect` answers 429 beyond that).
+      responses:
+        '201':
+          description: Ticket
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { const: true }
+                  data: { type: object, properties: { ticket: { type: string }, expires_in: { type: integer, example: 60 } } }
+  /v1/projects/{projectId}/work/settings:
+    get:
+      tags: [Tasks]
+      summary: Project workflow policy (defaults with version 1 when never saved)
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+      responses:
+        '200': { $ref: '#/components/responses/WorkSettingsResult' }
+        '404': { $ref: '#/components/responses/Error' }
+    put:
+      tags: [Tasks]
+      summary: Update the workflow policy (may only remove default edges or relax completion; audited)
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WorkSettingsInput' }
+      responses:
+        '200': { $ref: '#/components/responses/WorkSettingsResult' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/projects/{projectId}/tasks:
+    get:
+      tags: [Tasks]
+      summary: List tasks of a project (bounded, filtered and sorted server-side)
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+        - { name: status, in: query, description: Comma list of task statuses, schema: { type: string } }
+        - { name: type, in: query, schema: { $ref: '#/components/schemas/TaskType' } }
+        - { name: priority, in: query, schema: { $ref: '#/components/schemas/TaskPriority' } }
+        - { name: assigned_agent_id, in: query, schema: { type: string } }
+        - { name: assigned_agent_group, in: query, schema: { type: string } }
+        - { name: assigned_developer, in: query, schema: { type: string } }
+        - { name: subsystem, in: query, schema: { type: string } }
+        - { name: component, in: query, schema: { type: string } }
+        - { name: milestone_id, in: query, schema: { type: string } }
+        - { name: repository, in: query, description: owner/name, schema: { type: string } }
+        - { name: label, in: query, schema: { type: string } }
+        - { name: requirement_id, in: query, schema: { type: string } }
+        - { name: parent_task_id, in: query, schema: { type: string } }
+        - { name: blocked, in: query, description: 'true: blocked status or unsatisfied gating prerequisites', schema: { type: string, enum: ['true'] } }
+        - { name: include_archived, in: query, schema: { type: string, enum: ['true'] } }
+        - { name: q, in: query, description: Substring of title, key or description, schema: { type: string, maxLength: 200 } }
+        - { name: sort, in: query, description: 'priority, updated_at, created_at, due_date, number or status; prefix - for descending', schema: { type: string, pattern: '^-?(priority|updated_at|created_at|due_date|number|status)$', default: -updated_at } }
+        - { $ref: '#/components/parameters/Limit100' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200': { $ref: '#/components/responses/WorkPage' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    post:
+      tags: [Tasks]
+      summary: Create a task (key TASK-<n>)
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+      requestBody: { $ref: '#/components/requestBodies/TaskInput' }
+      responses:
+        '201': { $ref: '#/components/responses/TaskResult' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/projects/{projectId}/tasks/bulk:
+    post:
+      tags: [Tasks]
+      summary: Bulk operation on up to 100 tasks (each validated separately; per-task results)
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [task_ids, action]
+              properties:
+                task_ids: { type: array, minItems: 1, maxItems: 100, items: { type: string, pattern: '^tsk_[0-9a-z]{26}$' } }
+                action: { type: string, enum: [transition, assign, set_priority, set_milestone, add_labels, remove_labels, archive] }
+                to: { $ref: '#/components/schemas/TaskStatus' }
+                reason: { type: string }
+                override: { type: boolean }
+                assigned_developer: { type: [string, 'null'] }
+                assigned_agent_id: { type: [string, 'null'] }
+                assigned_agent_group: { type: [string, 'null'] }
+                priority: { $ref: '#/components/schemas/TaskPriority' }
+                milestone_id: { type: [string, 'null'] }
+                labels: { type: array, maxItems: 20, items: { type: string } }
+      responses:
+        '200':
+          description: Per-task results
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { const: true }
+                  data:
+                    type: object
+                    properties:
+                      results: { type: array, items: { type: object, properties: { task_id: { type: string }, ok: { type: boolean }, error: { type: object, properties: { code: { type: string }, message: { type: string } } } } } }
+                      succeeded: { type: integer }
+                      failed: { type: integer }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/projects/{projectId}/tasks/{taskId}:
+    get:
+      tags: [Tasks]
+      summary: Task detail (subtasks, dependencies, blocked_by, allowed_transitions, requirements, milestone)
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/TaskId' }]
+      responses:
+        '200': { $ref: '#/components/responses/TaskResult' }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [Tasks]
+      summary: Edit task fields and link lists (expected_version; null clears an optional field)
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/TaskId' }]
+      requestBody: { $ref: '#/components/requestBodies/TaskInput' }
+      responses:
+        '200': { $ref: '#/components/responses/TaskResult' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/projects/{projectId}/tasks/{taskId}/transition:
+    post:
+      tags: [Tasks]
+      summary: Change the task status through the workflow
+      description: |
+        `409 invalid_transition` (not an allowed edge), `403 user_action_required` (verified/completed by a non-user),
+        `409 dependencies_incomplete` (unless `override` with a `reason` and the policy allows overrides; audited),
+        `409 acceptance_criteria_required` / `acceptance_criteria_unmet`, `422` when `blocked` has no reason.
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/TaskId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [to]
+              properties:
+                to: { $ref: '#/components/schemas/TaskStatus' }
+                reason: { type: string, maxLength: 2000 }
+                override: { type: boolean, default: false }
+                expected_version: { type: integer }
+      responses:
+        '200': { $ref: '#/components/responses/TaskResult' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/projects/{projectId}/tasks/{taskId}/duplicate:
+    post:
+      tags: [Tasks]
+      summary: Duplicate a task's content (no history, assignments, links or external references)
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/TaskId' }]
+      responses:
+        '201': { $ref: '#/components/responses/TaskResult' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/projects/{projectId}/tasks/{taskId}/history:
+    get:
+      tags: [Tasks]
+      summary: Task history, newest first (transitions, field changes, links, overrides)
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+        - { $ref: '#/components/parameters/TaskId' }
+        - { $ref: '#/components/parameters/Limit100' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200': { $ref: '#/components/responses/WorkPage' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/projects/{projectId}/tasks/{taskId}/comments:
+    get:
+      tags: [Tasks]
+      summary: Task comments, oldest first
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+        - { $ref: '#/components/parameters/TaskId' }
+        - { $ref: '#/components/parameters/Limit100' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200': { $ref: '#/components/responses/WorkPage' }
+        '404': { $ref: '#/components/responses/Error' }
+    post:
+      tags: [Tasks]
+      summary: Add a plain-text comment
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/TaskId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [body]
+              properties:
+                body: { type: string, minLength: 1, maxLength: 10000 }
+                attachments: { type: array, description: QA evidence references, items: { type: object } }
+      responses:
+        '201': { $ref: '#/components/responses/WorkObject' }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/tasks:
+    get:
+      tags: [Tasks]
+      summary: Tasks across the account's projects (bounded)
+      parameters:
+        - { name: assigned_agent_id, in: query, schema: { type: string } }
+        - { name: assigned_developer, in: query, schema: { type: string } }
+        - { name: status, in: query, description: Comma list of statuses, schema: { type: string } }
+        - { name: project_id, in: query, schema: { type: string, pattern: '^prj_[0-9a-z]{26}$' } }
+        - { $ref: '#/components/parameters/Limit100' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200': { $ref: '#/components/responses/WorkPage' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/projects/{projectId}/tasks/{taskId}/dependencies:
+    get:
+      tags: [Tasks]
+      summary: Prerequisites and dependents of a task (with satisfied and cross_project)
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/TaskId' }]
+      responses:
+        '200': { $ref: '#/components/responses/WorkObject' }
+        '404': { $ref: '#/components/responses/Error' }
+    post:
+      tags: [Tasks]
+      summary: Add a dependency (the given task becomes a prerequisite of this task)
+      description: '`409 dependency_cycle` (details carry the cycle path), `dependency_exists`, `dependency_limit_reached`, `dependency_graph_too_large`.'
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/TaskId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [task_id]
+              properties:
+                task_id: { type: string, pattern: '^tsk_[0-9a-z]{26}$', description: Prerequisite task }
+                project_id: { type: string, pattern: '^prj_[0-9a-z]{26}$', description: Prerequisite's project (same account); default this project }
+                type: { type: string, enum: [prerequisite, blocks, related], default: prerequisite }
+      responses:
+        '201': { $ref: '#/components/responses/WorkObject' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/projects/{projectId}/tasks/{taskId}/dependencies/{prerequisiteTaskId}:
+    delete:
+      tags: [Tasks]
+      summary: Remove a dependency (both stored directions)
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+        - { $ref: '#/components/parameters/TaskId' }
+        - { name: prerequisiteTaskId, in: path, required: true, schema: { type: string, pattern: '^tsk_[0-9a-z]{26}$' } }
+      responses:
+        '200': { $ref: '#/components/responses/Deleted' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/projects/{projectId}/dependency-graph:
+    get:
+      tags: [Tasks]
+      summary: 'Dependency graph: nodes, edges (from prerequisite to dependent, satisfied), truncated'
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+      responses:
+        '200': { $ref: '#/components/responses/WorkObject' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/projects/{projectId}/task-views:
+    get:
+      tags: [Tasks]
+      summary: Saved task views of the project
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+      responses:
+        '200': { $ref: '#/components/responses/WorkItems' }
+        '404': { $ref: '#/components/responses/Error' }
+    post:
+      tags: [Tasks]
+      summary: Save a view (filters, sort and layout only; at most 50 per project)
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+                filters: { type: object, description: Same keys as the task list filters }
+                sort: { type: string }
+                layout: { type: string, enum: [list, board], default: list }
+      responses:
+        '201': { $ref: '#/components/responses/WorkObject' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/projects/{projectId}/task-views/{viewId}:
+    delete:
+      tags: [Tasks]
+      summary: Delete a saved view
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+        - { name: viewId, in: path, required: true, schema: { type: string, pattern: '^tvw_[0-9a-z]{26}$' } }
+      responses:
+        '200': { $ref: '#/components/responses/Deleted' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/projects/{projectId}/requirements:
+    get:
+      tags: [Requirements]
+      summary: List requirements
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+        - { name: status, in: query, description: Comma list of requirement statuses, schema: { type: string } }
+        - { name: type, in: query, schema: { $ref: '#/components/schemas/RequirementType' } }
+        - { name: priority, in: query, schema: { type: string, enum: [critical, high, medium, low] } }
+        - { name: q, in: query, schema: { type: string, maxLength: 200 } }
+        - { $ref: '#/components/parameters/Limit100' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200': { $ref: '#/components/responses/WorkPage' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    post:
+      tags: [Requirements]
+      summary: Create a requirement (REQ-<n>, version 1 snapshot)
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+      requestBody: { $ref: '#/components/requestBodies/RequirementInput' }
+      responses:
+        '201': { $ref: '#/components/responses/RequirementResult' }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/projects/{projectId}/requirements/{requirementId}:
+    get:
+      tags: [Requirements]
+      summary: Requirement with linked tasks, test cases and defects
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/RequirementId' }]
+      responses:
+        '200': { $ref: '#/components/responses/RequirementResult' }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [Requirements]
+      summary: Update a requirement (content changes create a new immutable version)
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/RequirementId' }]
+      requestBody: { $ref: '#/components/requestBodies/RequirementInput' }
+      responses:
+        '200': { $ref: '#/components/responses/RequirementResult' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/projects/{projectId}/requirements/{requirementId}/transition:
+    post:
+      tags: [Requirements]
+      summary: Change the requirement status (verified needs verified tasks and passing linked tests)
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/RequirementId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [to]
+              properties:
+                to: { $ref: '#/components/schemas/RequirementStatus' }
+                reason: { type: string, maxLength: 1000 }
+                expected_version: { type: integer }
+      responses:
+        '200': { $ref: '#/components/responses/RequirementResult' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/projects/{projectId}/requirements/{requirementId}/versions:
+    get:
+      tags: [Requirements]
+      summary: Immutable versions of a requirement
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/RequirementId' }]
+      responses:
+        '200': { $ref: '#/components/responses/WorkItems' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/projects/{projectId}/requirements/{requirementId}/versions/{version}:
+    get:
+      tags: [Requirements]
+      summary: One requirement version
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+        - { $ref: '#/components/parameters/RequirementId' }
+        - { name: version, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200': { $ref: '#/components/responses/WorkObject' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/projects/{projectId}/requirements/{requirementId}/traceability:
+    get:
+      tags: [Requirements]
+      summary: Requirement → tasks → pull requests → automated → manual QA → verdict with explanation (read-only)
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/RequirementId' }]
+      responses:
+        '200': { $ref: '#/components/responses/TraceabilityResult' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/projects/{projectId}/traceability:
+    get:
+      tags: [Requirements]
+      summary: Traceability matrix of the project (up to 500 requirements)
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+        - { name: include_archived, in: query, schema: { type: string, enum: ['true'] } }
+      responses:
+        '200':
+          description: Matrix
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { const: true }
+                  data: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/Traceability' } }, truncated: { type: boolean } } }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/projects/{projectId}/milestones:
+    get:
+      tags: [Milestones]
+      summary: Milestones with progress (target date first, undated last)
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+        - { name: status, in: query, description: 'Comma list: planned, active, completed, cancelled', schema: { type: string } }
+        - { name: q, in: query, schema: { type: string, maxLength: 200 } }
+        - { $ref: '#/components/parameters/Limit100' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200': { $ref: '#/components/responses/WorkPage' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    post:
+      tags: [Milestones]
+      summary: Create a milestone (MS-<n>)
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+      requestBody: { $ref: '#/components/requestBodies/MilestoneInput' }
+      responses:
+        '201': { $ref: '#/components/responses/MilestoneResult' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/projects/{projectId}/milestones/{milestoneId}:
+    get:
+      tags: [Milestones]
+      summary: Milestone with explainable progress
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/MilestoneId' }]
+      responses:
+        '200': { $ref: '#/components/responses/MilestoneResult' }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [Milestones]
+      summary: Update a milestone (expected_version; depends_on cycles are 409 dependency_cycle)
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/MilestoneId' }]
+      requestBody: { $ref: '#/components/requestBodies/MilestoneInput' }
+      responses:
+        '200': { $ref: '#/components/responses/MilestoneResult' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/projects/{projectId}/work/overview:
+    get:
+      tags: [Tasks]
+      summary: Task dashboard of a project (status counts, sync failures, requirement coverage, milestones)
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+      responses:
+        '200': { $ref: '#/components/responses/WorkObject' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/work/overview:
+    get:
+      tags: [Tasks]
+      summary: Task dashboard across the account's projects (bounded; projects_included, truncated)
+      responses:
+        '200': { $ref: '#/components/responses/WorkObject' }
+  /v1/qa/projects/{projectId}/defects/{defectId}/corrective-task:
+    post:
+      tags: [Tasks]
+      summary: Create the corrective task of a defect (exactly one per defect)
+      description: '`201` with `created: true` for a new task, `200` with `created: false` when the defect already has one; `409 corrective_task_in_progress` while a concurrent request is creating it.'
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/DefectId' }]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                priority: { $ref: '#/components/schemas/TaskPriority' }
+                assigned_agent_id: { type: string }
+                assigned_developer: { type: string }
+                milestone_id: { type: string }
+                acceptance_criteria: { type: array, maxItems: 20, items: { type: string, maxLength: 2000 }, description: Extra criteria besides "Defect DEF-n retest passes" }
+      responses:
+        '200': { $ref: '#/components/responses/CorrectiveTaskResult' }
+        '201': { $ref: '#/components/responses/CorrectiveTaskResult' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/projects/{projectId}/tasks/{taskId}/retest:
+    get:
+      tags: [Tasks]
+      summary: Retest recommendation for the task's linked defects (never closes or verifies)
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/TaskId' }]
+      responses:
+        '200': { $ref: '#/components/responses/RetestResult' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/projects/{projectId}/tasks/{taskId}/request-retest:
+    post:
+      tags: [Tasks]
+      summary: Move the linked defects to ready_for_retest (explicit user request)
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/TaskId' }]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, properties: { note: { type: string, maxLength: 2000 } } }
+      responses:
+        '200': { $ref: '#/components/responses/RetestResult' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /v1/projects/{projectId}/tasks/{taskId}/github:
+    get:
+      tags: [Tasks]
+      summary: Linked and detected pull requests, commits, branches and issues (read-only, synchronized data)
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/TaskId' }]
+      responses:
+        '200': { $ref: '#/components/responses/WorkObject' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/projects/{projectId}/tasks/{taskId}/github-issue-draft:
+    get:
+      tags: [Tasks]
+      summary: Copyable GitHub issue draft and new-issue link (nothing is written to GitHub)
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/TaskId' }]
+      responses:
+        '200':
+          description: Draft
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { const: true }
+                  data:
+                    type: object
+                    properties:
+                      title: { type: string }
+                      body: { type: string }
+                      labels: { type: array, items: { type: string } }
+                      repository: { type: [string, 'null'] }
+                      new_issue_url: { type: [string, 'null'], format: uri }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/integrations:
+    get:
+      tags: [Integrations]
+      summary: Integration connections of the account (never any credential)
+      responses:
+        '200':
+          description: Connections
+          content:
+            application/json:
+              schema: { type: object, properties: { success: { const: true }, data: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/IntegrationConnection' } } } } } }
+  /v1/integrations/trello:
+    post:
+      tags: [Integrations]
+      summary: Connect Trello (verify the credentials, discover capabilities, store them in Secrets Manager)
+      description: Writes are disabled on a new connection. Credentials are never returned.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, api_key, token]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+                api_key: { type: string, pattern: '^[A-Za-z0-9_-]{16,512}$', writeOnly: true }
+                token: { type: string, pattern: '^[A-Za-z0-9_-]{16,512}$', writeOnly: true }
+                app_secret: { type: string, pattern: '^[A-Za-z0-9_-]{16,512}$', writeOnly: true, description: Needed for webhook signatures }
+      responses:
+        '201': { $ref: '#/components/responses/ConnectionResult' }
+        '400': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+        '503': { description: 'provider_rate_limited (Retry-After header)' }
+  /v1/integrations/{connectionId}:
+    get:
+      tags: [Integrations]
+      summary: One connection
+      parameters: [{ $ref: '#/components/parameters/ConnectionId' }]
+      responses:
+        '200': { $ref: '#/components/responses/ConnectionResult' }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [Integrations]
+      summary: Rename, enable/disable writes, grant write permissions, toggle auto-sync (audited)
+      parameters: [{ $ref: '#/components/parameters/ConnectionId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                name: { type: string, maxLength: 100 }
+                write_enabled: { type: boolean }
+                write_permissions: { type: array, items: { $ref: '#/components/schemas/WriteCapability' }, description: Must be a subset of the discovered capabilities }
+                auto_sync: { type: boolean }
+                expected_version: { type: integer }
+      responses:
+        '200': { $ref: '#/components/responses/ConnectionResult' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/integrations/{connectionId}/credentials:
+    post:
+      tags: [Integrations]
+      summary: Rotate credentials (verified first; same external account required)
+      parameters: [{ $ref: '#/components/parameters/ConnectionId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token]
+              properties:
+                token: { type: string, writeOnly: true }
+                api_key: { type: string, writeOnly: true }
+                app_secret: { type: string, writeOnly: true }
+      responses:
+        '200': { $ref: '#/components/responses/ConnectionResult' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/integrations/{connectionId}/disconnect:
+    post:
+      tags: [Integrations]
+      summary: Disconnect (remove our webhooks, disable writes and sync, schedule secret deletion; tasks are kept)
+      parameters: [{ $ref: '#/components/parameters/ConnectionId' }]
+      responses:
+        '200': { $ref: '#/components/responses/ConnectionResult' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/integrations/{connectionId}/containers:
+    get:
+      tags: [Integrations]
+      summary: External containers (Trello boards) the credentials can read, with bound project
+      parameters: [{ $ref: '#/components/parameters/ConnectionId' }]
+      responses:
+        '200': { $ref: '#/components/responses/WorkItems' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /v1/integrations/{connectionId}/containers/{containerId}:
+    get:
+      tags: [Integrations]
+      summary: Board detail (lists, labels, members, custom fields)
+      parameters:
+        - { $ref: '#/components/parameters/ConnectionId' }
+        - { name: containerId, in: path, required: true, schema: { type: string, pattern: '^[A-Za-z0-9_.:/-]{1,128}$' } }
+      responses:
+        '200': { $ref: '#/components/responses/WorkObject' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /v1/integrations/{connectionId}/bindings:
+    get:
+      tags: [Integrations]
+      summary: Board bindings of a connection
+      parameters: [{ $ref: '#/components/parameters/ConnectionId' }]
+      responses:
+        '200':
+          description: Bindings
+          content:
+            application/json:
+              schema: { type: object, properties: { success: { const: true }, data: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/IntegrationBinding' } } } } } }
+        '404': { $ref: '#/components/responses/Error' }
+    post:
+      tags: [Integrations]
+      summary: Bind a board to a project (registers a webhook when possible and queues the initial import)
+      parameters: [{ $ref: '#/components/parameters/ConnectionId' }]
+      requestBody: { $ref: '#/components/requestBodies/BindingInput' }
+      responses:
+        '201': { $ref: '#/components/responses/BindingResult' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/integrations/{connectionId}/bindings/{bindingId}:
+    get:
+      tags: [Integrations]
+      summary: One binding
+      parameters: [{ $ref: '#/components/parameters/ConnectionId' }, { $ref: '#/components/parameters/BindingId' }]
+      responses:
+        '200': { $ref: '#/components/responses/BindingResult' }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [Integrations]
+      summary: Update mappings, field ownership and status policy (audited)
+      parameters: [{ $ref: '#/components/parameters/ConnectionId' }, { $ref: '#/components/parameters/BindingId' }]
+      requestBody: { $ref: '#/components/requestBodies/BindingInput' }
+      responses:
+        '200': { $ref: '#/components/responses/BindingResult' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [Integrations]
+      summary: Unbind (removes our webhook and the mapping; never deletes external data or tasks)
+      parameters: [{ $ref: '#/components/parameters/ConnectionId' }, { $ref: '#/components/parameters/BindingId' }]
+      responses:
+        '200': { $ref: '#/components/responses/Deleted' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/integrations/{connectionId}/bindings/{bindingId}/sync:
+    post:
+      tags: [Integrations]
+      summary: Queue a manual synchronization of the binding
+      parameters: [{ $ref: '#/components/parameters/ConnectionId' }, { $ref: '#/components/parameters/BindingId' }]
+      responses:
+        '202':
+          description: Queued sync run
+          content:
+            application/json:
+              schema: { type: object, properties: { success: { const: true }, data: { $ref: '#/components/schemas/SyncRun' } } }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /v1/integrations/{connectionId}/sync-runs:
+    get:
+      tags: [Integrations]
+      summary: Synchronization runs, newest first (kept 90 days)
+      parameters:
+        - { $ref: '#/components/parameters/ConnectionId' }
+        - { name: binding_id, in: query, schema: { type: string, pattern: '^bnd_[0-9a-z]{26}$' } }
+        - { $ref: '#/components/parameters/Limit100' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200':
+          description: Page of runs
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { const: true }
+                  data: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/SyncRun' } } } }
+                  pagination: { $ref: '#/components/schemas/Pagination' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/integrations/conflicts:
+    get:
+      tags: [Integrations]
+      summary: Synchronization conflicts
+      parameters:
+        - { name: project_id, in: query, schema: { type: string, pattern: '^prj_[0-9a-z]{26}$' } }
+        - { name: status, in: query, schema: { type: string, enum: [open, resolved] } }
+        - { $ref: '#/components/parameters/Limit100' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200':
+          description: Page of conflicts
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { const: true }
+                  data: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/SyncConflict' } } } }
+                  pagination: { $ref: '#/components/schemas/Pagination' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/integrations/conflicts/{conflictId}/resolve:
+    post:
+      tags: [Integrations]
+      summary: Resolve a conflict (audited)
+      parameters:
+        - { name: conflictId, in: path, required: true, schema: { type: string, pattern: '^cfl_[0-9a-z]{26}$' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [resolution]
+              properties:
+                resolution: { type: string, enum: [keep_midnight_labs, keep_external, dismiss] }
+                expected_version: { type: integer }
+      responses:
+        '200':
+          description: Resolved conflict
+          content:
+            application/json:
+              schema: { type: object, properties: { success: { const: true }, data: { $ref: '#/components/schemas/SyncConflict' } } }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/projects/{projectId}/tasks/{taskId}/external-actions:
+    post:
+      tags: [Integrations]
+      summary: Authorized write to the external system for a task (disabled by default)
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/TaskId' }]
+      requestBody: { $ref: '#/components/requestBodies/ExternalAction' }
+      responses:
+        '200': { $ref: '#/components/responses/ExternalActionResult' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/qa/projects/{projectId}/defects/{defectId}/external-actions:
+    post:
+      tags: [Integrations]
+      summary: Authorized write to the external system for a QA defect (disabled by default)
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/DefectId' }]
+      requestBody: { $ref: '#/components/requestBodies/ExternalAction' }
+      responses:
+        '200': { $ref: '#/components/responses/ExternalActionResult' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/projects/{projectId}/github-issues:
+    get:
+      tags: [Integrations]
+      summary: Synchronized GitHub issues of the project's repositories with link state (read-only)
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+        - { name: repo_id, in: query, schema: { type: string, pattern: '^[0-9]{1,20}$' } }
+        - { name: state, in: query, schema: { type: string, enum: [open, closed, all], default: open } }
+        - { name: linked, in: query, schema: { type: string, enum: ['true', 'false'] } }
+        - { name: q, in: query, schema: { type: string, maxLength: 200 } }
+        - { $ref: '#/components/parameters/Limit100' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200': { $ref: '#/components/responses/WorkPage' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/projects/{projectId}/tasks/import/github-issues:
+    post:
+      tags: [Integrations]
+      summary: Import GitHub issues as tasks (deduplicated per project)
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [repo_id, numbers]
+              properties:
+                repo_id: { type: [integer, string], description: GitHub repository id of a project repository }
+                numbers: { type: array, minItems: 1, maxItems: 50, items: { type: integer, minimum: 1 } }
+      responses:
+        '200':
+          description: Import result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { const: true }
+                  data:
+                    type: object
+                    properties:
+                      created: { type: array, items: { type: object, properties: { number: { type: integer }, task_id: { type: string }, key: { type: string } } } }
+                      existing: { type: array, items: { type: object, properties: { number: { type: integer }, task_id: { type: string }, key: { type: string } } } }
+                      skipped: { type: array, items: { type: object, properties: { number: { type: integer }, reason: { type: string, enum: [not_found, import_in_progress] } } } }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/integrations/trello/webhooks/{connectionId}:
+    head:
+      tags: [Integrations]
+      summary: Trello webhook verification (Trello sends HEAD when a webhook is created)
+      security: []
+      parameters: [{ $ref: '#/components/parameters/ConnectionId' }]
+      responses:
+        '200': { description: Known connection }
+        '404': { description: Unknown or malformed connection id }
+        '410': { description: Disconnected connection (Trello deletes the webhook) }
+    post:
+      tags: [Integrations]
+      summary: Trello webhook receiver (public; authenticated by X-Trello-Webhook)
+      description: |
+        No Cognito token. `X-Trello-Webhook` must equal base64(HMAC-SHA1(application secret, raw body + callback URL)),
+        computed with the connection's own secret and the exact callback URL registered for the webhook, compared in
+        constant time before the body is parsed. Valid deliveries are reduced to identifiers and queued; the card is
+        re-read from Trello. Payloads and headers are never stored or logged. Body limit 1 MiB.
+      security: []
+      parameters:
+        - { $ref: '#/components/parameters/ConnectionId' }
+        - { name: X-Trello-Webhook, in: header, required: true, description: 'base64(HMAC-SHA1(app_secret, body + callbackURL))', schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, description: 'Trello webhook payload: {action: {id, type, date, data, idMemberCreator}, model: {...}}' }
+      responses:
+        '200':
+          description: Accepted (queued) or ignored (inactive connection, unsupported payload)
+          content:
+            application/json:
+              schema: { type: object, properties: { success: { const: true }, status: { type: string, enum: [accepted, ignored] } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '410': { description: Disconnected connection (Trello deletes the webhook) }
+        '413': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
 components:
   securitySchemes:
     apiKey:
@@ -663,6 +2526,21 @@ components:
     ProjectId: { name: projectId, in: path, required: true, schema: { type: string, pattern: '^prj_[0-9a-z]{26}$' } }
     RepoId: { name: repoId, in: path, required: true, description: GitHub repository id, schema: { type: string, pattern: '^[0-9]{1,20}$' } }
     InstallationId: { name: installationId, in: path, required: true, schema: { type: string, pattern: '^[0-9]{1,20}$' } }
+    IdempotencyKey: { name: Idempotency-Key, in: header, required: false, description: 'Optional (1-128 chars). Retries with the same key within 24 h return the original id with "duplicate": true.', schema: { type: string, minLength: 1, maxLength: 128 } }
+    PlanId: { name: planId, in: path, required: true, schema: { type: string, pattern: '^tpl_[0-9a-z]{26}$' } }
+    CaseId: { name: caseId, in: path, required: true, schema: { type: string, pattern: '^tc_[0-9a-z]{26}$' } }
+    RunId: { name: runId, in: path, required: true, schema: { type: string, pattern: '^trn_[0-9a-z]{26}$' } }
+    DefectId: { name: defectId, in: path, required: true, schema: { type: string, pattern: '^def_[0-9a-z]{26}$' } }
+    EvidenceId: { name: evidenceId, in: path, required: true, schema: { type: string, pattern: '^evd_[0-9a-z]{26}$' } }
+    ReportId: { name: reportId, in: path, required: true, schema: { type: string, pattern: '^aqr_[0-9a-z]{26}$' } }
+    RuleId: { name: ruleId, in: path, required: true, schema: { type: string, pattern: '^rrl_[0-9a-z]{26}$' } }
+    RecId: { name: recId, in: path, required: true, schema: { type: string, pattern: '^rrc_[0-9a-z]{26}$' } }
+    RcId: { name: rcId, in: path, required: true, schema: { type: string, pattern: '^rc_[0-9a-z]{26}$' } }
+    TaskId: { name: taskId, in: path, required: true, schema: { type: string, pattern: '^tsk_[0-9a-z]{26}$' } }
+    RequirementId: { name: requirementId, in: path, required: true, schema: { type: string, pattern: '^req_[0-9a-z]{26}$' } }
+    MilestoneId: { name: milestoneId, in: path, required: true, schema: { type: string, pattern: '^ms_[0-9a-z]{26}$' } }
+    ConnectionId: { name: connectionId, in: path, required: true, schema: { type: string, pattern: '^int_[0-9a-z]{26}$' } }
+    BindingId: { name: bindingId, in: path, required: true, schema: { type: string, pattern: '^bnd_[0-9a-z]{26}$' } }
   responses:
     Error:
       description: Error
@@ -699,6 +2577,356 @@ components:
       content:
         application/json:
           schema: { type: object, properties: { success: { const: true }, data: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/Repository' } } } } } }
+    QaObject:
+      description: QA entity (field names as in frontend/src/types/qa.ts)
+      content:
+        application/json:
+          schema: { type: object, properties: { success: { const: true }, data: { type: object } } }
+    QaItems:
+      description: List
+      content:
+        application/json:
+          schema: { type: object, properties: { success: { const: true }, data: { type: object, properties: { items: { type: array, items: { type: object } } } } } }
+    QaPage:
+      description: Page of items
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              success: { const: true }
+              data: { type: object, properties: { items: { type: array, items: { type: object } } } }
+              pagination: { $ref: '#/components/schemas/Pagination' }
+    WorkObject:
+      description: Task Manager or integration entity (field names as in frontend/src/types/work.ts and integrations.ts)
+      content:
+        application/json:
+          schema: { type: object, properties: { success: { const: true }, data: { type: object } } }
+    WorkItems:
+      description: List
+      content:
+        application/json:
+          schema: { type: object, properties: { success: { const: true }, data: { type: object, properties: { items: { type: array, items: { type: object } } } } } }
+    WorkPage:
+      description: Page of items
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              success: { const: true }
+              data: { type: object, properties: { items: { type: array, items: { type: object } }, truncated: { type: boolean } } }
+              pagination: { $ref: '#/components/schemas/Pagination' }
+    Deleted:
+      description: Deleted
+      content:
+        application/json:
+          schema: { type: object, properties: { success: { const: true }, data: { type: object, properties: { deleted: { const: true } } } } }
+    WorkSettingsResult:
+      description: Workflow policy
+      content:
+        application/json:
+          schema: { type: object, properties: { success: { const: true }, data: { $ref: '#/components/schemas/WorkSettings' } } }
+    TaskResult:
+      description: Task (detail adds subtasks, dependencies, blocked_by, allowed_transitions, requirements, milestone)
+      content:
+        application/json:
+          schema: { type: object, properties: { success: { const: true }, data: { $ref: '#/components/schemas/Task' } } }
+    RequirementResult:
+      description: Requirement (detail adds tasks, test_cases, defects, allowed_transitions, history)
+      content:
+        application/json:
+          schema: { type: object, properties: { success: { const: true }, data: { $ref: '#/components/schemas/Requirement' } } }
+    MilestoneResult:
+      description: Milestone with progress, tasks, requirements and dependencies
+      content:
+        application/json:
+          schema: { type: object, properties: { success: { const: true }, data: { $ref: '#/components/schemas/Milestone' } } }
+    TraceabilityResult:
+      description: Traceability of one requirement
+      content:
+        application/json:
+          schema: { type: object, properties: { success: { const: true }, data: { $ref: '#/components/schemas/Traceability' } } }
+    CorrectiveTaskResult:
+      description: The defect's corrective task
+      content:
+        application/json:
+          schema: { type: object, properties: { success: { const: true }, data: { type: object, properties: { task: { $ref: '#/components/schemas/Task' }, created: { type: boolean } } } } }
+    RetestResult:
+      description: Retest recommendation (request-retest adds moved and skipped)
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              success: { const: true }
+              data:
+                type: object
+                properties:
+                  recommend: { type: boolean }
+                  reasons: { type: array, items: { type: string } }
+                  defects: { type: array, items: { type: object, properties: { defect_id: { type: string }, key: { type: string }, status: { type: string }, can_move: { type: boolean } } } }
+                  moved: { type: array, items: { type: object } }
+                  skipped: { type: array, items: { type: object } }
+    ConnectionResult:
+      description: Integration connection (never any credential)
+      content:
+        application/json:
+          schema: { type: object, properties: { success: { const: true }, data: { $ref: '#/components/schemas/IntegrationConnection' } } }
+    BindingResult:
+      description: Board binding
+      content:
+        application/json:
+          schema: { type: object, properties: { success: { const: true }, data: { $ref: '#/components/schemas/IntegrationBinding' } } }
+    ExternalActionResult:
+      description: Completed external write
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              success: { const: true }
+              data: { type: object, properties: { action: { type: string }, external_id: { type: string }, url: { type: [string, 'null'] }, status: { const: done } } }
+  requestBodies:
+    QaPlan:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            description: '`name` is required on create. On PATCH, `null` clears an optional field.'
+            properties:
+              name: { type: string }
+              description: { type: string }
+              subsystem: { type: string }
+              feature: { type: string }
+              priority: { $ref: '#/components/schemas/QaPriority' }
+              owner: { type: string }
+              assigned_testers: { type: array, items: { type: string } }
+              target_release: { type: string }
+              repository: { type: string }
+              target_branch: { type: string }
+              environment: { $ref: '#/components/schemas/QaEnvironment' }
+              prerequisites: { type: string }
+              acceptance_criteria: { type: string }
+              status: { type: string, enum: [draft, ready, in_progress, blocked, completed, archived] }
+              metadata: { $ref: '#/components/schemas/JsonObject' }
+              case_ids: { type: array, items: { type: string } }
+              expected_version: { type: integer }
+    QaCase:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            description: '`title` is required on create. Changing a content field creates a new case version.'
+            properties:
+              title: { type: string }
+              description: { type: string }
+              preconditions: { type: string }
+              steps: { type: array, items: { type: object, additionalProperties: false, required: [instruction], properties: { instruction: { type: string, maxLength: 2000 }, expected_result: { type: string, maxLength: 2000 } } } }
+              expected_result: { type: string }
+              priority: { $ref: '#/components/schemas/QaPriority' }
+              test_type: { $ref: '#/components/schemas/QaTestType' }
+              feature: { type: string }
+              tags: { type: array, items: { type: string } }
+              estimated_minutes: { type: integer }
+              requirements: { type: array, items: { type: string } }
+              github_issues: { type: array, maxItems: 50, items: { type: string }, description: 'owner/repo#123 or GitHub issue URLs' }
+              repositories: { type: array, items: { type: string } }
+              source_paths: { type: array, items: { type: string } }
+              automated_test_id: { type: string }
+              metadata: { $ref: '#/components/schemas/JsonObject' }
+              change_note: { type: string }
+              expected_version: { type: integer }
+    QaDefect:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            description: '`title` is required on create. `status` changes follow the allowed transitions; `note` is recorded in the history.'
+            properties:
+              title: { type: string }
+              description: { type: string }
+              severity: { $ref: '#/components/schemas/QaDefectSeverity' }
+              priority: { $ref: '#/components/schemas/QaPriority' }
+              status: { type: string, enum: [open, triaged, assigned, in_development, ready_for_retest, retesting, verified, closed, reopened, deferred, duplicate] }
+              environment: { $ref: '#/components/schemas/QaEnvironment' }
+              reproduction_steps: { type: string }
+              expected_behavior: { type: string }
+              actual_behavior: { type: string }
+              affected_version: { type: string }
+              affected_commit: { type: string }
+              repository: { type: string }
+              github_issue: { type: string, description: 'owner/repo#123 or a https://github.com/.../issues/N URL' }
+              pull_requests: { type: array, maxItems: 20, items: { type: string }, description: 'owner/repo#123 or pull request URLs' }
+              assignee: { type: string }
+              resolution_notes: { type: string }
+              fix_commit: { type: string }
+              duplicate_of: { type: string }
+              evidence_ids: { type: array, items: { type: string } }
+              tags: { type: array, items: { type: string } }
+              metadata: { $ref: '#/components/schemas/JsonObject' }
+              run_id: { type: string }
+              case_id: { type: string }
+              note: { type: string }
+              expected_version: { type: integer }
+    QaRegressionRule:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            properties:
+              name: { type: string }
+              description: { type: string }
+              file_patterns: { type: array, items: { type: string }, description: 'Glob patterns (`*` within a path segment, `**` across segments)' }
+              repositories: { type: array, items: { type: string } }
+              subsystems: { type: array, items: { type: string } }
+              features: { type: array, items: { type: string } }
+              tags: { type: array, items: { type: string } }
+              case_ids: { type: array, items: { type: string } }
+              depends_on_rule_ids: { type: array, items: { type: string } }
+              enabled: { type: boolean }
+              expected_version: { type: integer, description: PATCH only }
+    QaRelease:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            properties:
+              name: { type: string }
+              version_label: { type: string }
+              environment: { $ref: '#/components/schemas/QaEnvironment' }
+              commits: { type: array, items: { type: object, additionalProperties: false, required: [repository, commit_sha], properties: { repository: { type: string }, commit_sha: { type: string }, pull_number: { type: integer } } } }
+              gates: { type: array, items: { type: object }, description: 'Readiness gates; defaults to the project settings' }
+              notes: { type: string }
+              expected_version: { type: integer }
+    TaskInput:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            description: '`title` is required on create. On PATCH send `expected_version`; `null` clears an optional field.'
+            properties:
+              title: { type: string, minLength: 1, maxLength: 200 }
+              description: { type: [string, 'null'] }
+              acceptance_criteria: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/AcceptanceCriterion' } }
+              type: { $ref: '#/components/schemas/TaskType' }
+              subsystem: { type: [string, 'null'] }
+              component: { type: [string, 'null'] }
+              priority: { $ref: '#/components/schemas/TaskPriority' }
+              severity: { type: [string, 'null'], enum: [critical, high, medium, low, informational, null] }
+              status: { type: string, enum: [backlog, planning, ready_for_development], description: Create only }
+              assigned_developer: { type: [string, 'null'] }
+              assigned_agent_id: { type: [string, 'null'] }
+              assigned_agent_group: { type: [string, 'null'] }
+              repository: { type: [string, 'null'], description: owner/name }
+              target_branch: { type: [string, 'null'] }
+              pull_requests: { type: array, items: { type: object, properties: { repository: { type: string }, number: { type: integer } } } }
+              commits: { type: array, items: { type: object, properties: { repository: { type: string }, sha: { type: string } } } }
+              issues: { type: array, items: { type: object, properties: { repository: { type: string }, number: { type: integer } } } }
+              requirement_ids: { type: array, items: { type: string } }
+              defect_ids: { type: array, items: { type: string } }
+              test_case_ids: { type: array, items: { type: string } }
+              test_plan_ids: { type: array, items: { type: string } }
+              parent_task_id: { type: [string, 'null'] }
+              labels: { type: array, maxItems: 20, items: { type: string } }
+              estimate_hours: { type: [number, 'null'] }
+              milestone_id: { type: [string, 'null'] }
+              due_date: { type: [string, 'null'], format: date }
+              metadata: { type: object }
+              expected_version: { type: integer }
+    RequirementInput:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            description: '`title` is required on create (type and priority have defaults). Content field changes create a new version.'
+            properties:
+              title: { type: string, maxLength: 200 }
+              description: { type: string }
+              business_justification: { type: string }
+              acceptance_criteria: { type: array, maxItems: 50, items: { type: object, properties: { id: { type: string }, text: { type: string } } } }
+              type: { $ref: '#/components/schemas/RequirementType' }
+              priority: { type: string, enum: [critical, high, medium, low] }
+              test_case_ids: { type: array, maxItems: 100, items: { type: string } }
+              defect_ids: { type: array, maxItems: 100, items: { type: string } }
+              repositories: { type: array, maxItems: 20, items: { type: string } }
+              expected_version: { type: integer }
+    MilestoneInput:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            description: '`name` is required on create.'
+            properties:
+              name: { type: string, maxLength: 200 }
+              description: { type: [string, 'null'] }
+              target_date: { type: [string, 'null'], format: date }
+              status: { type: string, enum: [planned, active, completed, cancelled] }
+              requirement_ids: { type: array, maxItems: 100, items: { type: string } }
+              test_plan_ids: { type: array, maxItems: 100, items: { type: string } }
+              depends_on: { type: array, maxItems: 20, items: { type: string } }
+              completion_criteria: { type: array, maxItems: 50, items: { type: object, properties: { id: { type: string }, text: { type: string }, met: { type: boolean } } } }
+              release_candidate_id: { type: [string, 'null'] }
+              expected_version: { type: integer }
+    BindingInput:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            description: '`container_id` and `project_id` are required on create (and cannot change). Map keys are Trello list/label ids of the board.'
+            properties:
+              container_id: { type: string }
+              project_id: { type: string, pattern: '^prj_[0-9a-z]{26}$' }
+              list_status_map: { type: object, additionalProperties: { type: string, description: 'A task status except verified, completed and archived' } }
+              label_priority_map: { type: object, additionalProperties: { $ref: '#/components/schemas/TaskPriority' } }
+              label_type_map: { type: object, additionalProperties: { $ref: '#/components/schemas/TaskType' } }
+              field_ownership: { $ref: '#/components/schemas/FieldOwnership' }
+              status_sync_policy: { type: string, enum: [none, import_only, export_verified_only] }
+              allowed_move_lists: { type: array, items: { type: string } }
+              completion_lists: { type: array, items: { type: string }, description: Must also be allowed move lists }
+              import_comments: { type: boolean }
+              import_members: { type: boolean }
+              expected_version: { type: integer }
+    ExternalAction:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [connection_id, action]
+            description: |
+              Runs only when the connection is active, `write_enabled`, the action's capability is granted in
+              `write_permissions` and discovered for the credentials; otherwise `403 external_write_disabled`.
+              There is no delete, archive or close action.
+            properties:
+              connection_id: { type: string, pattern: '^int_[0-9a-z]{26}$' }
+              action: { type: string, enum: [create_card, update_card, move_card, comment, link_pull_request, qa_comment] }
+              binding_id: { type: string, description: Required for create_card }
+              list_id: { type: string, description: 'create_card (optional) and move_card (required): an allowed move list' }
+              body: { type: string, maxLength: 4000, description: Required for comment }
+              repository: { type: string, description: 'link_pull_request: owner/name' }
+              number: { type: integer, description: 'link_pull_request: pull request number' }
+              execution_id: { type: string, description: 'qa_comment: QA execution id (or note)' }
+              note: { type: string, description: 'qa_comment: note (or execution_id)' }
   schemas:
     JsonObject:
       type: object
@@ -1211,3 +3439,309 @@ components:
                 latest: { type: array, items: { $ref: '#/components/schemas/BuildRun' } }
             warnings: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/Warning' } }
             summary: { type: object, additionalProperties: { type: integer } }
+    QaEnvironment: { type: string, enum: [dev, staging, prod] }
+    QaPriority: { type: string, enum: [critical, high, medium, low] }
+    QaDefectSeverity: { type: string, enum: [critical, high, medium, low, informational] }
+    QaResult: { type: string, enum: [not_run, passed, failed, blocked, skipped, not_applicable] }
+    QaTestType: { type: string, enum: [manual, unit, integration, end_to_end, functional, regression, performance, security, accessibility, compatibility, smoke, user_acceptance] }
+    QaTestResult:
+      type: object
+      required: [name, status]
+      properties:
+        name: { type: string }
+        classname: { type: string, maxLength: 500 }
+        file: { type: string, maxLength: 1000 }
+        status: { type: string, enum: [passed, failed, skipped, error] }
+        duration_ms: { type: number, minimum: 0 }
+        message: { type: string, description: Plain text, clipped at 4,000 characters }
+    QaReportRequest:
+      type: object
+      additionalProperties: false
+      required: [suite]
+      description: 'Send one of `results`, `suites`, `totals`, `junit_xml` or `upload_id`. See docs/qa-manager/automated-results.md.'
+      properties:
+        schema_version: { type: [string, integer], enum: ['1', 1] }
+        format: { type: string, enum: [json, junit], description: 'Default: junit when junit_xml is present, else json' }
+        project_id: { type: string, pattern: '^prj_[0-9a-z]{26}$', description: Required for unscoped keys }
+        suite: { type: string, maxLength: 200 }
+        framework: { type: string, maxLength: 50 }
+        environment: { $ref: '#/components/schemas/QaEnvironment' }
+        repository: { type: string, description: owner/name }
+        branch: { type: string }
+        commit_sha: { type: string, pattern: '^[0-9a-fA-F]{7,40}$' }
+        build_id: { type: string, maxLength: 200 }
+        build_url: { type: string, format: uri }
+        started_at: { type: string, format: date-time }
+        timestamp: { type: string, format: date-time, description: Alias of started_at }
+        duration_ms: { type: integer, minimum: 0 }
+        workflow: { type: object, properties: { run_id: { type: string }, run_url: { type: string }, conclusion: { type: string } } }
+        totals: { type: object, properties: { total: { type: integer }, passed: { type: integer }, failed: { type: integer }, skipped: { type: integer }, errors: { type: integer } } }
+        results: { type: array, items: { $ref: '#/components/schemas/QaTestResult' } }
+        suites: { type: array, maxItems: 1000, items: { type: object, required: [name, results], properties: { name: { type: string }, duration_ms: { type: number }, results: { type: array, items: { $ref: '#/components/schemas/QaTestResult' } } } } }
+        junit_xml: { type: string, description: 'JUnit XML document; DOCTYPE/ENTITY declarations are rejected' }
+        upload_id: { type: string, pattern: '^upl_[0-9a-z]{26}$' }
+        artifacts: { type: array, maxItems: 50, items: { type: object, properties: { name: { type: string }, url: { type: string, format: uri } } } }
+        metadata: { type: object, maxProperties: 50 }
+    QaReportAccepted:
+      type: object
+      properties:
+        success: { const: true }
+        report_id: { type: string, pattern: '^aqr_[0-9a-z]{26}$' }
+        status: { const: queued }
+        duplicate: { type: boolean, description: Present (true) on an idempotent replay }
+    TaskStatus: { type: string, enum: [backlog, planning, ready_for_development, assigned, in_development, blocked, code_review, integration, ready_for_qa, qa_in_progress, qa_failed, verified, completed, cancelled, archived] }
+    TaskPriority: { type: string, enum: [critical, high, medium, low, backlog] }
+    TaskType: { type: string, enum: [feature, bug, defect, enhancement, refactoring, technical_debt, documentation, infrastructure, security, testing, research, integration, release, maintenance] }
+    RequirementType: { type: string, enum: [business, functional, nonfunctional, technical, security, performance, accessibility, user_experience] }
+    RequirementStatus: { type: string, enum: [draft, proposed, approved, in_development, implemented, awaiting_verification, verified, rejected, deferred, archived] }
+    WriteCapability: { type: string, enum: [create_item, update_item, move_item, comment] }
+    AcceptanceCriterion:
+      type: object
+      properties:
+        id: { type: string }
+        text: { type: string, maxLength: 2000 }
+        met: { type: boolean }
+        evidence:
+          type: [object, 'null']
+          properties:
+            kind: { type: string, enum: [qa_execution, qa_run, automated_report, note] }
+            ref: { type: [string, 'null'] }
+            note: { type: [string, 'null'] }
+            by: { type: string }
+            at: { type: string, format: date-time }
+    WorkSettingsInput:
+      type: object
+      additionalProperties: false
+      properties:
+        require_verification_before_completion: { type: boolean }
+        allow_dependency_override: { type: boolean }
+        disabled_transitions: { type: array, items: { type: array, minItems: 2, maxItems: 2, items: { $ref: '#/components/schemas/TaskStatus' } } }
+        require_acceptance_criteria_for_qa: { type: boolean }
+        wip_limits: { type: object, additionalProperties: { type: integer, minimum: 0 } }
+        subsystems: { type: array, items: { type: string } }
+        components: { type: array, items: { type: string } }
+        expected_version: { type: integer }
+    WorkSettings:
+      allOf:
+        - { $ref: '#/components/schemas/WorkSettingsInput' }
+        - type: object
+          properties:
+            project_id: { type: string }
+            version: { type: integer }
+            updated_at: { type: [string, 'null'] }
+            updated_by: { type: [string, 'null'] }
+    ExternalRef:
+      type: object
+      properties:
+        provider: { type: string, enum: [trello, github_issues] }
+        connection_id: { type: string }
+        external_id: { type: string }
+        url: { type: [string, 'null'] }
+        sync_status: { type: string, enum: [linked, synced, conflict, error, disconnected] }
+        last_synced_at: { type: [string, 'null'] }
+    Task:
+      type: object
+      properties:
+        task_id: { type: string, pattern: '^tsk_[0-9a-z]{26}$' }
+        project_id: { type: string }
+        number: { type: integer }
+        key: { type: string, example: TASK-12 }
+        title: { type: string }
+        description: { type: [string, 'null'] }
+        acceptance_criteria: { type: array, items: { $ref: '#/components/schemas/AcceptanceCriterion' } }
+        type: { $ref: '#/components/schemas/TaskType' }
+        subsystem: { type: [string, 'null'] }
+        component: { type: [string, 'null'] }
+        priority: { $ref: '#/components/schemas/TaskPriority' }
+        severity: { type: [string, 'null'] }
+        status: { $ref: '#/components/schemas/TaskStatus' }
+        status_changed_at: { type: [string, 'null'] }
+        assigned_developer: { type: [string, 'null'] }
+        assigned_agent_id: { type: [string, 'null'] }
+        assigned_agent_group: { type: [string, 'null'] }
+        repository: { type: [string, 'null'] }
+        target_branch: { type: [string, 'null'] }
+        pull_requests: { type: array, items: { type: object } }
+        commits: { type: array, items: { type: object } }
+        issues: { type: array, items: { type: object } }
+        requirement_ids: { type: array, items: { type: string } }
+        defect_ids: { type: array, items: { type: string } }
+        test_case_ids: { type: array, items: { type: string } }
+        test_plan_ids: { type: array, items: { type: string } }
+        parent_task_id: { type: [string, 'null'] }
+        labels: { type: array, items: { type: string } }
+        estimate_hours: { type: [number, 'null'] }
+        actual_duration_seconds: { type: [integer, 'null'] }
+        milestone_id: { type: [string, 'null'] }
+        due_date: { type: [string, 'null'] }
+        external_refs: { type: array, items: { $ref: '#/components/schemas/ExternalRef' } }
+        metadata: { type: object }
+        blocked_reason: { type: [string, 'null'] }
+        created_at: { type: string }
+        created_by: { type: [string, 'null'] }
+        updated_at: { type: string }
+        updated_by: { type: [string, 'null'] }
+        version: { type: integer }
+        allowed_transitions: { type: array, description: Detail only, items: { type: object, properties: { to: { $ref: '#/components/schemas/TaskStatus' }, allowed: { type: boolean }, reason: { type: string } } } }
+        blocked_by: { type: array, description: Detail only, items: { type: object } }
+        dependencies: { type: object, description: 'Detail only: {prerequisites, dependents}' }
+        subtasks: { type: array, description: Detail only, items: { type: object } }
+    Requirement:
+      type: object
+      properties:
+        requirement_id: { type: string, pattern: '^req_[0-9a-z]{26}$' }
+        project_id: { type: string }
+        number: { type: integer }
+        key: { type: string, example: REQ-3 }
+        title: { type: string }
+        description: { type: [string, 'null'] }
+        business_justification: { type: [string, 'null'] }
+        acceptance_criteria: { type: array, items: { type: object, properties: { id: { type: string }, text: { type: string } } } }
+        type: { $ref: '#/components/schemas/RequirementType' }
+        priority: { type: string, enum: [critical, high, medium, low] }
+        status: { $ref: '#/components/schemas/RequirementStatus' }
+        version: { type: integer, description: Content version (latest immutable snapshot) }
+        test_case_ids: { type: array, items: { type: string } }
+        defect_ids: { type: array, items: { type: string } }
+        repositories: { type: array, items: { type: string } }
+        created_at: { type: string }
+        updated_at: { type: string }
+    Traceability:
+      type: object
+      properties:
+        requirement: { type: object }
+        tasks:
+          type: array
+          items:
+            type: object
+            properties:
+              task: { type: object }
+              pull_requests: { type: array, items: { type: object, properties: { repository: { type: string }, number: { type: integer }, title: { type: [string, 'null'] }, state: { type: [string, 'null'] }, merged: { type: [boolean, 'null'] }, url: { type: [string, 'null'] }, synced: { type: boolean } } } }
+              automated: { type: object, properties: { passed: { type: integer }, failed: { type: integer } } }
+              manual: { type: object, properties: { passed: { type: integer }, failed: { type: integer }, not_run: { type: integer } } }
+              verified: { type: boolean }
+        test_cases: { type: array, items: { type: object, properties: { case_id: { type: string }, title: { type: string }, latest_result: { type: [string, 'null'] } } } }
+        defects: { type: object, properties: { open: { type: integer }, closed: { type: integer } } }
+        verdict: { type: string, enum: [not_started, in_progress, failing, verified, unknown] }
+        explanation: { type: array, items: { type: string } }
+    MilestoneProgress:
+      type: object
+      properties:
+        counts: { type: object, description: 'total and open, in_development, blocked, ready_for_qa, verified, completed, cancelled' }
+        development_percent: { type: [number, 'null'], description: null when there is nothing to divide by }
+        verification_percent: { type: [number, 'null'] }
+        outstanding_defects: { type: integer }
+        qa_progress: { type: array, items: { type: object } }
+        pull_requests: { type: object }
+        readiness: { type: [object, 'null'] }
+        explanation: { type: array, items: { type: string } }
+    Milestone:
+      type: object
+      properties:
+        milestone_id: { type: string, pattern: '^ms_[0-9a-z]{26}$' }
+        project_id: { type: string }
+        number: { type: integer }
+        key: { type: string, example: MS-2 }
+        name: { type: string }
+        description: { type: [string, 'null'] }
+        target_date: { type: [string, 'null'] }
+        status: { type: string, enum: [planned, active, completed, cancelled] }
+        requirement_ids: { type: array, items: { type: string } }
+        test_plan_ids: { type: array, items: { type: string } }
+        depends_on: { type: array, items: { type: string } }
+        completion_criteria: { type: array, items: { type: object, properties: { id: { type: string }, text: { type: string }, met: { type: boolean } } } }
+        release_candidate_id: { type: [string, 'null'] }
+        version: { type: integer }
+        progress: { $ref: '#/components/schemas/MilestoneProgress' }
+        tasks: { type: array, description: Detail only, items: { type: object } }
+        requirements: { type: array, description: Detail only, items: { type: object } }
+        dependencies: { type: array, description: Detail only, items: { type: object } }
+    FieldOwnership:
+      type: object
+      additionalProperties: false
+      description: 'Owner per synchronized field. Defaults: title, description, due_date, labels external; status, assignees none'
+      properties:
+        title: { $ref: '#/components/schemas/FieldOwner' }
+        description: { $ref: '#/components/schemas/FieldOwner' }
+        status: { $ref: '#/components/schemas/FieldOwner' }
+        due_date: { $ref: '#/components/schemas/FieldOwner' }
+        labels: { $ref: '#/components/schemas/FieldOwner' }
+        assignees: { $ref: '#/components/schemas/FieldOwner' }
+    FieldOwner: { type: string, enum: [external, midnight_labs, shared, none] }
+    IntegrationConnection:
+      type: object
+      description: Never contains a credential
+      properties:
+        connection_id: { type: string, pattern: '^int_[0-9a-z]{26}$' }
+        provider: { type: string, enum: [trello, github_issues] }
+        name: { type: string }
+        status: { type: string, enum: [active, error, revoked, disconnected] }
+        external_account: { type: object, properties: { id: { type: string }, username: { type: [string, 'null'] } } }
+        capabilities: { type: array, items: { type: string, enum: [read, webhooks, create_item, update_item, move_item, comment] } }
+        write_enabled: { type: boolean, default: false }
+        write_permissions: { type: array, items: { $ref: '#/components/schemas/WriteCapability' } }
+        auto_sync: { type: boolean }
+        token_expires_at: { type: [string, 'null'] }
+        webhooks_enabled: { type: boolean }
+        last_sync_at: { type: [string, 'null'] }
+        last_error: { type: [object, 'null'] }
+        created_at: { type: string }
+        created_by: { type: [string, 'null'] }
+        updated_at: { type: [string, 'null'] }
+        version: { type: integer }
+    IntegrationBinding:
+      type: object
+      properties:
+        binding_id: { type: string, pattern: '^bnd_[0-9a-z]{26}$' }
+        connection_id: { type: string }
+        provider: { type: string }
+        container_id: { type: string }
+        container_name: { type: [string, 'null'] }
+        project_id: { type: string }
+        list_status_map: { type: object, additionalProperties: { type: string } }
+        label_priority_map: { type: object, additionalProperties: { type: string } }
+        label_type_map: { type: object, additionalProperties: { type: string } }
+        field_ownership: { $ref: '#/components/schemas/FieldOwnership' }
+        status_sync_policy: { type: string, enum: [none, import_only, export_verified_only] }
+        allowed_move_lists: { type: array, items: { type: string } }
+        completion_lists: { type: array, items: { type: string } }
+        import_comments: { type: boolean }
+        import_members: { type: boolean }
+        webhook_id: { type: [string, 'null'] }
+        last_sync: { type: [object, 'null'] }
+        created_at: { type: string }
+        updated_at: { type: [string, 'null'] }
+        version: { type: integer }
+    SyncRun:
+      type: object
+      properties:
+        sync_id: { type: string, pattern: '^syn_[0-9a-z]{26}$' }
+        connection_id: { type: string }
+        binding_id: { type: [string, 'null'] }
+        type: { type: string, enum: [initial, incremental, webhook, manual, reconcile, export] }
+        status: { type: string, enum: [queued, running, succeeded, partial, failed] }
+        counts: { type: object, properties: { created: { type: integer }, updated: { type: integer }, unchanged: { type: integer }, conflicts: { type: integer }, errors: { type: integer } } }
+        errors: { type: array, maxItems: 20, items: { type: object } }
+        started_at: { type: [string, 'null'] }
+        finished_at: { type: [string, 'null'] }
+    SyncConflict:
+      type: object
+      properties:
+        conflict_id: { type: string, pattern: '^cfl_[0-9a-z]{26}$' }
+        connection_id: { type: string }
+        binding_id: { type: string }
+        provider: { type: string }
+        project_id: { type: string }
+        task_id: { type: string }
+        task_key: { type: [string, 'null'] }
+        external_id: { type: string }
+        external_url: { type: [string, 'null'] }
+        field: { type: string, enum: [title, description, status, due_date, labels, assignees] }
+        midnight_labs_value: {}
+        external_value: {}
+        status: { type: string, enum: [open, resolved] }
+        resolution: { type: [string, 'null'], enum: [keep_midnight_labs, keep_external, dismiss, null] }
+        detected_at: { type: string }
+        resolved_at: { type: [string, 'null'] }
+        resolved_by: { type: [string, 'null'] }
+        version: { type: integer }

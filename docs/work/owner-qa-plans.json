@@ -1,0 +1,1049 @@
+[
+  {
+    "title": "Create and edit a task",
+    "feature": "QA-V04-01 Task Management",
+    "priority": "critical",
+    "test_type": "end_to_end",
+    "tags": [
+      "owner-qa",
+      "qa-v04",
+      "qa-v04-01",
+      "tasks",
+      "smoke"
+    ],
+    "steps": [
+      {
+        "instruction": "Open Tasks → New task for the test project.",
+        "expected_result": "The form shows title, description, acceptance criteria, type, priority, assignments, links, labels, estimate, milestone and due date."
+      },
+      {
+        "instruction": "Create a task with a title, two acceptance criteria, type feature, priority high, two labels and a due date.",
+        "expected_result": "The task opens with the next TASK-<n> key and status backlog."
+      },
+      {
+        "instruction": "Edit the description and save.",
+        "expected_result": "The change is saved and the history lists the old and new value."
+      },
+      {
+        "instruction": "Open the task in a second tab, edit the title in both tabs and save both.",
+        "expected_result": "The second save reports a version conflict and does not overwrite the first."
+      }
+    ],
+    "expected_result": "Tasks can be created and edited; concurrent edits never silently overwrite each other.",
+    "estimated_minutes": 10,
+    "preconditions": "Signed in. A project exists and is selected in the project picker.",
+    "source_paths": [
+      "backend/work/tasks.py",
+      "frontend/src/pages/app/tasks/"
+    ]
+  },
+  {
+    "title": "Assign a task to a developer, an agent and an agent group",
+    "feature": "QA-V04-01 Task Management",
+    "priority": "high",
+    "test_type": "end_to_end",
+    "tags": [
+      "owner-qa",
+      "qa-v04",
+      "qa-v04-01",
+      "tasks"
+    ],
+    "steps": [
+      {
+        "instruction": "On a task, set an assigned developer, an assigned agent of the account and an agent group.",
+        "expected_result": "The task shows all three assignments."
+      },
+      {
+        "instruction": "Open the agent's page.",
+        "expected_result": "The task is listed under the agent's tasks."
+      },
+      {
+        "instruction": "Filter Tasks → List by the agent and by the developer.",
+        "expected_result": "Only the matching tasks are listed."
+      },
+      {
+        "instruction": "Try to assign an agent id that does not exist.",
+        "expected_result": "A validation error is shown."
+      }
+    ],
+    "expected_result": "Assignments are stored, filterable and visible from the agent page; unknown agents are rejected.",
+    "estimated_minutes": 8,
+    "preconditions": "A task exists. At least one agent has reported to the account.",
+    "source_paths": [
+      "backend/work/tasks.py",
+      "frontend/src/pages/app/tasks/"
+    ]
+  },
+  {
+    "title": "Status transitions follow the workflow and policy",
+    "feature": "QA-V04-01 Task Management",
+    "priority": "critical",
+    "test_type": "end_to_end",
+    "tags": [
+      "owner-qa",
+      "qa-v04",
+      "qa-v04-01",
+      "tasks"
+    ],
+    "steps": [
+      {
+        "instruction": "Move a task backlog → ready for development → in development → ready for QA → QA in progress.",
+        "expected_result": "Each move succeeds and is listed in history with actor and time."
+      },
+      {
+        "instruction": "Try to move a task from backlog directly to verified.",
+        "expected_result": "The move is refused as an invalid transition."
+      },
+      {
+        "instruction": "Move a task to blocked without a reason, then with a reason.",
+        "expected_result": "A reason is required; the blocked reason is shown and is cleared when the task leaves blocked."
+      },
+      {
+        "instruction": "In Tasks → Settings disable the transition in_development → ready_for_qa and save.",
+        "expected_result": "The task page no longer offers that move and the API refuses it; the policy change is in Settings → Audit."
+      },
+      {
+        "instruction": "Re-enable the transition.",
+        "expected_result": "The move is available again."
+      }
+    ],
+    "expected_result": "Only workflow edges not disabled by the project policy are allowed; every transition is recorded.",
+    "estimated_minutes": 12,
+    "preconditions": "A task with at least one acceptance criterion.",
+    "source_paths": [
+      "backend/work/tasks.py",
+      "backend/work/settings.py",
+      "frontend/src/pages/app/tasks/WorkSettings.tsx"
+    ]
+  },
+  {
+    "title": "Verification and completion need a user and evidence",
+    "feature": "QA-V04-01 Task Management",
+    "priority": "critical",
+    "test_type": "end_to_end",
+    "tags": [
+      "owner-qa",
+      "qa-v04",
+      "qa-v04-01",
+      "tasks",
+      "security"
+    ],
+    "steps": [
+      {
+        "instruction": "With a task in QA in progress and criteria not met, choose verified.",
+        "expected_result": "The move is refused: acceptance criteria are not met."
+      },
+      {
+        "instruction": "Record evidence for every acceptance criterion (a QA execution or a note) and mark them met.",
+        "expected_result": "Each criterion shows its evidence, who recorded it and when."
+      },
+      {
+        "instruction": "Move the task to verified, then to completed.",
+        "expected_result": "Both moves succeed; actual duration is shown."
+      },
+      {
+        "instruction": "Send an agent report claiming the task is complete (or move a linked pull request to merged).",
+        "expected_result": "The task status does not change; agents and GitHub events never verify or complete tasks."
+      },
+      {
+        "instruction": "Reopen the completed task (completed → in development).",
+        "expected_result": "The task is reopened and the history shows the reopen."
+      }
+    ],
+    "expected_result": "Development completion, QA verification and final completion are distinct; only a user with evidence verifies.",
+    "estimated_minutes": 12,
+    "preconditions": "A task in QA in progress with two acceptance criteria.",
+    "source_paths": [
+      "backend/work/tasks.py",
+      "frontend/src/components/tasks/AcceptanceCriteriaPanel.tsx"
+    ]
+  },
+  {
+    "title": "Comments, duplicate, archive and bulk operations",
+    "feature": "QA-V04-01 Task Management",
+    "priority": "medium",
+    "test_type": "end_to_end",
+    "tags": [
+      "owner-qa",
+      "qa-v04",
+      "qa-v04-01",
+      "tasks"
+    ],
+    "steps": [
+      {
+        "instruction": "Add two comments, one containing <b>HTML</b> and a link.",
+        "expected_result": "Comments appear oldest first; the HTML is shown as text."
+      },
+      {
+        "instruction": "Duplicate the task.",
+        "expected_result": "A new task \"… (copy)\" is created without history, comments, assignments or external links; criteria are unmet."
+      },
+      {
+        "instruction": "Archive a backlog task and restore it.",
+        "expected_result": "The task disappears from default lists and returns to backlog on restore."
+      },
+      {
+        "instruction": "In Tasks → List select three tasks and set priority to low.",
+        "expected_result": "The result lists each task; all three now have priority low."
+      },
+      {
+        "instruction": "Bulk-transition the same tasks to an invalid status for one of them.",
+        "expected_result": "Valid tasks move; the invalid one is reported with its reason."
+      }
+    ],
+    "expected_result": "Comments are plain text; duplicate, archive and bulk operations respect the same rules as single edits.",
+    "estimated_minutes": 10,
+    "preconditions": "At least three tasks in the selected project.",
+    "source_paths": [
+      "backend/work/tasks.py",
+      "frontend/src/pages/app/tasks/"
+    ]
+  },
+  {
+    "title": "Board drag and drop and keyboard moves",
+    "feature": "QA-V04-01 Task Management",
+    "priority": "high",
+    "test_type": "accessibility",
+    "tags": [
+      "owner-qa",
+      "qa-v04",
+      "qa-v04-01",
+      "tasks",
+      "accessibility"
+    ],
+    "steps": [
+      {
+        "instruction": "Open Tasks → Board and drag a card to the next allowed column.",
+        "expected_result": "The card moves after the server accepts it and the move is announced."
+      },
+      {
+        "instruction": "Using only the keyboard, Tab to a card's Move to select and choose a status.",
+        "expected_result": "The card moves; no mouse is needed."
+      },
+      {
+        "instruction": "Choose a move the server refuses (for example verified without evidence).",
+        "expected_result": "The card stays in place and the reason is announced."
+      },
+      {
+        "instruction": "Set a WIP limit of 1 for in development and put two tasks there.",
+        "expected_result": "The column shows the limit and is highlighted as over the limit."
+      },
+      {
+        "instruction": "Resize the window to phone width.",
+        "expected_result": "Columns scroll horizontally; Move to remains usable."
+      }
+    ],
+    "expected_result": "The Kanban board supports drag and drop with a keyboard-accessible alternative and never moves cards optimistically past a refusal.",
+    "estimated_minutes": 10,
+    "preconditions": "Several tasks in different statuses.",
+    "source_paths": [
+      "frontend/src/pages/app/tasks/TaskBoard.tsx"
+    ]
+  },
+  {
+    "title": "Dependencies, cycles and overrides",
+    "feature": "QA-V04-01 Task Management",
+    "priority": "critical",
+    "test_type": "end_to_end",
+    "tags": [
+      "owner-qa",
+      "qa-v04",
+      "qa-v04-01",
+      "tasks"
+    ],
+    "steps": [
+      {
+        "instruction": "Make task B a prerequisite of task A.",
+        "expected_result": "A shows B under Blocked by; the board marks A as waiting on 1 prerequisite."
+      },
+      {
+        "instruction": "Try to move A to in development.",
+        "expected_result": "Refused: dependencies incomplete, listing B."
+      },
+      {
+        "instruction": "Make A a prerequisite of B.",
+        "expected_result": "Refused as a circular dependency with the cycle path shown."
+      },
+      {
+        "instruction": "Enable allow dependency override in Tasks → Settings and move A to in development with override and a reason.",
+        "expected_result": "The move succeeds; the override and reason appear in history and in Settings → Audit."
+      },
+      {
+        "instruction": "Add a prerequisite from another project of the same account.",
+        "expected_result": "The edge is created and flagged cross-project in Tasks → Dependencies."
+      },
+      {
+        "instruction": "Set a task's parent to one of its own subtasks.",
+        "expected_result": "Refused as a circular subtask relationship."
+      }
+    ],
+    "expected_result": "Gating prerequisites are enforced, cycles are rejected, and overrides require policy, a reason and are audited.",
+    "estimated_minutes": 15,
+    "preconditions": "Two projects in the account, each with tasks.",
+    "source_paths": [
+      "backend/work/dependencies.py",
+      "frontend/src/pages/app/tasks/Dependencies.tsx"
+    ]
+  },
+  {
+    "title": "Create and version a requirement",
+    "feature": "QA-V04-02 Requirements Management",
+    "priority": "critical",
+    "test_type": "end_to_end",
+    "tags": [
+      "owner-qa",
+      "qa-v04",
+      "qa-v04-02",
+      "requirements",
+      "smoke"
+    ],
+    "steps": [
+      {
+        "instruction": "Open Requirements → New requirement and create a functional requirement with business justification and two acceptance criteria.",
+        "expected_result": "It opens as REQ-<n>, version 1, status draft."
+      },
+      {
+        "instruction": "Edit the description and save.",
+        "expected_result": "Version 2 is created; Versions lists 1 and 2 and version 1 still shows the old text."
+      },
+      {
+        "instruction": "Link a test case, a defect and a repository (link-only change).",
+        "expected_result": "The links are saved without creating a new version; history records the change."
+      },
+      {
+        "instruction": "Edit in two tabs and save both.",
+        "expected_result": "The second save reports a version conflict."
+      }
+    ],
+    "expected_result": "Requirements are versioned immutably on content changes and protected by optimistic concurrency.",
+    "estimated_minutes": 10,
+    "preconditions": "Signed in, project selected; QA test cases exist.",
+    "source_paths": [
+      "backend/work/requirements.py",
+      "frontend/src/pages/app/requirements/"
+    ]
+  },
+  {
+    "title": "Requirement status workflow",
+    "feature": "QA-V04-02 Requirements Management",
+    "priority": "high",
+    "test_type": "end_to_end",
+    "tags": [
+      "owner-qa",
+      "qa-v04",
+      "qa-v04-02",
+      "requirements"
+    ],
+    "steps": [
+      {
+        "instruction": "Move the requirement draft → proposed → approved → in development → implemented → awaiting verification.",
+        "expected_result": "Each move succeeds and is listed in history."
+      },
+      {
+        "instruction": "Try approved → verified directly.",
+        "expected_result": "Refused as an invalid transition."
+      },
+      {
+        "instruction": "Reject a second requirement and archive it.",
+        "expected_result": "Both moves succeed."
+      }
+    ],
+    "expected_result": "Only the documented requirement transitions are allowed.",
+    "estimated_minutes": 6,
+    "preconditions": "A requirement in draft.",
+    "source_paths": [
+      "backend/work/requirements.py"
+    ]
+  },
+  {
+    "title": "Task associations and verification rule",
+    "feature": "QA-V04-02 Requirements Management",
+    "priority": "critical",
+    "test_type": "end_to_end",
+    "tags": [
+      "owner-qa",
+      "qa-v04",
+      "qa-v04-02",
+      "requirements",
+      "security"
+    ],
+    "steps": [
+      {
+        "instruction": "With no linked task, try to verify an awaiting-verification requirement.",
+        "expected_result": "Refused: verification incomplete, no linked task."
+      },
+      {
+        "instruction": "Link a task to the requirement (task form → requirements).",
+        "expected_result": "The requirement page lists the task."
+      },
+      {
+        "instruction": "Try to verify while the task is in development.",
+        "expected_result": "Refused, naming the unverified task."
+      },
+      {
+        "instruction": "Verify the task (with evidence) but leave the linked test case's latest result failed.",
+        "expected_result": "Verification is still refused, naming the test case."
+      },
+      {
+        "instruction": "Record a passing execution of the test case and verify the requirement.",
+        "expected_result": "The requirement becomes verified."
+      }
+    ],
+    "expected_result": "Code or task progress alone never verifies a requirement; verified tasks and passing linked tests are required.",
+    "estimated_minutes": 15,
+    "preconditions": "A requirement awaiting verification with a linked test case.",
+    "source_paths": [
+      "backend/work/requirements.py"
+    ]
+  },
+  {
+    "title": "Traceability from requirement to verification",
+    "feature": "QA-V04-02 Requirements Management",
+    "priority": "high",
+    "test_type": "functional",
+    "tags": [
+      "owner-qa",
+      "qa-v04",
+      "qa-v04-02",
+      "requirements"
+    ],
+    "steps": [
+      {
+        "instruction": "Open the requirement's Traceability.",
+        "expected_result": "Each linked task shows status, linked pull requests with synchronized state, automated results, manual QA results and verified state."
+      },
+      {
+        "instruction": "Open Requirements → Traceability matrix.",
+        "expected_result": "Every requirement of the project is listed with its verdict and explanation."
+      },
+      {
+        "instruction": "Make a linked test case fail (new failed execution).",
+        "expected_result": "The verdict becomes failing and the explanation says why; the stored status is not changed automatically."
+      },
+      {
+        "instruction": "Check a requirement with no tasks.",
+        "expected_result": "Verdict not_started: no tasks are linked; code alone never verifies a requirement."
+      }
+    ],
+    "expected_result": "Traceability is complete, explained and computed only from platform data.",
+    "estimated_minutes": 10,
+    "preconditions": "A requirement with linked tasks, pull requests and test cases.",
+    "source_paths": [
+      "backend/work/requirements.py",
+      "frontend/src/pages/app/requirements/Traceability.tsx"
+    ]
+  },
+  {
+    "title": "Milestone progress is explainable",
+    "feature": "QA-V04-02 Requirements Management",
+    "priority": "high",
+    "test_type": "functional",
+    "tags": [
+      "owner-qa",
+      "qa-v04",
+      "qa-v04-02",
+      "requirements"
+    ],
+    "steps": [
+      {
+        "instruction": "Create a milestone with a target date, link a requirement and a test plan.",
+        "expected_result": "It opens as MS-<n>."
+      },
+      {
+        "instruction": "Before assigning tasks, open its progress.",
+        "expected_result": "Percentages show — and the explanation says there are no tasks."
+      },
+      {
+        "instruction": "Assign four tasks: one cancelled, one ready for QA, one verified, one in development.",
+        "expected_result": "Development 67 % (2 of 3) and verification 33 % (1 of 3); the explanation states the formula and the excluded cancelled task."
+      },
+      {
+        "instruction": "Link a QA release candidate.",
+        "expected_result": "Release readiness shows the candidate's latest status (or never assessed)."
+      },
+      {
+        "instruction": "Add milestone B depending on A, then make A depend on B.",
+        "expected_result": "The second change is refused as a circular dependency."
+      }
+    ],
+    "expected_result": "Milestone progress never invents numbers and explains every value.",
+    "estimated_minutes": 12,
+    "preconditions": "Tasks and a QA test plan exist.",
+    "source_paths": [
+      "backend/work/milestones.py",
+      "frontend/src/pages/app/tasks/MilestoneDetail.tsx"
+    ]
+  },
+  {
+    "title": "Connect Trello with a read-only token",
+    "feature": "QA-V04-03 Trello Integration",
+    "priority": "critical",
+    "test_type": "end_to_end",
+    "tags": [
+      "owner-qa",
+      "qa-v04",
+      "qa-v04-03",
+      "trello",
+      "security"
+    ],
+    "steps": [
+      {
+        "instruction": "Follow docs/integrations/trello.md: create a Power-Up/API key, generate a token with scope read and note the application secret.",
+        "expected_result": "You have an API key, a token and a secret."
+      },
+      {
+        "instruction": "Open Integrations → Connect Trello and submit name, key, token and secret.",
+        "expected_result": "The connection shows the Trello username, status active, capabilities read and webhooks, writes disabled."
+      },
+      {
+        "instruction": "Reload the connection page and inspect network responses.",
+        "expected_result": "No API key, token or secret is ever returned or shown."
+      },
+      {
+        "instruction": "Search CloudWatch logs of the dashboard and integration Lambdas for the token.",
+        "expected_result": "The token does not appear."
+      },
+      {
+        "instruction": "Try to connect with a wrong token.",
+        "expected_result": "A clear invalid credentials error; nothing is stored."
+      }
+    ],
+    "expected_result": "A Trello account connects with server-side credential storage and read-only defaults.",
+    "estimated_minutes": 15,
+    "preconditions": "A real Trello account with a test board. The deployment has INTEGRATION_WEBHOOK_BASE_URL set.",
+    "source_paths": [
+      "backend/integrations/connections.py",
+      "backend/integrations/credentials.py",
+      "frontend/src/pages/app/integrations/ConnectTrello.tsx"
+    ]
+  },
+  {
+    "title": "Bind a board and import cards",
+    "feature": "QA-V04-03 Trello Integration",
+    "priority": "critical",
+    "test_type": "end_to_end",
+    "tags": [
+      "owner-qa",
+      "qa-v04",
+      "qa-v04-03",
+      "trello",
+      "smoke"
+    ],
+    "steps": [
+      {
+        "instruction": "On the connection, list boards and bind the test board to a project.",
+        "expected_result": "A binding is created and an initial sync run is queued."
+      },
+      {
+        "instruction": "Open the board mapping: map lists to statuses and labels to priorities and types; save.",
+        "expected_result": "Archived, verified and completed cannot be chosen as list targets."
+      },
+      {
+        "instruction": "Wait for the initial sync (or choose Sync now).",
+        "expected_result": "Tasks are created for open cards with titles, descriptions, labels, due dates and comments; archived cards are skipped."
+      },
+      {
+        "instruction": "Open an imported task.",
+        "expected_result": "It shows the Trello card link with sync status synced; text is rendered as plain text."
+      }
+    ],
+    "expected_result": "Boards, lists, cards, labels, comments, members and supported custom fields are imported into the bound project.",
+    "estimated_minutes": 15,
+    "preconditions": "An active Trello connection and a board with lists, labels, comments and an archived card.",
+    "source_paths": [
+      "backend/integrations/sync.py",
+      "frontend/src/pages/app/integrations/BindingDetail.tsx"
+    ]
+  },
+  {
+    "title": "Incremental, webhook and manual synchronization",
+    "feature": "QA-V04-03 Trello Integration",
+    "priority": "high",
+    "test_type": "integration",
+    "tags": [
+      "owner-qa",
+      "qa-v04",
+      "qa-v04-03",
+      "trello"
+    ],
+    "steps": [
+      {
+        "instruction": "Rename a card in Trello.",
+        "expected_result": "Within about a minute the task title changes (webhook), or after Sync now."
+      },
+      {
+        "instruction": "Move a card to another list with status sync none.",
+        "expected_result": "The task status does not change."
+      },
+      {
+        "instruction": "Set status sync to import_only and move the card again.",
+        "expected_result": "The task moves to the mapped status if the workflow allows; otherwise the run reports the status was not applied."
+      },
+      {
+        "instruction": "Check the connection's synchronization history.",
+        "expected_result": "Runs list type, status and created/updated/unchanged/conflicts/errors counts."
+      }
+    ],
+    "expected_result": "External changes arrive through webhooks, manual sync and reconciliation, applying only externally owned fields.",
+    "estimated_minutes": 12,
+    "preconditions": "A bound board with imported cards.",
+    "source_paths": [
+      "backend/integrations/sync.py",
+      "backend/integrations/webhook.py",
+      "backend/integrations/processor.py"
+    ]
+  },
+  {
+    "title": "Field ownership and conflict resolution",
+    "feature": "QA-V04-03 Trello Integration",
+    "priority": "critical",
+    "test_type": "integration",
+    "tags": [
+      "owner-qa",
+      "qa-v04",
+      "qa-v04-03",
+      "trello"
+    ],
+    "steps": [
+      {
+        "instruction": "Set description ownership to shared on the binding.",
+        "expected_result": "The mapping saves; the change is audited."
+      },
+      {
+        "instruction": "Change the task description in Midnight Labs and the card description in Trello, then Sync now.",
+        "expected_result": "A conflict appears in Integrations → Conflicts with both values; neither side is overwritten."
+      },
+      {
+        "instruction": "Resolve with keep external.",
+        "expected_result": "The task takes the Trello value; the conflict is resolved and audited."
+      },
+      {
+        "instruction": "Repeat and resolve with keep Midnight Labs, then repeat and dismiss.",
+        "expected_result": "The task keeps its value; dismiss changes nothing."
+      },
+      {
+        "instruction": "Set title ownership to midnight_labs and rename the card in Trello.",
+        "expected_result": "The task title is not changed by sync."
+      }
+    ],
+    "expected_result": "There is no last-write-wins: ownership decides, and shared fields changed on both sides become user-resolved conflicts.",
+    "estimated_minutes": 15,
+    "preconditions": "A bound board with an imported card.",
+    "source_paths": [
+      "backend/integrations/conflicts.py",
+      "frontend/src/pages/app/integrations/Conflicts.tsx"
+    ]
+  },
+  {
+    "title": "Write operations are disabled by default and gated",
+    "feature": "QA-V04-03 Trello Integration",
+    "priority": "critical",
+    "test_type": "security",
+    "tags": [
+      "owner-qa",
+      "qa-v04",
+      "qa-v04-03",
+      "trello"
+    ],
+    "steps": [
+      {
+        "instruction": "From an imported task choose a Trello action (comment).",
+        "expected_result": "Refused: external writes are disabled."
+      },
+      {
+        "instruction": "Rotate the credentials with a read,write token for the same member.",
+        "expected_result": "Capabilities now include create_item, update_item, move_item and comment; writes are still off."
+      },
+      {
+        "instruction": "Enable writes and grant only comment; post a comment from the task.",
+        "expected_result": "The comment appears on the card prefixed with the task key; the action is audited."
+      },
+      {
+        "instruction": "Try create card and move card.",
+        "expected_result": "Both refused until granted; moving to a list not in allowed move lists is refused."
+      },
+      {
+        "instruction": "Grant move, add a completion list, and move an unverified task's card there.",
+        "expected_result": "Refused unless the task is verified/completed and the policy is export_verified_only."
+      },
+      {
+        "instruction": "Look for any delete, archive or close action.",
+        "expected_result": "None exists; no card was deleted or archived."
+      }
+    ],
+    "expected_result": "External writes need explicit enablement, per-capability permission and provider capability; nothing is ever deleted or archived.",
+    "estimated_minutes": 15,
+    "preconditions": "A bound board; a Trello token with write scope available.",
+    "source_paths": [
+      "backend/integrations/external_actions.py",
+      "frontend/src/pages/app/integrations/ConnectionDetail.tsx"
+    ]
+  },
+  {
+    "title": "Revocation, rate limits and disconnect",
+    "feature": "QA-V04-03 Trello Integration",
+    "priority": "high",
+    "test_type": "integration",
+    "tags": [
+      "owner-qa",
+      "qa-v04",
+      "qa-v04-03",
+      "trello"
+    ],
+    "steps": [
+      {
+        "instruction": "Revoke the token in Trello (Account → Applications) and choose Sync now.",
+        "expected_result": "The connection becomes revoked, synchronization stops and an error notification appears."
+      },
+      {
+        "instruction": "Rotate with a new valid token.",
+        "expected_result": "The connection becomes active again."
+      },
+      {
+        "instruction": "Disconnect the connection.",
+        "expected_result": "Webhooks are removed, writes and auto-sync are off, the secret is scheduled for deletion; imported tasks remain."
+      },
+      {
+        "instruction": "POST to the webhook URL of the disconnected connection.",
+        "expected_result": "The endpoint answers 410 Gone so Trello deletes the webhook."
+      }
+    ],
+    "expected_result": "Revoked credentials stop synchronization safely; disconnect removes access without deleting data.",
+    "estimated_minutes": 12,
+    "preconditions": "An active connection with a bound board.",
+    "source_paths": [
+      "backend/integrations/connections.py",
+      "backend/integrations/store.py"
+    ]
+  },
+  {
+    "title": "List and import GitHub issues as tasks",
+    "feature": "QA-V04-04 GitHub Issues Integration",
+    "priority": "critical",
+    "test_type": "end_to_end",
+    "tags": [
+      "owner-qa",
+      "qa-v04",
+      "qa-v04-04",
+      "github-issues",
+      "smoke"
+    ],
+    "steps": [
+      {
+        "instruction": "Open Integrations → GitHub Issues for a project with tracked repositories.",
+        "expected_result": "Synchronized issues are listed with state, labels and link state."
+      },
+      {
+        "instruction": "Import two open issues.",
+        "expected_result": "Two tasks are created with the issue title, a link back to the issue, labels and the issue linked."
+      },
+      {
+        "instruction": "Import the same issues again (or in two tabs at once).",
+        "expected_result": "They are reported as existing; no duplicate tasks."
+      },
+      {
+        "instruction": "Import an issue number that does not exist.",
+        "expected_result": "It is reported as skipped (not found)."
+      }
+    ],
+    "expected_result": "GitHub issues are imported as tasks without duplicates, using already-synchronized data only.",
+    "estimated_minutes": 10,
+    "preconditions": "The v0.2 GitHub App is installed and a repository with issues is tracked by the project.",
+    "source_paths": [
+      "backend/integrations/github_issues.py",
+      "frontend/src/pages/app/integrations/GitHubIssues.tsx"
+    ]
+  },
+  {
+    "title": "Link issues, pull requests and commits to tasks",
+    "feature": "QA-V04-04 GitHub Issues Integration",
+    "priority": "high",
+    "test_type": "end_to_end",
+    "tags": [
+      "owner-qa",
+      "qa-v04",
+      "qa-v04-04",
+      "github-issues"
+    ],
+    "steps": [
+      {
+        "instruction": "Edit a task and link an existing issue, a pull request and a commit.",
+        "expected_result": "The task's GitHub panel lists them with their synchronized state."
+      },
+      {
+        "instruction": "Push a branch named feature/TASK-<n>-x and open a pull request mentioning TASK-<n>.",
+        "expected_result": "After GitHub sync the pull request and commits appear as detected, not linked."
+      },
+      {
+        "instruction": "Link the detected pull request with one click.",
+        "expected_result": "It moves to linked; history records the change."
+      },
+      {
+        "instruction": "Merge the pull request on GitHub.",
+        "expected_result": "The linked pull request shows merged; the task status does not change by itself."
+      },
+      {
+        "instruction": "Close the linked issue on GitHub.",
+        "expected_result": "The issue shows closed in the task panel and the issues list."
+      }
+    ],
+    "expected_result": "Pull requests, commits and issues correlate with tasks read-only; merges and closures never change task status.",
+    "estimated_minutes": 12,
+    "preconditions": "A tracked repository you can push to.",
+    "source_paths": [
+      "backend/work/task_github.py",
+      "frontend/src/components/tasks/TaskGitHubPanel.tsx"
+    ]
+  },
+  {
+    "title": "Read-only permissions and issue draft fallback",
+    "feature": "QA-V04-04 GitHub Issues Integration",
+    "priority": "critical",
+    "test_type": "security",
+    "tags": [
+      "owner-qa",
+      "qa-v04",
+      "qa-v04-04",
+      "github-issues"
+    ],
+    "steps": [
+      {
+        "instruction": "On a task open the GitHub issue draft.",
+        "expected_result": "A plain-text title and body and a new-issue link are shown; secrets in the text are redacted."
+      },
+      {
+        "instruction": "Copy the draft and open the link.",
+        "expected_result": "GitHub's new issue page opens with title, body and labels filled; you create it yourself."
+      },
+      {
+        "instruction": "Check the GitHub App's permissions on github.com.",
+        "expected_result": "Unchanged and read-only; no new permission was requested."
+      },
+      {
+        "instruction": "Search the UI and API for a create-issue or close-issue action.",
+        "expected_result": "None exists."
+      }
+    ],
+    "expected_result": "GitHub stays read-only; the copyable draft is the fallback for issue creation.",
+    "estimated_minutes": 8,
+    "preconditions": "A task with title and description.",
+    "source_paths": [
+      "backend/work/task_github.py"
+    ]
+  },
+  {
+    "title": "Failed QA creates a defect and a corrective task",
+    "feature": "QA-V04-05 Defect Workflow",
+    "priority": "critical",
+    "test_type": "end_to_end",
+    "tags": [
+      "owner-qa",
+      "qa-v04",
+      "qa-v04-05",
+      "defects",
+      "smoke"
+    ],
+    "steps": [
+      {
+        "instruction": "Finalize a manual execution as failed and create a defect from it with reproduction steps and evidence.",
+        "expected_result": "DEF-<n> is created linked to the failed case and evidence."
+      },
+      {
+        "instruction": "On the defect choose Create corrective task, with an agent and a milestone.",
+        "expected_result": "A defect-type task \"Fix DEF-n: …\" is created with reproduction steps, the failed test case, the criterion \"Defect DEF-n retest passes\" and the mapped priority."
+      },
+      {
+        "instruction": "Choose Create corrective task again (also from a second tab).",
+        "expected_result": "The same task is returned; no duplicate is created."
+      },
+      {
+        "instruction": "Open the defect.",
+        "expected_result": "It shows the corrective task link."
+      }
+    ],
+    "expected_result": "A failed test produces exactly one corrective development task with the defect's context.",
+    "estimated_minutes": 12,
+    "preconditions": "A QA plan with a run in progress.",
+    "source_paths": [
+      "backend/work/corrective.py",
+      "frontend/src/components/tasks/RetestPanel.tsx"
+    ]
+  },
+  {
+    "title": "Corrective development and detection",
+    "feature": "QA-V04-05 Defect Workflow",
+    "priority": "high",
+    "test_type": "end_to_end",
+    "tags": [
+      "owner-qa",
+      "qa-v04",
+      "qa-v04-05",
+      "defects"
+    ],
+    "steps": [
+      {
+        "instruction": "Move the corrective task through in development to ready for QA.",
+        "expected_result": "Transitions are recorded; the defect is unchanged."
+      },
+      {
+        "instruction": "Push a fix on a branch containing the task key and open and merge a pull request.",
+        "expected_result": "The task shows the detected/linked pull request as merged."
+      },
+      {
+        "instruction": "Send an automated report for the fix commit.",
+        "expected_result": "The task shows the automated results."
+      }
+    ],
+    "expected_result": "Development activity is detected and displayed without changing the defect.",
+    "estimated_minutes": 12,
+    "preconditions": "A corrective task and a tracked repository.",
+    "source_paths": [
+      "backend/work/task_github.py",
+      "backend/work/corrective.py"
+    ]
+  },
+  {
+    "title": "Retest recommendation and request",
+    "feature": "QA-V04-05 Defect Workflow",
+    "priority": "critical",
+    "test_type": "end_to_end",
+    "tags": [
+      "owner-qa",
+      "qa-v04",
+      "qa-v04-05",
+      "defects"
+    ],
+    "steps": [
+      {
+        "instruction": "Before the task reaches ready for QA, open the retest panel.",
+        "expected_result": "No recommendation; the reasons explain why."
+      },
+      {
+        "instruction": "With the task in ready for QA and the pull request merged, open the retest panel.",
+        "expected_result": "Recommended: move the defect to ready for retest; reasons listed."
+      },
+      {
+        "instruction": "Choose Request retest with a note.",
+        "expected_result": "The defect moves to ready for retest; the task history records the request."
+      },
+      {
+        "instruction": "Check the defect status.",
+        "expected_result": "It is ready for retest, not verified or closed."
+      }
+    ],
+    "expected_result": "Retest is recommended from evidence and requested by a user; defects never close automatically.",
+    "estimated_minutes": 8,
+    "preconditions": "A corrective task with a merged pull request.",
+    "source_paths": [
+      "backend/work/corrective.py"
+    ]
+  },
+  {
+    "title": "Retest, verification and closure",
+    "feature": "QA-V04-05 Defect Workflow",
+    "priority": "critical",
+    "test_type": "end_to_end",
+    "tags": [
+      "owner-qa",
+      "qa-v04",
+      "qa-v04-05",
+      "defects"
+    ],
+    "steps": [
+      {
+        "instruction": "Retest the failed case and record a passing result.",
+        "expected_result": "The defect shows the retest; it can now be verified."
+      },
+      {
+        "instruction": "Verify and close the defect in the QA Manager.",
+        "expected_result": "The defect is verified then closed according to the QA policy."
+      },
+      {
+        "instruction": "Record evidence on the task's criteria and verify then complete the task.",
+        "expected_result": "The task is verified and completed by the user."
+      },
+      {
+        "instruction": "Open the linked requirement's traceability.",
+        "expected_result": "The chain shows task verified, tests passing and the defect closed."
+      }
+    ],
+    "expected_result": "The loop failed QA → defect → corrective task → development → retest → verification completes with user actions only.",
+    "estimated_minutes": 12,
+    "preconditions": "A defect in ready for retest with its corrective task in ready for QA.",
+    "source_paths": [
+      "backend/work/corrective.py",
+      "backend/qa/defects.py"
+    ]
+  },
+  {
+    "title": "Optional external links for a defect",
+    "feature": "QA-V04-05 Defect Workflow",
+    "priority": "low",
+    "test_type": "integration",
+    "tags": [
+      "owner-qa",
+      "qa-v04",
+      "qa-v04-05",
+      "defects"
+    ],
+    "steps": [
+      {
+        "instruction": "With Trello writes enabled and create_item granted, create a Trello card from the defect.",
+        "expected_result": "A card is created in the chosen authorized list and linked to the defect."
+      },
+      {
+        "instruction": "Without that permission, try again.",
+        "expected_result": "Refused: external writes disabled."
+      },
+      {
+        "instruction": "Open the corrective task's GitHub issue draft.",
+        "expected_result": "A copyable draft is available; nothing is written to GitHub."
+      }
+    ],
+    "expected_result": "External cards and issue drafts for defects follow the same authorization rules as tasks.",
+    "estimated_minutes": 8,
+    "preconditions": "A Trello binding for the project (optional).",
+    "source_paths": [
+      "backend/integrations/external_actions.py"
+    ]
+  },
+  {
+    "title": "Account isolation for v0.4",
+    "feature": "QA-V04-01 Task Management",
+    "priority": "critical",
+    "test_type": "security",
+    "tags": [
+      "owner-qa",
+      "qa-v04",
+      "qa-v04-01",
+      "isolation",
+      "security",
+      "isolation"
+    ],
+    "steps": [
+      {
+        "instruction": "Copy the URLs of a task, requirement, milestone, integration connection, binding and conflict from account A.",
+        "expected_result": "You have six URLs."
+      },
+      {
+        "instruction": "Sign in as account B and open each URL.",
+        "expected_result": "Each shows not found; nothing of account A is revealed."
+      },
+      {
+        "instruction": "Call the corresponding API routes with account B's token.",
+        "expected_result": "Every call returns 404."
+      },
+      {
+        "instruction": "From account B, add a dependency to a task id of account A.",
+        "expected_result": "Not found."
+      }
+    ],
+    "expected_result": "Every v0.4 entity is isolated per account.",
+    "estimated_minutes": 10,
+    "preconditions": "Two accounts.",
+    "source_paths": [
+      "backend/work/common.py",
+      "backend/integrations/store.py"
+    ]
+  }
+]

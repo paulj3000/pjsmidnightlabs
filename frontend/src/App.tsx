@@ -1,6 +1,13 @@
 import { lazy, Suspense } from 'react';
-import { Route, Routes } from 'react-router';
+import { Navigate, Route, Routes } from 'react-router';
 import { DocsLayout } from './pages/public/docs/DocsLayout';
+import { QA_DOCS } from './pages/public/docs/qaDocs';
+import {
+  INTEGRATION_DOCS,
+  INTEGRATION_DOC_LINKS,
+  TASK_DOCS,
+  TASK_DOC_LINKS,
+} from './pages/public/docs/workDocs';
 import { RequireAuth } from './auth/RequireAuth';
 import { Loading } from './components/States';
 import { AppLayout } from './layouts/AppLayout';
@@ -21,6 +28,19 @@ const DocsHome = lazy(() => import('./pages/public/docs/DocsHome'));
 const DocsIntegration = lazy(() => import('./pages/public/docs/Integration'));
 const GitHubIntegration = lazy(() => import('./pages/public/docs/GitHubIntegration'));
 const Notifications = lazy(() => import('./pages/app/Notifications'));
+// Quality Assurance help pages: one lazy chunk per document, all rendered by the generic MarkdownDoc.
+const QA_DOC_PAGES = QA_DOCS.map((doc) => ({
+  path: doc.path,
+  Page: lazy(() => import('./pages/public/docs/QaDocPage').then((m) => m.loadQaDocPage(doc))),
+}));
+// Task Manager and Integrations help pages (v0.4), rendered the same way.
+const WORK_DOC_PAGES = [
+  ...TASK_DOCS.map((doc) => ({ doc, links: TASK_DOC_LINKS })),
+  ...INTEGRATION_DOCS.map((doc) => ({ doc, links: INTEGRATION_DOC_LINKS })),
+].map(({ doc, links }) => ({
+  path: doc.path,
+  Page: lazy(() => import('./pages/public/docs/WorkDocPage').then((m) => m.loadWorkDocPage(doc, links))),
+}));
 
 export function AppRoutes({ api }: { api?: PmlApi }) {
   return (
@@ -37,6 +57,13 @@ export function AppRoutes({ api }: { api?: PmlApi }) {
             <Route index element={<DocsHome />} />
             <Route path="integration" element={<DocsIntegration />} />
             <Route path="github-integration" element={<GitHubIntegration />} />
+            {QA_DOC_PAGES.map(({ path, Page }) => (
+              <Route key={path} path={path} element={<Page />} />
+            ))}
+            <Route path="qa-automated" element={<Navigate to="/docs/qa/automated" replace />} />
+            {WORK_DOC_PAGES.map(({ path, Page }) => (
+              <Route key={path} path={path} element={<Page />} />
+            ))}
           </Route>
         </Route>
         <Route element={<RequireAuth />}>
