@@ -22,6 +22,15 @@ function synth(env: Record<string, string>): Template {
 
 const PROD = { AWS_BRANCH: 'main', AWS_APP_ID: 'd1963zeeaondu0', PML_ALARM_EMAIL: 'ops@example.com' };
 const DEV = { AWS_BRANCH: 'feature/x', AWS_APP_ID: 'd1963zeeaondu0' };
+const SES_IDENTITY = 'arn:aws:ses:us-west-1:123456789012:identity/pjsmidnightlabs.com';
+const EMAIL = {
+  ...PROD,
+  PML_EMAIL_SENDER: 'PJS Midnight Labs <notifications@pjsmidnightlabs.com>',
+  PML_EMAIL_IDENTITY_ARN: SES_IDENTITY,
+  PML_EMAIL_CONFIGURATION_SET: 'pml-notifications',
+  PML_APP_BASE_URL: 'https://pjsmidnightlabs.com/',
+  PML_EMAIL_HOURLY_LIMIT: '10',
+};
 
 describe('settings', () => {
   it('derives production mode and the Amplify origin from the build environment', () => {
@@ -62,6 +71,34 @@ describe('settings', () => {
     expect(() => loadSettings({ PML_INTEGRATION_PROCESSOR_MAX_CONCURRENCY: '1' })).toThrow(
       /PML_INTEGRATION_PROCESSOR_MAX_CONCURRENCY/,
     );
+  });
+
+  it('leaves email off unless both the SES sender and identity are configured, and validates them', () => {
+    expect(loadSettings(PROD).email).toMatchObject({ configured: false, sender: undefined, identityArn: undefined });
+    const email = loadSettings(EMAIL).email;
+    expect(email).toMatchObject({
+      configured: true,
+      sender: 'PJS Midnight Labs <notifications@pjsmidnightlabs.com>',
+      identityArn: SES_IDENTITY,
+      configurationSet: 'pml-notifications',
+      appBaseUrl: 'https://pjsmidnightlabs.com',
+      hourlyLimit: 10,
+      dailyLimit: 100,
+      historyDays: 30,
+    });
+    expect(() => loadSettings({ PML_EMAIL_SENDER: 'a@example.com' })).toThrow(/set together/);
+    expect(() => loadSettings({ PML_EMAIL_IDENTITY_ARN: SES_IDENTITY })).toThrow(/set together/);
+    const both = { PML_EMAIL_SENDER: 'a@example.com', PML_EMAIL_IDENTITY_ARN: SES_IDENTITY };
+    expect(() => loadSettings({ ...both, PML_EMAIL_SENDER: 'not-an-address' })).toThrow(/PML_EMAIL_SENDER/);
+    expect(() => loadSettings({ ...both, PML_EMAIL_IDENTITY_ARN: 'arn:aws:ses:us-west-1:1:identity/x' })).toThrow(
+      /PML_EMAIL_IDENTITY_ARN/,
+    );
+    expect(() => loadSettings({ ...both, PML_EMAIL_IDENTITY_ARN: '*' })).toThrow(/PML_EMAIL_IDENTITY_ARN/);
+    expect(() => loadSettings({ ...both, PML_EMAIL_REGION: 'eu-west-1' })).toThrow(/PML_EMAIL_REGION/);
+    expect(loadSettings({ ...both, PML_EMAIL_REGION: 'us-west-1' }).email.region).toBe('us-west-1');
+    expect(() => loadSettings({ ...both, PML_EMAIL_CONFIGURATION_SET: 'a b' })).toThrow(/CONFIGURATION_SET/);
+    expect(() => loadSettings({ ...both, PML_APP_BASE_URL: 'http://x.example' })).toThrow(/PML_APP_BASE_URL/);
+    expect(() => loadSettings({ ...both, PML_EMAIL_DAILY_LIMIT: '0' })).toThrow(/PML_EMAIL_DAILY_LIMIT/);
   });
 });
 
@@ -228,8 +265,9 @@ describe('PmlResources (production)', () => {
       .filter((r) => !r.RouteKey.startsWith('$'));
     // 40 v0.1/v0.2 routes + 64 v0.3 dashboard routes + 2 QA ingestion routes
     // + 61 v0.4 dashboard routes + 2 integration webhook routes (HEAD and POST)
-    // + 64 v0.5 dashboard routes + 10 host-facing Orchestrator API routes.
-    expect(routes).toHaveLength(243);
+    // + 64 v0.5 dashboard routes + 10 host-facing Orchestrator API routes
+    // + v0.5.1: 17 v0.5 additions (budgets, rule executions, email), 10 work routes (WIP, branches), 1 readiness.
+    expect(routes).toHaveLength(271);
     const open = new Set([
       'POST /v1/report',
       'POST /v1/github/webhook',
@@ -873,6 +911,101 @@ describe('PmlResources (production)', () => {
     });
   });
 
+  it('registers every v0.5.1 dashboard route behind Cognito on the shared dashboard integration', () => {
+    const byKey = new Map(routeList().map((r) => [r.RouteKey, r]));
+    const dashboardTarget = byKey.get('GET /v1/jobs')!.Target;
+    const v051 = [
+      'GET /v1/budgets/settings',
+      'PUT /v1/budgets/settings',
+      'GET /v1/budgets/status',
+      'GET /v1/budgets/events',
+      'GET /v1/projects/{projectId}/budget-policy',
+      'PUT /v1/projects/{projectId}/budget-policy',
+      'GET /v1/agent-profiles/{agentProfileId}/budget',
+      'PUT /v1/agent-profiles/{agentProfileId}/budget',
+      'GET /v1/jobs/{jobId}/budget',
+      'GET /v1/readiness',
+      'GET /v1/rules/executions',
+      'POST /v1/rules/{ruleId}/executions/{executionId}/retry',
+      'GET /v1/notifications/email',
+      'PUT /v1/notifications/email',
+      'PUT /v1/notifications/email/projects/{projectId}',
+      'DELETE /v1/notifications/email/projects/{projectId}',
+      'GET /v1/notifications/email/deliveries',
+      'POST /v1/notifications/email/test',
+      'GET /v1/projects/{projectId}/work/wip',
+      'POST /v1/projects/{projectId}/work/wip/reconcile',
+      'GET /v1/wip',
+      'GET /v1/wip/settings',
+      'PUT /v1/wip/settings',
+      'GET /v1/projects/{projectId}/tasks/{taskId}/branches',
+      'POST /v1/projects/{projectId}/tasks/{taskId}/branches',
+      'POST /v1/projects/{projectId}/tasks/{taskId}/branches/remove',
+      'POST /v1/projects/{projectId}/tasks/{taskId}/branches/sync-github',
+      'GET /v1/projects/{projectId}/branches',
+    ];
+    expect(v051).toHaveLength(28);
+    for (const key of v051) {
+      const route = byKey.get(key);
+      expect(route?.AuthorizationType, key).toBe('JWT');
+      expect(route!.Target, key).toEqual(dashboardTarget);
+    }
+    // Literal segments are routed next to the parameter routes they would otherwise collide with.
+    expect(byKey.has('GET /v1/rules/{ruleId}')).toBe(true);
+    // Still one API-scoped permission for all v0.3+ routes: the dashboard resource policy does not grow per route.
+    const dashboardPermissions = Object.values(t.findResources('AWS::Lambda::Permission')).filter((p) =>
+      JSON.stringify(p.Properties.FunctionName).includes('PmlDashboardFunction'),
+    );
+    expect(dashboardPermissions.length).toBeLessThan(45);
+  });
+
+  it('lets the readiness page read the four dead-letter queue depths and nothing else on SQS', () => {
+    const variables = functionByHandler('dashboard.handler.handler').Environment.Variables;
+    for (const [key, queue] of [
+      ['DLQ_URL', 'PmlEventsDeadLetterQueue'],
+      ['GITHUB_DLQ_URL', 'PmlGitHubDeadLetterQueue'],
+      ['QA_DLQ_URL', 'PmlQaReportsDeadLetterQueue'],
+      ['INTEGRATION_DLQ_URL', 'PmlIntegrationSyncDeadLetterQueue'],
+      ['QUEUE_URL', 'PmlEventsQueue'],
+    ]) {
+      expect(JSON.stringify(variables[key]), key).toContain(queue);
+    }
+    const statements = statementsOf('PmlDashboardFunctionServiceRoleDefaultPolicy');
+    const attrs = statements.filter((st) => [st.Action].flat().includes('sqs:GetQueueAttributes'));
+    expect(attrs).toHaveLength(1);
+    expect(attrs[0].Action).toBe('sqs:GetQueueAttributes');
+    const resources = [attrs[0].Resource].flat().map((r) => JSON.stringify(r));
+    expect(resources).toHaveLength(4);
+    for (const queue of [
+      'PmlEventsDeadLetterQueue',
+      'PmlGitHubDeadLetterQueue',
+      'PmlQaReportsDeadLetterQueue',
+      'PmlIntegrationSyncDeadLetterQueue',
+    ]) {
+      expect(resources.filter((r) => r.includes(queue))).toHaveLength(1);
+    }
+    // The dashboard never reads, deletes or purges messages, and may not touch the report queue at all.
+    const sqsActions = statements.flatMap((st) => [st.Action].flat()).filter((a) => a.startsWith('sqs:'));
+    expect(sqsActions).not.toEqual(
+      expect.arrayContaining([expect.stringMatching(/ReceiveMessage|DeleteMessage|PurgeQueue|sqs:\*/)]),
+    );
+    expect(JSON.stringify(statements)).not.toMatch(/"PmlEventsQueue[0-9A-F]+"/);
+  });
+
+  it('creates no email worker, schedule, SES permission or email variable unless email is configured', () => {
+    expect(
+      Object.values(t.findResources('AWS::Lambda::Function')).some(
+        (f) => f.Properties.Handler === 'notifications.email_worker.handler',
+      ),
+    ).toBe(false);
+    expect(Object.keys(t.findResources('AWS::Events::Rule')).some((id) => id.startsWith('PmlEmail'))).toBe(false);
+    expect(JSON.stringify(t.findResources('AWS::IAM::Policy'))).not.toContain('ses:');
+    for (const fn of Object.values(t.findResources('AWS::Lambda::Function'))) {
+      const keys = Object.keys(fn.Properties.Environment?.Variables ?? {});
+      expect(keys.filter((k) => k.startsWith('PML_EMAIL') || k === 'PML_APP_BASE_URL')).toEqual([]);
+    }
+  });
+
   it('exposes the QA report and real-time URLs as outputs', () => {
     const outputs = t.toJSON().Outputs as Record<string, { Value: unknown }>;
     const key = (name: string) => Object.keys(outputs).find((k) => k.startsWith(`Pml${name}`));
@@ -928,6 +1061,85 @@ describe('Lambda package', () => {
     const entries = readdirSync(code!, { recursive: true }).map(String);
     expect(entries).toContain(path.join('shared', 'config.py'));
     expect(entries.some((e) => e.startsWith('tests') || e.includes('__pycache__') || e.endsWith('.pyc'))).toBe(false);
+  });
+});
+
+describe('PmlResources (email notifications configured)', () => {
+  const t = synth(EMAIL);
+  const functions = Object.values(t.findResources('AWS::Lambda::Function'));
+  const worker = functions.find((f) => f.Properties.Handler === 'notifications.email_worker.handler');
+  const policies = Object.entries(t.findResources('AWS::IAM::Policy'));
+
+  it('runs the email worker every minute (input {}) and daily (input {"mode":"daily_summary"})', () => {
+    expect(worker).toBeDefined();
+    expect(worker!.Properties).toMatchObject({ Runtime: 'python3.13', Architectures: ['arm64'], Timeout: 120 });
+    const rules = Object.entries(t.findResources('AWS::Events::Rule')).filter(([id]) => id.startsWith('PmlEmail'));
+    expect(rules).toHaveLength(2);
+    const byId = (prefix: string) => rules.find(([id]) => id.startsWith(prefix))![1].Properties;
+    const minute = byId('PmlEmailWorkerSchedule');
+    expect(minute.ScheduleExpression).toBe('rate(1 minute)');
+    expect(minute.Targets).toHaveLength(1);
+    expect(JSON.parse(minute.Targets[0].Input)).toEqual({});
+    expect(minute.Targets[0].RetryPolicy).toEqual({ MaximumRetryAttempts: 0 });
+    expect(JSON.stringify(minute.Targets[0].Arn)).toContain('PmlEmailWorkerFunction');
+    const daily = byId('PmlEmailDailySummarySchedule');
+    expect(daily.ScheduleExpression).toBe('cron(0 7 * * ? *)');
+    expect(JSON.parse(daily.Targets[0].Input)).toEqual({ mode: 'daily_summary' });
+    expect(JSON.stringify(daily.Targets[0].Arn)).toContain('PmlEmailWorkerFunction');
+    t.hasResourceProperties('AWS::CloudWatch::Alarm', { AlarmName: 'pjsmidnightlabs-prod-email-worker-errors' });
+  });
+
+  it('grants ses:SendEmail on the configured identity and configuration set to the email worker only', () => {
+    const sesPolicies = policies.filter(([, p]) => JSON.stringify(p).includes('ses:'));
+    expect(sesPolicies.map(([id]) => id.replace(/[0-9A-F]{8}$/, ''))).toEqual([
+      'PmlEmailWorkerFunctionServiceRoleDefaultPolicy',
+    ]);
+    const statements = sesPolicies[0][1].Properties.PolicyDocument.Statement as Array<{
+      Action: string | string[];
+      Resource: unknown;
+    }>;
+    const ses = statements.filter((st) => [st.Action].flat().some((a) => a.startsWith('ses:')));
+    expect(ses).toHaveLength(1);
+    expect(ses[0].Action).toBe('ses:SendEmail');
+    expect([ses[0].Resource].flat()).toEqual([
+      SES_IDENTITY,
+      'arn:aws:ses:us-west-1:123456789012:configuration-set/pml-notifications',
+    ]);
+    // Platform table (and gsi1) only, with batch deletes for summaries; no Scan, no other table, queue or secret.
+    const dynamo = statements.find((st) => [st.Action].flat().some((a) => a.startsWith('dynamodb:')))!;
+    expect([dynamo.Action].flat().sort()).toEqual(
+      [
+        'dynamodb:GetItem',
+        'dynamodb:PutItem',
+        'dynamodb:UpdateItem',
+        'dynamodb:DeleteItem',
+        'dynamodb:Query',
+        'dynamodb:BatchWriteItem',
+      ].sort(),
+    );
+    expect(JSON.stringify(dynamo.Resource)).toContain('PmlPlatformTable');
+    expect(statements).toHaveLength(2);
+    const doc = JSON.stringify(statements);
+    for (const denied of ['ses:SendRawEmail', 'ses:*', 'sqs:', 'secretsmanager:', 's3:', 'dynamodb:Scan']) {
+      expect(doc, denied).not.toContain(denied);
+    }
+    for (const st of statements) for (const resource of [st.Resource].flat()) expect(resource).not.toBe('*');
+  });
+
+  it('sets the owner email configuration on every function, SES client settings on the worker only', () => {
+    for (const fn of functions) {
+      const variables = fn.Properties.Environment.Variables as Record<string, string>;
+      expect(variables.PML_EMAIL_SENDER, fn.Properties.Handler).toBe(
+        'PJS Midnight Labs <notifications@pjsmidnightlabs.com>',
+      );
+      expect(variables.PML_EMAIL_IDENTITY_ARN).toBe(SES_IDENTITY);
+      expect(variables.PML_APP_BASE_URL).toBe('https://pjsmidnightlabs.com');
+      expect(variables.PML_EMAIL_HOURLY_LIMIT).toBe('10');
+      expect(variables.PML_EMAIL_DAILY_LIMIT).toBe('100');
+      expect(variables.PML_EMAIL_HISTORY_DAYS).toBe('30');
+      const isWorker = fn === worker;
+      expect(variables.PML_EMAIL_CONFIGURATION_SET).toBe(isWorker ? 'pml-notifications' : undefined);
+    }
   });
 });
 

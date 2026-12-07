@@ -66,7 +66,10 @@ with `MessageRejected` and appear as `failed` in the delivery history; nothing e
 
 ### 3. Environment variables
 
-Set on the **dashboard Lambda** (status, settings, queueing) and the **email worker Lambda** (sending):
+Set them as **Amplify build environment variables** (*Amplify console → Hosting → Environment variables*) and
+redeploy; `amplify/pml/settings.ts` validates them and the backend sets them on the Lambdas. The sender, identity,
+base URL and limits are set on **every** platform function (any function that creates a notification plans its
+email); `PML_EMAIL_REGION` and `PML_EMAIL_CONFIGURATION_SET` only on the email worker:
 
 | Variable | Required | Meaning |
 | --- | --- | --- |
@@ -84,9 +87,12 @@ configuration, not secrets; no SES credentials are stored anywhere (the Lambda r
 
 ### 4. Schedules and IAM
 
+Created by `amplify/pml/resources.ts` **only when** `PML_EMAIL_SENDER` and `PML_EMAIL_IDENTITY_ARN` are set (no
+worker, schedule or SES permission otherwise; the worker would also no-op):
+
 * Email worker Lambda, handler `notifications.email_worker.handler`:
   * EventBridge rule **every minute**, input `{}`: sends queued immediate emails.
-  * EventBridge rule **once a day** (e.g. 07:00 UTC), input `{"mode": "daily_summary"}`: sends the summaries of
+  * EventBridge rule **once a day** at 07:00 UTC, input `{"mode": "daily_summary"}`: sends the summaries of
     previous days.
 * IAM for the email worker only: `ses:SendEmail` on **the configured identity ARN** (and the configuration set ARN if
   one is used); DynamoDB read/write on the platform table and its `gsi1` index. No other function needs SES access:

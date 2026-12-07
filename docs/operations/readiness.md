@@ -42,10 +42,17 @@ component reads `unverified` with a generic detail (the error is logged, never r
 * Details never contain secrets, ARNs, AWS account ids, queue URLs, internal host names or e-mail addresses.
 * Documentation links are in-app paths (`/docs/…`); the page renders anything else as plain text without a link.
 
-## Infrastructure needed (not part of this change)
+## Infrastructure (amplify/pml/resources.ts, v0.5.1)
 
-* Route `GET /v1/readiness` on the dashboard Lambda (HTTP API, JWT authorizer).
-* Dashboard Lambda environment: `DLQ_URL`, `GITHUB_DLQ_URL`, `QA_DLQ_URL`, `INTEGRATION_DLQ_URL` (only the ones that
-  should be checked; missing ones make the queue component `unverified`). Optional: an email sender variable.
-* IAM for the dashboard Lambda: `sqs:GetQueueAttributes` on those four dead-letter queues only (no receive/delete).
-  The other checks use tables and the GitHub App secret the dashboard Lambda can already read.
+* Route `GET /v1/readiness` on the dashboard Lambda (HTTP API, Cognito JWT authorizer, `DASHBOARD_ROUTES_V51`).
+* Dashboard Lambda environment: `DLQ_URL`, `GITHUB_DLQ_URL`, `QA_DLQ_URL`, `INTEGRATION_DLQ_URL` (the four
+  dead-letter queues) and `QUEUE_URL` (the report queue URL, which the `application` check requires; the dashboard
+  has no permission on that queue).
+* IAM for the dashboard Lambda: one statement `sqs:GetQueueAttributes` on exactly those four dead-letter queue ARNs
+  (no receive, delete or purge; nothing on any other queue). The other checks use tables and the GitHub App secret the
+  dashboard Lambda can already read. Covered by `amplify/pml/resources.test.ts`.
+* Email: when the owner configures SES, `PML_EMAIL_SENDER` / `PML_EMAIL_IDENTITY_ARN` are set on every function
+  (see [email notifications](../notifications/email.md)). The `email` check currently looks for
+  `notifications.email.readiness()` / `is_configured()` or the generic `SES_FROM_ADDRESS`-style hints, none of which
+  exist, so it reads `not_configured` even when SES is configured. Known gap: the check should use
+  `notifications.email.owner_config()["configured"]`.

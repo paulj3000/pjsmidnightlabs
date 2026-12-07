@@ -53,6 +53,29 @@ export interface PmlSettings {
   /** Route-level throttle on each host-facing `/v1/orchestrator/*` route (requests per second / burst). */
   orchestratorApiRateLimit: number;
   orchestratorApiBurstLimit: number;
+  // v0.5.1: optional email notifications (Amazon SES). Off unless both sender and identity ARN are set.
+  email: EmailSettings;
+}
+
+/**
+ * Owner SES configuration (docs/notifications/email.md). Configuration, not secrets: the Lambda role sends, no
+ * SES credentials exist anywhere. When `configured` is false no email worker, schedule or SES permission is created
+ * and no PML_EMAIL_* variable is set, so every account reads `not_configured`.
+ */
+export interface EmailSettings {
+  configured: boolean;
+  /** `notifications@example.com` or `Name <notifications@example.com>`; must belong to the verified identity. */
+  sender?: string;
+  /** ARN of the verified SES identity; the only resource `ses:SendEmail` is granted on. */
+  identityArn?: string;
+  /** SES region when it differs from the deployment region (taken from the identity ARN for IAM). */
+  region?: string;
+  configurationSet?: string;
+  /** Absolute https base for links in emails, e.g. https://pjsmidnightlabs.com. */
+  appBaseUrl?: string;
+  hourlyLimit: number;
+  dailyLimit: number;
+  historyDays: number;
 }
 
 type Env = Record<string, string | undefined>;
@@ -83,6 +106,52 @@ export const PRODUCTION_ORIGINS = ['https://pjsmidnightlabs.com', 'https://www.p
 /** Amplify turns a branch like "feature/x" into the subdomain "feature-x". */
 export function branchSubdomain(branch: string): string {
   return branch.replace(/[^A-Za-z0-9-]/g, '-');
+}
+
+// Same rules as backend/notifications/email.py (EMAIL_RE / IDENTITY_ARN_RE), so a value the backend would treat as
+// malformed fails the deployment instead of silently leaving email not configured.
+const EMAIL_ADDRESS_RE = /^[^@\s<>"',;]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,63}$/;
+const SES_IDENTITY_ARN_RE = /^arn:aws[a-z-]*:ses:[a-z0-9-]+:\d{12}:identity\/[^\s]{3,320}$/;
+
+function loadEmailSettings(env: Env): EmailSettings {
+  const sender = env.PML_EMAIL_SENDER?.trim() || undefined;
+  const identityArn = env.PML_EMAIL_IDENTITY_ARN?.trim() || undefined;
+  const region = env.PML_EMAIL_REGION?.trim() || undefined;
+  const configurationSet = env.PML_EMAIL_CONFIGURATION_SET?.trim() || undefined;
+  const appBaseUrl = env.PML_APP_BASE_URL?.trim().replace(/\/+$/, '') || undefined;
+  if (!!sender !== !!identityArn) {
+    throw new Error('PML_EMAIL_SENDER and PML_EMAIL_IDENTITY_ARN must be set together (or both left empty).');
+  }
+  if (sender) {
+    const address = sender.includes('<') ? sender.slice(sender.lastIndexOf('<') + 1).replace(/>$/, '').trim() : sender;
+    if (!EMAIL_ADDRESS_RE.test(address)) throw new Error('PML_EMAIL_SENDER is not a valid e-mail address.');
+  }
+  if (identityArn && !SES_IDENTITY_ARN_RE.test(identityArn)) {
+    throw new Error('PML_EMAIL_IDENTITY_ARN must be an SES identity ARN (arn:aws:ses:<region>:<account>:identity/...).');
+  }
+  if (region && !/^[a-z]{2}(-[a-z]+)+-\d$/.test(region)) {
+    throw new Error(`PML_EMAIL_REGION is not an AWS region (got "${region}").`);
+  }
+  if (region && identityArn && identityArn.split(':')[3] !== region) {
+    throw new Error('PML_EMAIL_REGION must be the region of PML_EMAIL_IDENTITY_ARN (SES identities are regional).');
+  }
+  if (configurationSet && !/^[A-Za-z0-9_-]{1,64}$/.test(configurationSet)) {
+    throw new Error('PML_EMAIL_CONFIGURATION_SET must be an SES configuration set name (letters, digits, - and _).');
+  }
+  if (appBaseUrl && !/^https:\/\/[^/\s]+$/.test(appBaseUrl)) {
+    throw new Error('PML_APP_BASE_URL must be an https origin such as https://pjsmidnightlabs.com.');
+  }
+  return {
+    configured: !!(sender && identityArn),
+    sender,
+    identityArn,
+    region,
+    configurationSet,
+    appBaseUrl,
+    hourlyLimit: int(env, 'PML_EMAIL_HOURLY_LIMIT', 20, 1, 1000),
+    dailyLimit: int(env, 'PML_EMAIL_DAILY_LIMIT', 100, 1, 10000),
+    historyDays: int(env, 'PML_EMAIL_HISTORY_DAYS', 30, 1, 365),
+  };
 }
 
 export function loadSettings(env: Env = process.env): PmlSettings {
@@ -149,5 +218,6 @@ export function loadSettings(env: Env = process.env): PmlSettings {
     integrationWebhookBurstLimit: int(env, 'PML_INTEGRATION_WEBHOOK_BURST_LIMIT', 40, 1, 2000),
     orchestratorApiRateLimit: int(env, 'PML_ORCHESTRATOR_API_RATE_LIMIT', 20, 1, 1000),
     orchestratorApiBurstLimit: int(env, 'PML_ORCHESTRATOR_API_BURST_LIMIT', 40, 1, 2000),
+    email: loadEmailSettings(env),
   };
 }

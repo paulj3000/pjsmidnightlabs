@@ -22,7 +22,7 @@ Helper scripts (safe to rerun at any time):
 | Deployed frontend is `fac6f82` (v0.5) | **Verified by inference** from the bundle (see below) |
 | Public docs pages render (desktop + mobile) | **Verified** (content renders; HTTP status is wrong, see next row) |
 | SPA deep links | **Gap**: every deep link answers `301` → trailing slash → **`404`** (body is `index.html`, so browsers still render) |
-| Security headers (HSTS, CSP, nosniff, XFO, Referrer-Policy, Permissions-Policy) | **Gap: none are sent** |
+| Security headers (HSTS, CSP, nosniff, XFO, Referrer-Policy, Permissions-Policy) | **Gap: none are sent** (fix committed in `customHttp.yml`, see §3; not yet observed live) |
 | Static asset caching | **Gap (performance)**: hashed assets are `max-age=0` |
 | www / apex | Both serve the site with `200`; no canonical redirect |
 | HTTP → HTTPS redirect | Not testable from this environment |
@@ -206,63 +206,83 @@ custom-domain and rewrite/header configuration, Cognito pool settings.
   create records).
 - Lazy chunks were sampled (JobDetail, NewJob, Readiness), not all downloaded.
 
-## 3. Security-header gaps and proposed fixes (not applied)
+## 3. Security headers, rewrites and redirects
 
-**Finding: the site sends no security headers at all** — no `Strict-Transport-Security`, `Content-Security-Policy`,
-`X-Content-Type-Options`, `X-Frame-Options`/`frame-ancestors`, `Referrer-Policy` or `Permissions-Policy`. The repo
-already contains `deploy/amplify-custom-headers.yml`, but it has not been applied in the Amplify console (step 5 of
-[amplify.md](amplify.md#one-time-setup-amplify-console)). Without `frame-ancestors`/`X-Frame-Options` the dashboard
-(which has state-changing buttons such as emergency stop, approvals, API key creation) can be framed for clickjacking.
+**Finding (2026-12-07, before this change): the site sends no security headers at all** — no
+`Strict-Transport-Security`, `Content-Security-Policy`, `X-Content-Type-Options`, `X-Frame-Options`/`frame-ancestors`,
+`Referrer-Policy` or `Permissions-Policy`. `deploy/amplify-custom-headers.yml` existed but had never been applied in
+the Amplify console. Without `X-Frame-Options`/`frame-ancestors` the dashboard (emergency stop, approvals, API key
+creation) could be framed for clickjacking. The old file also had two defects: `connect-src` lacked the realtime
+`wss:` endpoint (applying it would have broken live updates) and `object-src 'none'` was missing.
 
-Two problems in the repo file must be fixed **before** it is applied:
+### 3.1 Headers: committed in `customHttp.yml` (applies on the next build; not yet observed live)
 
-1. `connect-src` lacks `wss:` — the realtime client connects to `wss://vseqb33ohj.execute-api.us-west-1.amazonaws.com`,
-   which `https://*.amazonaws.com` does not cover; applying the file as-is would break live updates.
-2. `object-src 'none'` is missing (defence in depth), and the wildcard can be narrowed to the deployment region.
+The headers now live in **`customHttp.yml` at the repository root**, the file Amplify Hosting reads at build time
+for every branch, so no console paste is needed. `deploy/amplify-custom-headers.yml` is only a pointer to it.
+`amplify/pml/hosting.test.ts` (part of `npm run test:infra`) checks the file.
 
-Proposed content (for the lead to put into `deploy/amplify-custom-headers.yml` and the owner to paste into
-*Amplify console → Hosting → Custom headers*; alternatively commit it as `customHttp.yml` at the repo root, which
-Amplify Hosting reads at build time):
+| Pattern | Header | Value / reason |
+| --- | --- | --- |
+| `**/*` | `Strict-Transport-Security` | `max-age=31536000; includeSubDomains` — **no `preload`** (only after confirming every subdomain is HTTPS-only; preload is hard to undo) |
+| `**/*` | `X-Content-Type-Options` | `nosniff` |
+| `**/*` | `X-Frame-Options` | `DENY` — the effective clickjacking protection while the CSP is report-only |
+| `**/*` | `Referrer-Policy` | `strict-origin-when-cross-origin` |
+| `**/*` | `Permissions-Policy` | camera, microphone, geolocation, payment, usb, display-capture, sensors, midi, autoplay, xr all `()` (denied) |
+| `**/*` | `Content-Security-Policy-Report-Only` | see below |
+| `assets/**` | `Cache-Control` | `public, max-age=31536000, immutable` (Vite content-hashed file names) |
+| `index.html` | `Cache-Control` | `no-cache` (always revalidated, so a deploy is picked up immediately) |
 
-```yaml
-customHeaders:
-  - pattern: '**/*'
-    headers:
-      - key: Strict-Transport-Security
-        value: max-age=31536000; includeSubDomains
-      - key: X-Content-Type-Options
-        value: nosniff
-      - key: X-Frame-Options
-        value: DENY
-      - key: Referrer-Policy
-        value: strict-origin-when-cross-origin
-      - key: Permissions-Policy
-        value: camera=(), microphone=(), geolocation=(), payment=(), usb=()
-      - key: Content-Security-Policy
-        value: >-
-          default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
-          img-src 'self' data: https://gravatar.com https://www.gravatar.com https://secure.gravatar.com;
-          connect-src 'self' https://*.us-west-1.amazonaws.com wss://*.us-west-1.amazonaws.com;
-          object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'
-  - pattern: 'assets/**'
-    headers:
-      - key: Cache-Control
-        value: public, max-age=31536000, immutable
+CSP (report-only), derived from what the app actually loads (`frontend/index.html` has no external scripts, styles or
+fonts; the built bundle references only the API, the realtime WebSocket and Gravatar; Amplify Auth calls Cognito;
+QA evidence uploads `POST` to a pre-signed S3 URL):
+
+```
+default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
+img-src 'self' data: https://gravatar.com https://www.gravatar.com https://secure.gravatar.com;
+font-src 'self';
+connect-src 'self' https://*.execute-api.us-west-1.amazonaws.com wss://*.execute-api.us-west-1.amazonaws.com
+  https://cognito-idp.us-west-1.amazonaws.com https://cognito-identity.us-west-1.amazonaws.com
+  https://*.s3.amazonaws.com https://*.s3.us-west-1.amazonaws.com;
+object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'
 ```
 
-Other proposed fixes (not applied):
+* `style-src 'unsafe-inline'` stays because React inline `style` attributes are used; revisit with hashes later.
+* Evidence and job-log **downloads** open the pre-signed URL in a new tab (navigation, not governed by `connect-src`).
+* Report-only means violations are only logged in the browser console (`[Report Only] Refused to …`); nothing is
+  blocked and no report endpoint is configured. `frame-ancestors` is ignored in report-only mode.
+* **Enforcing** the CSP is an owner decision after one signed-in session (dashboard, live updates, avatar, a QA
+  evidence upload) shows no report-only violations: rename the key to `Content-Security-Policy` in `customHttp.yml`.
+* If the app is ever deployed outside `us-west-1`, the region in `connect-src` must change with it.
+* `scripts/verify_deployment.sh web` looks for an enforced `content-security-policy:` header, so until the CSP is
+  enforced it reports that one header as missing (the report-only header is present instead); all other header
+  checks should pass.
 
-| # | Fix | Where |
+Owner checks after the first build that contains `customHttp.yml`:
+
+1. *Amplify console → Hosting → Custom headers*: leave empty or identical to `customHttp.yml`, so there is a single
+   source of truth.
+2. `curl -sI https://pjsmidnightlabs.com/ | grep -iE 'strict-transport|x-frame|x-content-type|referrer|permissions|content-security|cache-control'`
+   — expect the six security headers and `cache-control: no-cache`.
+3. `curl -sI https://pjsmidnightlabs.com/assets/<a file name from index.html>` — expect
+   `cache-control: public, max-age=31536000, immutable`.
+4. Sign in, open the dashboard, a page with live updates and a QA defect with evidence; the browser console must show
+   no `[Report Only] Refused to …` messages.
+
+### 3.2 Owner console steps still required (not applied by this change)
+
+These cannot be expressed in `customHttp.yml` and remain **manual steps in the Amplify console**. Nothing here has
+been applied or verified.
+
+| # | Step | Where |
 | --- | --- | --- |
-| H1 | Apply the headers above | Amplify console → Hosting → Custom headers (or `customHttp.yml`) |
-| H2 | Apply `deploy/amplify-rewrites.json` (SPA rewrite, status **200**) and place it **above** any `/<*>` → `/index.html` `404` rule; removes the `301`-to-trailing-slash and `404` on deep links | Amplify console → Hosting → Rewrites and redirects |
-| H3 | Pick one canonical host; add `https://www.pjsmidnightlabs.com/<*>` → `https://pjsmidnightlabs.com/<*>` **301** (or the reverse) | Same page, or Domain management → "redirect www to apex" |
-| H4 | Optional: publish `frontend/public/robots.txt` (currently 404 → index.html) | repo |
-| H5 | Optional, later: HSTS `preload` only after confirming every subdomain is HTTPS-only | headers |
-| H6 | Optional: `style-src 'unsafe-inline'` is kept because React inline `style` attributes are used; revisit with hashes/nonces later | headers |
+| H2 | Add the SPA rewrite from `deploy/amplify-rewrites.json` (non-file paths → `/index.html`, status **200**) and place it **above** any `/<*>` → `/index.html` **404** rule. Fixes the `301`-to-trailing-slash and `404` status on deep links such as `/docs/orchestrator`. | Amplify console → Hosting → Rewrites and redirects → *Manage redirects* → *Open text editor* |
+| H3 | Choose one canonical host and redirect the other with **301**, e.g. `https://www.pjsmidnightlabs.com/<*>` → `https://pjsmidnightlabs.com/<*>` (or the reverse). Both origins stay in the API's CORS list either way. | Same page, or *Domain management* → redirect `www` to the apex |
+| H4 | Optional: publish `frontend/public/robots.txt` (currently 404 → index.html) | repository |
+| H5 | Optional, later: HSTS `preload` once every subdomain is HTTPS-only | `customHttp.yml` |
+| H6 | Optional, later: enforce the CSP (see 3.1) | `customHttp.yml` |
 
-After H1/H2, rerun `scripts/verify_deployment.sh web` (expect 0 failures) and sign in once to confirm the dashboard,
-live updates (WebSocket) and avatars still work with the CSP (check the browser console for `Refused to …`).
+After H2/H3 and a build with `customHttp.yml`, rerun `scripts/verify_deployment.sh web` (expected: only the enforced
+CSP check fails while the CSP is report-only).
 
 ## 4. Owner verification steps
 
@@ -343,7 +363,7 @@ aws amplify list-jobs --app-id "$APP" --branch-name main --max-items 5 \
   --query 'jobSummaries[].[jobId,status,commitId,endTime]' --output table
 # expected: newest job SUCCEED with commitId fac6f82ec7723a6fbf9514b19503492d9bcb7dfb (or a later main commit)
 aws amplify get-app --app-id "$APP" --query 'app.{domain:defaultDomain,customHeaders:customHeaders,customRules:customRules}'
-# expected after H1/H2: customHeaders contains the headers above; customRules has the 200 SPA rewrite first
+# expected after H2: customRules has the 200 SPA rewrite first; customHeaders empty (or identical to customHttp.yml)
 ```
 
 ### 4.2 Custom domain
@@ -386,7 +406,7 @@ Expected: `deletionProtection: ACTIVE`; before public launch `emailSending: DEVE
 ### 4.5 API Gateway routes and CORS
 
 ```bash
-aws apigatewayv2 get-routes --api-id ofb532uo9h --query 'length(Items)'          # expected: 243 for v0.5
+aws apigatewayv2 get-routes --api-id ofb532uo9h --query 'length(Items)'          # expected: 243 for v0.5, 274 for v0.5.1
 aws apigatewayv2 get-routes --api-id ofb532uo9h --query "Items[?starts_with(RouteKey,'POST /v1/orchestrator')].RouteKey"
 aws apigatewayv2 get-api --api-id ofb532uo9h --query CorsConfiguration           # AllowOrigins: the two site origins (+ amplifyapp.com URL)
 aws apigatewayv2 get-stages --api-id ofb532uo9h --query 'Items[].[StageName,DefaultRouteSettings]'
@@ -425,8 +445,9 @@ scripts/verify_deployment.sh web https://pjsmidnightlabs.com      # exit code = 
 node scripts/verify_deployment.mjs https://pjsmidnightlabs.com ./deploy-screenshots
 ```
 
-Today's expected result before H1–H3: 13 failures (6 missing headers, 6 deep links answering 404, asset caching);
-all API, CORS and version-marker checks pass.
+Expected result on the v0.5 deployment (before `customHttp.yml`, H2 and H3): 13 failures (6 missing headers, 6 deep
+links answering 404, asset caching); all API, CORS and version-marker checks pass. After a build with `customHttp.yml`
+and H2: 1 failure (the enforced CSP header, while the CSP is report-only).
 
 ## 5. Evidence timestamps (UTC, 2026-12-07)
 

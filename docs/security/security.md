@@ -23,7 +23,8 @@ query is keyed by the authenticated account; cursors carry no partition keys; fo
 Strict schema (unknown fields rejected), size (32 KiB) and depth (10) limits, NaN/Infinity rejected, agent names
 NFC-normalised and control characters rejected. All user content is rendered as React text; no `innerHTML` /
 `dangerouslySetInnerHTML` (ESLint-enforced); Playwright test injects `<script>`/`<img onerror>` payloads and asserts
-they do not execute. CSP (`deploy/amplify-custom-headers.yml`) blocks inline scripts and framing.
+they do not execute. Hosting headers (`customHttp.yml`): `X-Frame-Options: DENY` blocks framing; the CSP (no inline
+scripts) ships report-only until the owner enforces it (docs/deployment/verification-v0.5.1.md §3).
 
 ## Infrastructure
 Least-privilege IAM per function (no `Scan`, no wildcard tables), SQS/DynamoDB encryption at rest, TLS-only queue
