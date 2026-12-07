@@ -1,0 +1,6 @@
+{
+  "$comment": "Capacity thresholds in percent of the effective limit: warn (report), high (report, attention), block (growth blocked: fails the gate unless a baseline exception in baseline.json covers the current value). Exceeding an AWS limit always fails.",
+  "warn": 70,
+  "high": 80,
+  "block": 90
+}

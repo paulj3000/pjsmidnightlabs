@@ -68,10 +68,13 @@ jobs:
           PML_CONCURRENCY_REPEAT: '10'
 
   infrastructure:
-    name: Amplify backend (CDK synth tests)
+    name: Amplify backend (CDK synth tests, capacity, template diff)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the template diff guard synthesizes the base commit too
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -84,6 +87,28 @@ jobs:
         run: npm run typecheck:infra
       - name: Synthesize and test the backend
         run: npm run test:infra
+      - name: Capacity gate (CloudFormation and API Gateway quotas, synthesized)
+        # Fails on any AWS limit breach, on growth above the 90% block threshold beyond infra/capacity/baseline.json,
+        # and when the committed reports are stale. No AWS calls.
+        run: npm run infra:capacity
+      - name: Template diff guard (base -> this commit)
+        # Lists every create/update/replace-risk/delete per stack and fails on any deletion, type change or
+        # replacement-triggering change of a stateful resource. Base: the PR base, else the previous commit of the push
+        # (github.event.before), else HEAD~1 (new branch or force push). No AWS calls.
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          base="${PR_BASE:-$PUSH_BEFORE}"
+          if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            base="$(git rev-parse --verify --quiet HEAD~1 || true)"
+          fi
+          if [ -z "$base" ]; then
+            echo "No base commit to compare with (first commit); skipping the template diff guard."
+            exit 0
+          fi
+          echo "Comparing synthesized templates: $base -> $(git rev-parse HEAD)"
+          npm run infra:diff -- --base "$base"
 
   frontend:
     name: Frontend

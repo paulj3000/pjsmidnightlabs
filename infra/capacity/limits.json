@@ -1,0 +1,211 @@
+{
+  "$comment": "AWS quotas used by scripts/infra_capacity.ts. Each value was read from the official AWS documentation page in `source` on `retrieved`. Adjustable quotas: set `account_override` to the value AWS granted for this account (Service Quotas / Support) instead of editing `value`. `verification` is \"unverified\" when the page could not be read.",
+  "limits": {
+    "cfn.resources_per_template": {
+      "value": 500,
+      "kind": "fixed",
+      "unit": "count",
+      "description": "Resources: maximum number of resources declared in a CloudFormation template (each nested stack has its own template).",
+      "source": "https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/cloudformation-limits.html",
+      "retrieved": "2026-12-07",
+      "verification": "verified",
+      "note": "The quota page lists no increase path for this quota (Service Quotas does not offer it); treated as fixed."
+    },
+    "cfn.outputs_per_template": {
+      "value": 200,
+      "kind": "fixed",
+      "unit": "count",
+      "description": "Outputs: maximum number of outputs declared in a template.",
+      "source": "https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/cloudformation-limits.html",
+      "retrieved": "2026-12-07",
+      "verification": "verified",
+      "note": "The quota page lists no increase path for this quota (Service Quotas does not offer it); treated as fixed."
+    },
+    "cfn.parameters_per_template": {
+      "value": 200,
+      "kind": "fixed",
+      "unit": "count",
+      "description": "Parameters: maximum number of parameters declared in a template. CDK cross-stack references between nested stacks become parameters of the consuming stack.",
+      "source": "https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/cloudformation-limits.html",
+      "retrieved": "2026-12-07",
+      "verification": "verified",
+      "note": "The quota page lists no increase path for this quota (Service Quotas does not offer it); treated as fixed."
+    },
+    "cfn.mappings_per_template": {
+      "value": 200,
+      "kind": "fixed",
+      "unit": "count",
+      "description": "Mappings: maximum number of mappings declared in a template.",
+      "source": "https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/cloudformation-limits.html",
+      "retrieved": "2026-12-07",
+      "verification": "verified",
+      "note": "The quota page lists no increase path for this quota (Service Quotas does not offer it); treated as fixed."
+    },
+    "cfn.template_body_bytes_s3": {
+      "value": 1000000,
+      "kind": "fixed",
+      "unit": "bytes",
+      "description": "Template body size in an Amazon S3 object: 1 MB (CDK/Amplify upload every template, root and nested, to S3). 1,000,000 bytes is used as a conservative reading of 1 MB.",
+      "source": "https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/cloudformation-limits.html",
+      "retrieved": "2026-12-07",
+      "verification": "verified",
+      "note": "The quota page lists no increase path for this quota (Service Quotas does not offer it); treated as fixed."
+    },
+    "cfn.template_body_bytes_request": {
+      "value": 51200,
+      "kind": "fixed",
+      "unit": "bytes",
+      "description": "Template body size passed inline in a request (not used: Amplify/CDK deploy templates from S3). Recorded for reference, not checked.",
+      "source": "https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/cloudformation-limits.html",
+      "retrieved": "2026-12-07",
+      "verification": "verified",
+      "note": "The quota page lists no increase path for this quota (Service Quotas does not offer it); treated as fixed."
+    },
+    "cfn.resource_name_length": {
+      "value": 255,
+      "kind": "fixed",
+      "unit": "characters",
+      "description": "Resource name: maximum size of a resource (logical) name.",
+      "source": "https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/cloudformation-limits.html",
+      "retrieved": "2026-12-07",
+      "verification": "verified",
+      "note": "The quota page lists no increase path for this quota (Service Quotas does not offer it); treated as fixed."
+    },
+    "cfn.output_name_length": {
+      "value": 255,
+      "kind": "fixed",
+      "unit": "characters",
+      "description": "Output name: maximum size of an output name.",
+      "source": "https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/cloudformation-limits.html",
+      "retrieved": "2026-12-07",
+      "verification": "verified",
+      "note": "The quota page lists no increase path for this quota (Service Quotas does not offer it); treated as fixed."
+    },
+    "cfn.parameter_name_length": {
+      "value": 255,
+      "kind": "fixed",
+      "unit": "characters",
+      "description": "Parameter name: maximum size of a parameter name (CDK nested-stack reference parameters have long generated names).",
+      "source": "https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/cloudformation-limits.html",
+      "retrieved": "2026-12-07",
+      "verification": "verified",
+      "note": "The quota page lists no increase path for this quota (Service Quotas does not offer it); treated as fixed."
+    },
+    "cfn.nested_stack_resources_per_operation": {
+      "value": 2500,
+      "kind": "fixed",
+      "unit": "count",
+      "description": "Nested stacks: maximum number of resources a nested stack hierarchy can create, update or delete in one operation (checked against the total of all templates, the worst case of a first deployment).",
+      "source": "https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/cloudformation-limits.html",
+      "retrieved": "2026-12-07",
+      "verification": "verified",
+      "note": "The quota page lists no increase path for this quota (Service Quotas does not offer it); treated as fixed."
+    },
+    "apigw.http.routes_per_api": {
+      "value": 300,
+      "kind": "adjustable",
+      "account_override": null,
+      "unit": "count",
+      "description": "HTTP API: routes per API (can be increased, per specific API only).",
+      "source": "https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-quotas.html",
+      "retrieved": "2026-12-07",
+      "verification": "verified"
+    },
+    "apigw.http.integrations_per_api": {
+      "value": 300,
+      "kind": "fixed",
+      "unit": "count",
+      "description": "HTTP API: integrations per API (cannot be increased).",
+      "source": "https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-quotas.html",
+      "retrieved": "2026-12-07",
+      "verification": "verified"
+    },
+    "apigw.http.authorizers_per_api": {
+      "value": 10,
+      "kind": "adjustable",
+      "account_override": null,
+      "unit": "count",
+      "description": "HTTP API: authorizers per API (can be increased through the AWS Support Center).",
+      "source": "https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-quotas.html",
+      "retrieved": "2026-12-07",
+      "verification": "verified"
+    },
+    "apigw.http.stages_per_api": {
+      "value": 10,
+      "kind": "adjustable",
+      "account_override": null,
+      "unit": "count",
+      "description": "HTTP API: stages per API (can be increased).",
+      "source": "https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-quotas.html",
+      "retrieved": "2026-12-07",
+      "verification": "verified"
+    },
+    "apigw.websocket.routes_per_api": {
+      "value": 300,
+      "kind": "adjustable",
+      "account_override": null,
+      "unit": "count",
+      "description": "WebSocket API: routes per API (can be increased).",
+      "source": "https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-execution-service-websocket-limits-table.html",
+      "retrieved": "2026-12-07",
+      "verification": "verified"
+    },
+    "apigw.websocket.integrations_per_api": {
+      "value": 300,
+      "kind": "adjustable",
+      "account_override": null,
+      "unit": "count",
+      "description": "WebSocket API: integrations per API (can be increased through the AWS Support Center).",
+      "source": "https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-execution-service-websocket-limits-table.html",
+      "retrieved": "2026-12-07",
+      "verification": "verified"
+    },
+    "apigw.websocket.authorizers_per_api": {
+      "value": 10,
+      "kind": "adjustable",
+      "account_override": null,
+      "unit": "count",
+      "description": "WebSocket API: AWS Lambda authorizers per API (can be increased through the AWS Support Center).",
+      "source": "https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-execution-service-websocket-limits-table.html",
+      "retrieved": "2026-12-07",
+      "verification": "verified"
+    },
+    "apigw.websocket.stages_per_api": {
+      "value": 10,
+      "kind": "adjustable",
+      "account_override": null,
+      "unit": "count",
+      "description": "WebSocket API: stages per API (can be increased).",
+      "source": "https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-execution-service-websocket-limits-table.html",
+      "retrieved": "2026-12-07",
+      "verification": "verified"
+    },
+    "apigw.access_log_template_bytes": {
+      "value": 3072,
+      "kind": "fixed",
+      "unit": "bytes",
+      "description": "Access log template size: 3 KB, HTTP and WebSocket APIs (cannot be increased).",
+      "source": "https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-quotas.html",
+      "retrieved": "2026-12-07",
+      "verification": "verified"
+    },
+    "lambda.environment_bytes": {
+      "value": 4096,
+      "kind": "fixed",
+      "unit": "bytes",
+      "description": "Function environment variables: 4 KB for all environment variables of a function, in aggregate (cannot be changed). Measured as key + value bytes; values CloudFormation resolves at deploy time are estimated at 128 bytes each.",
+      "source": "https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html",
+      "retrieved": "2026-12-07",
+      "verification": "verified"
+    },
+    "lambda.resource_policy_bytes": {
+      "value": 20480,
+      "kind": "fixed",
+      "unit": "bytes",
+      "description": "Function resource-based policy: 20 KB (cannot be changed). Recorded for reference; the dashboard routes use one API-scoped permission to stay far below it.",
+      "source": "https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html",
+      "retrieved": "2026-12-07",
+      "verification": "verified"
+    }
+  }
+}

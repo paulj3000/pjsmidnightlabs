@@ -1,0 +1,106 @@
+{
+  "schema": 1,
+  "source": "synthesized",
+  "generated_at": "2026-12-07T18:48:15.459Z",
+  "git_sha": "4a0d8053eaf611411ad355023e9137f9440392be",
+  "scenario": "production",
+  "thresholds": {
+    "warn": 70,
+    "high": 80,
+    "block": 90
+  },
+  "stacks": [
+    {
+      "name": "ai",
+      "resources": 26,
+      "limit": 500,
+      "percent": 5.2,
+      "status": "ok"
+    },
+    {
+      "name": "auth",
+      "resources": 7,
+      "limit": 500,
+      "percent": 1.4,
+      "status": "ok"
+    },
+    {
+      "name": "pml",
+      "resources": 461,
+      "limit": 500,
+      "percent": 92.2,
+      "status": "baseline_exception"
+    }
+  ],
+  "apis": [
+    {
+      "stack": "pml",
+      "name": "HttpApi",
+      "routes": 271,
+      "route_limit": 300,
+      "integrations": 7,
+      "authorizers": 1,
+      "percent": 90.3,
+      "status": "baseline_exception",
+      "limit_adjustable": true
+    },
+    {
+      "stack": "pml",
+      "name": "RealtimeApi",
+      "routes": 3,
+      "route_limit": 300,
+      "integrations": 1,
+      "authorizers": 0,
+      "percent": 1,
+      "status": "ok",
+      "limit_adjustable": true
+    },
+    {
+      "stack": "ai",
+      "name": "AiHttpApi",
+      "routes": 2,
+      "route_limit": 300,
+      "integrations": 1,
+      "authorizers": 1,
+      "percent": 0.7,
+      "status": "ok",
+      "limit_adjustable": true
+    }
+  ],
+  "lambda_env": [
+    {
+      "stack": "pml",
+      "name": "PmlDashboardFunction",
+      "bytes": 3613,
+      "limit": 4096,
+      "percent": 88.2,
+      "status": "high"
+    }
+  ],
+  "worst_case": {
+    "scenario": "worst_case",
+    "stacks": [
+      {
+        "name": "ai",
+        "resources": 26,
+        "limit": 500,
+        "percent": 5.2,
+        "status": "ok"
+      },
+      {
+        "name": "auth",
+        "resources": 7,
+        "limit": 500,
+        "percent": 1.4,
+        "status": "ok"
+      },
+      {
+        "name": "pml",
+        "resources": 470,
+        "limit": 500,
+        "percent": 94,
+        "status": "baseline_exception"
+      }
+    ]
+  }
+}

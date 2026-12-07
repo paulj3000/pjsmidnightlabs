@@ -1,0 +1,23 @@
+{
+  "$comment": "Temporary baseline exceptions for infrastructure that was already above the block threshold when capacity guardrails were introduced (v0.5.2). An exception allows the item to stay at or below `max` (its value at v0.5.1 in the worst synthesized scenario); any growth beyond `max` fails, and exceeding the AWS limit always fails. Exceptions stop applying once `release` reaches `expires`. Do not raise `max`: move new resources/routes to another stack/API instead (amplify/ai is the pattern).",
+  "release": "v0.5.2",
+  "exceptions": [
+    {
+      "stack": "pml",
+      "metric": "resources",
+      "max": 470,
+      "reason": "The pml template held 461 resources in production at v0.5.1 (470 with optional SES email notifications configured), above 90% of the fixed 500-resource CloudFormation template limit. Resources are not moved out of pml (stateful identity protection, owner brief section 11); new capabilities go to new stacks.",
+      "owner_decision_ref": "v0.5.2 owner brief sections 1, 11 and 12 (capacity guardrails with a documented temporary baseline exception)",
+      "expires": "v0.6"
+    },
+    {
+      "stack": "pml",
+      "metric": "routes",
+      "api": "HttpApi",
+      "max": 271,
+      "reason": "The core HTTP API had 271 routes at v0.5.1, above 90% of the default 300 routes per API (adjustable per API). Existing URLs are preserved (owner brief section 7); new domains get their own API (AI API from v0.5.2).",
+      "owner_decision_ref": "v0.5.2 owner brief sections 1, 7 and 12",
+      "expires": "v0.6"
+    }
+  ]
+}

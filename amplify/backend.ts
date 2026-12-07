@@ -1,5 +1,8 @@
 import { defineBackend } from '@aws-amplify/backend';
-import { Tags } from 'aws-cdk-lib';
+import { Stack, Tags } from 'aws-cdk-lib';
+import { CfnUserPoolGroup } from 'aws-cdk-lib/aws-cognito';
+import { AiResources } from './ai/resources';
+import { loadAiSettings } from './ai/settings';
 import { auth } from './auth/resource';
 import { PmlResources } from './pml/resources';
 import { loadSettings } from './pml/settings';
@@ -36,6 +39,14 @@ cfnUserPoolClient.idTokenValidity = 60;
 cfnUserPoolClient.refreshTokenValidity = 30;
 cfnUserPoolClient.tokenValidityUnits = { accessToken: 'minutes', idToken: 'minutes', refreshToken: 'days' };
 
+// Operator gate (v0.5.2): members see platform infrastructure details (capacity, queues) on the readiness page.
+// The JWT authorizer passes the `cognito:groups` claim to the functions; nobody is a member by default.
+new CfnUserPoolGroup(Stack.of(cfnUserPool), 'PlatformOperatorsGroup', {
+  userPoolId: cfnUserPool.ref,
+  groupName: 'platform-operators',
+  description: 'Platform operators: membership grants viewing platform infrastructure details (capacity, queues).',
+});
+
 // ---------------------------------------------------------------- Reporting platform
 const pmlStack = backend.createStack('pml');
 const pml = new PmlResources(pmlStack, 'Pml', {
@@ -46,6 +57,22 @@ const pml = new PmlResources(pmlStack, 'Pml', {
 Tags.of(pmlStack).add('Application', 'pjsmidnightlabs');
 Tags.of(pmlStack).add('Environment', settings.environment);
 
+// ---------------------------------------------------------------- Shared AI Engine (v0.5.2)
+// Separate nested stack: depends on auth (user pool) and pml (platform table, alarm topic); pml never references it.
+const aiSettings = loadAiSettings(settings);
+const aiStack = backend.createStack('ai');
+const ai = new AiResources(aiStack, 'Ai', {
+  settings,
+  ai: aiSettings,
+  userPool: backend.auth.resources.userPool,
+  userPoolClient: backend.auth.resources.userPoolClient,
+  platformTable: pml.platformTable,
+  accountsTable: pml.accountsTable,
+  alarmTopic: settings.alarmEmail ? pml.alarmTopic : undefined,
+});
+Tags.of(aiStack).add('Application', 'pjsmidnightlabs');
+Tags.of(aiStack).add('Environment', settings.environment);
+
 // Public configuration for the website (bundled into the site): only public API URLs, never secrets.
 backend.addOutput({
   custom: {
@@ -55,6 +82,16 @@ backend.addOutput({
       github_webhook_url: pml.githubWebhookUrl,
       qa_report_url: pml.qaReportUrl,
       realtime_url: pml.realtimeUrl,
+    },
+    // v0.5.2: one URL per service (frontend/src/config/services.ts). custom.pml above is kept unchanged.
+    services: {
+      core_api_url: pml.apiUrl,
+      reporting_url: pml.reportUrl,
+      integrations_webhook_url: pml.githubWebhookUrl,
+      qa_report_url: pml.qaReportUrl,
+      orchestrator_api_url: pml.apiUrl,
+      realtime_url: pml.realtimeUrl,
+      ai_api_url: ai.apiUrl,
     },
   },
 });
