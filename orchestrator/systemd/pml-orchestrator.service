@@ -1,0 +1,31 @@
+# Pjs Midnight Labs Orchestrator — systemd *user* unit.
+# Install:  cp pml-orchestrator.service ~/.config/systemd/user/ && systemctl --user daemon-reload
+# Enable:   systemctl --user enable --now pml-orchestrator   (start at boot without login: loginctl enable-linger)
+# Adjust ExecStart and ReadWritePaths to your virtual environment, repositories and worktree roots.
+[Unit]
+Description=Pjs Midnight Labs Orchestrator
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/share/pml-orchestrator/venv/bin/pml-orchestrator start --quiet
+# SIGTERM goes to the Orchestrator only; it stops running agents gracefully (SIGTERM, then SIGKILL after
+# cancel_grace_seconds) and reports them as interrupted. Anything left is killed when the timeout expires.
+KillSignal=SIGTERM
+KillMode=mixed
+TimeoutStopSec=90
+Restart=on-failure
+RestartSec=15
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+PrivateTmp=true
+# State, credentials, logs, repositories (git worktree metadata lives in <repo>/.git) and worktree roots.
+# Agents also need their own configuration directories (for example ~/.claude, ~/.codex) to be writable.
+ReadWritePaths=%h/.local/state/pml-orchestrator %h/.local/share/pml-orchestrator
+ReadWritePaths=-%h/src -%h/pml-worktrees -%h/.claude -%h/.codex -%h/.cache
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=default.target

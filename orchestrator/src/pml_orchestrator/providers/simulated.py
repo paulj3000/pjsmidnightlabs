@@ -1,0 +1,42 @@
+"""Simulated provider for automated tests and local demonstrations (no AI, no credentials, deterministic).
+
+Templates: ``simulated_success`` (optionally writes and commits a file in the worktree when the local
+configuration sets ``write_commit = true``), ``simulated_failure`` (exit 1), ``simulated_slow`` (runs for
+``slow_seconds``), ``simulated_crash`` (the process kills itself with SIGKILL mid-run).
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+from typing import Any
+
+from pml_orchestrator import __version__
+from pml_orchestrator.executor import CommandSpec
+from pml_orchestrator.providers import simulated_agent
+from pml_orchestrator.providers.base import CommandContext, ProviderAdapter, parse_stream_json_result
+
+
+class SimulatedAdapter(ProviderAdapter):
+    name = "simulated"
+    supported_params = frozenset({"model", "max_turns"})
+
+    def binary_path(self) -> str | None:
+        return sys.executable
+
+    def version(self) -> str | None:
+        return f"simulated {__version__}"
+
+    def check_model(self, model: Any, allowed: list[str] | None = None) -> str:
+        return super().check_model(model, ["simulated"])
+
+    def _build(self, template: str, params: dict[str, Any], ctx: CommandContext) -> CommandSpec:
+        self.require_binary()
+        script = os.path.abspath(simulated_agent.__file__)
+        argv = [sys.executable, "-I", script, "--template", template, "--slow-seconds", str(self.config.slow_seconds)]
+        if self.config.write_commit:
+            argv.append("--write-commit")
+        return CommandSpec(argv=argv, prompt_via="stdin")
+
+    def parse_output(self, stdout_tail: list[str]) -> dict[str, Any]:
+        return parse_stream_json_result(stdout_tail)

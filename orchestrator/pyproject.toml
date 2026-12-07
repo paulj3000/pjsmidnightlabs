@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pjsmidnightlabs-orchestrator"
+version = "0.5.0"
+description = "Pjs Midnight Labs Orchestrator: a local, outbound-only service that runs approved development jobs on your own machine."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "Proprietary" }
+dependencies = []
+classifiers = ["Programming Language :: Python :: 3", "Operating System :: POSIX :: Linux"]
+
+[project.optional-dependencies]
+# Monitoring mode can forward the status of existing agents through the reporting SDK (sdk/python).
+monitoring = ["pjsmidnightlabs>=2.0.0"]
+
+[project.scripts]
+pml-orchestrator = "pml_orchestrator.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+extend = "../pyproject.toml"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S"]
+# The orchestrator starts fixed, validated argv lists (never a shell) — see executor.py / worktree.py.
+"src/pml_orchestrator/**" = ["S603", "S607"]
+# SQL text is assembled only from code constants (column names / placeholder lists); values are bound.
+"src/pml_orchestrator/state.py" = ["S603", "S607", "S608"]

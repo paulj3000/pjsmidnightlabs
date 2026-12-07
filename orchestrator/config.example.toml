@@ -1,0 +1,112 @@
+# Pjs Midnight Labs Orchestrator — full configuration reference.
+#
+# Location: $XDG_CONFIG_HOME/pml-orchestrator/config.toml (default ~/.config/pml-orchestrator/config.toml),
+# or --config PATH / $PML_ORCHESTRATOR_CONFIG. Keep it private: chmod 600.
+#
+# This file is the final authority on this machine. The website can never enable execution, add a repository,
+# choose a filesystem path or define a command: everything that touches the filesystem or starts a process is
+# declared here. Unknown keys are errors (typos never silently weaken a setting).
+
+# Base URL of the Orchestrator API (https only; http is accepted for localhost development).
+api_url = "https://api.example.com"
+
+# monitoring – existing agents keep running, status is reported, no jobs are ever claimed (default)
+# managed    – approved jobs are claimed and run through the provider adapters below
+# hybrid     – existing agents keep running; jobs are claimed only for agents registered in [agents]
+operation_mode = "monitoring"
+
+# Optional display name and tags shown on the website. The hostname is reported; override it if you prefer.
+# display_name = "Build box"
+# hostname = "build-box"
+tags = ["linux"]
+
+[execution]
+# Jobs run only when this is true AND remote execution is enabled for the account, the project and this host
+# on the website. The Orchestrator never executes jobs as root.
+enabled = false
+max_concurrent = 1                 # parallel jobs (1–16)
+poll_interval_seconds = 15         # how often to ask for work
+heartbeat_interval_seconds = 60    # may be tuned by the server (5–3600)
+cancel_grace_seconds = 15          # SIGTERM → SIGKILL delay when cancelling an agent
+max_duration_seconds = 7200        # local cap; the lower of this and the job limit applies
+max_output_bytes = 5242880         # local cap on forwarded output per job
+# Every repository path and worktree root must be inside one of these absolute directories (symlinks are
+# resolved). Relative paths, "~", "." and ".." are rejected.
+allowed_roots = ["/home/me/src", "/home/me/pml-worktrees"]
+# Environment variables an agent may receive, in addition to PATH, HOME and LANG. A variable is passed only when
+# it is listed here AND in the job's execution profile. AWS keys and Orchestrator/Midnight Labs credentials are
+# never passed, whatever these lists say.
+env_allowlist = ["GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"]
+
+# Repositories the website may refer to by name (a job's working_directory_ref). Jobs always run in a new
+# git worktree under worktree_root on their own branch; the checkout at `path` is never modified.
+[repositories.my-app]
+path = "/home/me/src/my-app"
+worktree_root = "/home/me/pml-worktrees/my-app"     # must not be inside `path`
+allowed_remotes = ["git@github.com:me/my-app.git", "https://github.com/me/my-app"]
+base_branches = ["main"]            # jobs may start from these; jobs never work on them directly
+repository = "me/my-app"            # optional: owner/repo jobs must name (otherwise derived from the remote)
+remote_name = "origin"
+fetch = true                        # `git fetch <remote> <base>` before creating a worktree
+
+# Providers. All are disabled unless enabled here. Permission-bypass options are never used and cannot be
+# configured.
+[providers.claude_code]
+enabled = false
+binary = "claude"                   # program name on PATH or an absolute path
+allowed_models = []                 # a job may name only these models (empty: provider default only)
+allowed_tools = []                  # tools a job may pre-approve with --allowedTools (e.g. "Read", "Edit")
+permission_mode = "default"         # "default" (flag omitted) or "acceptEdits" (explicit owner choice)
+max_turns_limit = 50
+
+[providers.codex]
+enabled = false
+binary = "codex"
+allowed_models = []
+allowed_sandboxes = ["workspace-write"]   # "read-only" and/or "workspace-write"; never danger-full-access
+
+# GitHub Copilot CLI: UNVERIFIED adapter (official documentation not verified). Disabled unless you acknowledge
+# that and give the exact local command; placeholders {prompt_file}, {worktree}, {model} only.
+[providers.copilot_cli]
+enabled = false
+acknowledged_unverified = false
+# argv = ["/usr/local/bin/copilot", "--prompt-file", "{prompt_file}"]
+prompt_via = "file"
+
+# Simulated provider for demonstrations and tests (no AI, no credentials).
+[providers.simulated]
+enabled = true
+write_commit = false                # commit a small file in the job worktree
+slow_seconds = 30                   # duration of the simulated_slow template
+
+# Custom adapters: fixed commands defined only here. A job selects the "custom_local" template; which adapter
+# runs is decided by [agents.<agent_profile_id>].custom_adapter. Placeholders: {prompt_file}, {worktree}, {model}.
+# [custom_adapters.my-agent]
+# argv = ["/home/me/bin/my-agent", "--prompt-file", "{prompt_file}", "--cwd", "{worktree}"]
+# prompt_via = "file"               # or "stdin"
+# allowed_models = []
+# description = "In-house agent"
+
+# Agent profiles (ids from the website) registered for execution on this host. Required in hybrid mode.
+# [agents.agp_01hxxxxxxxxxxxxxxxxxxxxxxx]
+# enabled = true
+# custom_adapter = "my-agent"       # only for profiles using the custom provider
+# description = "backend agent"
+
+[monitoring]
+# Forward the status of existing tmux sessions / agent processes through the reporting SDK
+# (pip install 'pjsmidnightlabs-orchestrator[monitoring]'). Uses a reporting API key, not the host credential.
+forward_status = false
+# report_url = "https://api.example.com/v1/report"
+# api_key_file = "/home/me/.config/pml-orchestrator/reporting-key"   # mode 0600
+agent_prefix = "host"
+
+[logging]
+# dir = "/home/me/.local/state/pml-orchestrator/logs"   # default: <state dir>/logs
+max_bytes = 10485760
+backup_count = 5
+level = "INFO"
+
+[state]
+# dir = "/home/me/.local/state/pml-orchestrator"        # default: $XDG_STATE_HOME/pml-orchestrator
+# data_dir = "/home/me/.local/share/pml-orchestrator"   # credentials.json lives here (mode 0600)

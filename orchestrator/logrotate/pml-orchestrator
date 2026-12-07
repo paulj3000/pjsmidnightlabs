@@ -1,0 +1,16 @@
+# Example logrotate configuration for per-job Orchestrator logs (the service log rotates itself).
+# Run as the Orchestrator user, e.g. from a user cron job or systemd timer:
+#   logrotate --state ~/.local/state/pml-orchestrator/logrotate.state ~/.config/pml-orchestrator/logrotate.conf
+# Replace /home/me with the user's home directory (logrotate does not expand ~).
+/home/me/.local/state/pml-orchestrator/logs/jobs/*.log {
+    weekly
+    rotate 4
+    maxage 30
+    size 10M
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+    create 0600
+}
