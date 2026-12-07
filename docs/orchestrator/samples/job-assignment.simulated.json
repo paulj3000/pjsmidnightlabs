@@ -1,0 +1,29 @@
+{
+  "job_id": "job_01jexampledemo000000000001",
+  "attempt": 1,
+  "lease_id": "lease-example-0001",
+  "fence": 1,
+  "lease_expires_at": "2026-12-07T12:05:00Z",
+  "lease_seconds": 300,
+  "project_id": "prj_01jexamplepml0000000000000",
+  "task_id": "tsk_01jexampletask000000000007",
+  "task_key": "TASK-7",
+  "agent_profile_id": "agp_01jexamplesimulated0000001",
+  "provider": "simulated",
+  "command_template": "simulated_success",
+  "parameters": {},
+  "repository": "example-org/pjs-midnight-labs-demo",
+  "base_branch": "main",
+  "target_branch": "pml/task-7",
+  "working_directory_ref": "example-org/pjs-midnight-labs-demo",
+  "prompt": "Simulated job for TASK-7 (Add a health check endpoint) in example-org/pjs-midnight-labs-demo on pml/task-7.\n\nAcceptance criteria:\n- GET /health returns 200\n",
+  "prompt_hash": "ff0c5740890ab6f9d0e68106aa22276f9e17757b807ca9a1985365f7b9b20e15",
+  "acceptance_criteria": [
+    "GET /health returns 200"
+  ],
+  "limits": {
+    "max_duration_seconds": 600,
+    "max_output_bytes": 1048576
+  },
+  "env_allowlist": []
+}

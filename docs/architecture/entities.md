@@ -353,3 +353,52 @@ share `ACCT#<account_id>#INTEG`. All items carry `account_id`. Ids are prefixed 
 Outside DynamoDB: Trello credentials in Secrets Manager, `<prefix>/integrations/<account_id>/<connection_id>`
 ([ADR-0021](adr/0021-integration-credentials-secrets-manager.md)). The QA `Defect` gains the additive attribute
 `corrective_task_id`.
+
+## v0.5 entities (remote orchestration)
+
+Source of truth: `backend/execution/keys.py` and `backend/execution/jobstore.py` (key layout),
+`backend/execution/common.py` (enums, defaults, job lifecycle), `backend/hosts/*.py`, `backend/rules/store.py`,
+`backend/notifications/store.py`, `frontend/src/types/orchestrator.ts` (JSON shapes) and
+[docs/orchestrator/api-contract.md](../orchestrator/api-contract.md). Guides: [orchestrator overview](../orchestrator/overview.md).
+Decisions: [ADR-0024](adr/0024-outbound-only-host-orchestrator.md) to [ADR-0028](adr/0028-rules-engine-recommend-first.md).
+
+Partitions: control plane `ACCT#<a>#ORCH`, jobs `ACCT#<a>#JOBS`, logs `ACCT#<a>#JOBLOG#<job_id>`, notifications
+`ACCT#<a>#NTF`. All items carry `account_id`; ids are prefixed lowercase ULIDs.
+
+| Entity | Partition / sk | Id prefix | Notes |
+| --- | --- | --- | --- |
+| ExecutionSettings | ORCH / `SETTINGS` | — | Remote execution and automatic dispatch **off**, emergency stop, approval, thresholds, lease, attempts, log retention; `version` (defaults with version 1 when never saved) |
+| ProjectExecutionPolicy | ORCH / `PROJEXEC#<project_id>` | — | `execution_enabled` (off), `kill_switch`, `automatic_dispatch_enabled`, `allowed_repositories`, `allowed_providers`, `require_approval`; `version` |
+| HostEnrollment | ORCH / `ENROLL#<token_id>` | `enr_` | Name, expiry, used/revoked, project ids; **no secret** (hash in `ENROLLKEY#`) |
+| Host | ORCH / `HOST#<host_id>` | `hst_` | Facts (hostname, OS, architecture, capacity), versions, providers, mode, flags (`enabled`, `execution_enabled` off, `maintenance`), limits, tags, last heartbeat and utilization; status computed at read time |
+| HostCredential | ORCH / `HOSTCRED#<host_id>#<key_id>` | — | Metadata only (created, rotated, revoked); hash in `HOSTKEY#<key_id>` |
+| HostHeartbeat sample | ORCH / `HOSTHB#<host_id>#<ulid>` | — | ≤ 1 per 5 minutes, TTL 7 days |
+| Host audit | ORCH / `HOSTAUDIT#<host_id>#<ulid>` | — | Enrollment, rotation, revocation, toggles |
+| WorktreeRegistration | ORCH / `WTREE#<host_id>#<worktree_id>` | — | Repository reference, branch, head, dirty, stale, job, owner; no path; TTL 7 days |
+| AgentProfile | ORCH / `AGENTP#<agent_profile_id>` | `agp_` | Configured execution agent: provider, role, projects, host, execution profile, capabilities, languages, repositories, limits, branch strategy, env names, approval policy, optional `reporting_agent_id`; separate from monitoring agents |
+| ExecutionProfile | ORCH / `EXECP#<execution_profile_id>` | `exp_` | Provider + fixed `command_template` + validated `parameters`, env allowlist, limits, `acknowledge_unverified` |
+| PromptTemplate / PromptVersion | ORCH / `PROMPT#<template_id>`, `PROMPTV#<template_id>#<version:06d>` | `ptm_` | Head and immutable versions; built-ins are virtual and read-only |
+| WorkflowRule | ORCH / `RULE#<rule_id>` | `rul_` | Trigger, conditions, action, parameters, mode, project scope, enabled; `version` |
+| WorkflowExecution | ORCH / `RULEEXEC#<rule_id>#<ulid>` | `rux_` | Outcome per evaluated event; TTL 90 days |
+| Rule idempotency guard | ORCH / `RULEKEY#<sha256(rule_id\|event_id)>` | — | Conditional put; TTL 90 days |
+| Recommendation | ORCH / `REC#<recommendation_id>` | `rec_` | `pending` → `applied` / `dismissed`; TTL 90 days |
+| ExecutionJob | JOBS / `JOB#<job_id>` | `job_` | Task, agent, host, provider, profiles, repository, branches, working directory reference, prompt, `prompt_hash`, `execution_hash`, approval hashes, limits, priority, schedule, status, attempt, `fence`, `lease_id`, lease expiry, timestamps, result, error, `cancel_requested`; `version` |
+| Job history | JOBS / `JOBHIST#<job_id>#<ulid>` | — | Immutable status changes with actor and reason |
+| ExecutionApproval | JOBS / `APPROVAL#<job_id>#<ulid>` | `jap_` | Approver, time, `prompt_hash`, `execution_hash` |
+| ExecutionAttempt (agent session) | JOBS / `ATTEMPT#<job_id>#<attempt:04d>` | — | Host, lease, fence, timings, outcome, log byte budget |
+| Slot sets | JOBS / `SLOT#HOST#<host_id>`, `SLOT#AGENT#<agent_profile_id>` | — | String set of leased job ids; capacity condition of the claim transaction |
+| ExecutionEvent | JOBLOG / `EV#<attempt:04d>#<seq:08d>` | — | stdout/stderr/event, level, message (redacted), stage, data; idempotent put; TTL `log_retention_days` |
+| ExecutionArtifact | JOBLOG / `ART#<attempt:04d>#<artifact_id>` | `art_` | Pointer to private S3 `acct/<a>/jobs/<job_id>/…` |
+| StoredNotification | NTF / `N#<ulid>` | `ntf_` | Type, severity, title, body, project, link, read state; TTL 90 days |
+| Notification guards | NTF / `NTFKEY#<sha256>`, `NTFRATE#<YYYYMMDDHH>` | — | Dedupe (1 hour) and flood counter (100 per hour) |
+| NotificationPreferences | NTF / `PREFS` | — | `muted_types`, `min_severity`, `email` (false; not available) |
+
+Global lookups (no account in the request yet): `HOSTKEY#<key_id>` / `LOOKUP` (account, host, key hash, status,
+grace), `ENROLLKEY#<token_id>` / `LOOKUP` (account, token hash, expiry, used; TTL), `HOSTREQ#<host_id>#<request_id>` /
+`SEEN` (replay guard, TTL 1 day). Maintenance markers: `JOBDEADLINE#<shard>` / `<deadline>#<account_id>#<job_id>`.
+
+Job statuses: `draft`, `awaiting_approval`, `queued`, `scheduled`, `claimed`, `starting`, `running`, `cancelling`,
+`cancelled`, `completed`, `failed`, `timed_out`, `interrupted`, `recovery_required`, `expired`
+([lifecycle](../orchestrator/jobs-and-approvals.md#lifecycle)). Host statuses: `online`, `delayed`, `offline`, `busy`,
+`maintenance`, `disabled`, `unknown`. Job completion never changes the task's status; it adds task history with actor
+type `agent` and agent-sourced links.

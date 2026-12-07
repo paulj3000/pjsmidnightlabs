@@ -11,9 +11,13 @@ Entities and storage: [../architecture/entities.md](../architecture/entities.md)
 | `POST /v1/report` | `X-API-Key: pml_live_<id>_<secret>` (ingestion only) |
 | `POST /v1/qa/reports`, `POST /v1/qa/reports/uploads` (v0.3) | The same `X-API-Key` (ingestion only) |
 | `POST /v1/github/webhook` | `X-Hub-Signature-256` HMAC of the raw body with the GitHub App webhook secret (no user credential) |
+| `POST /v1/orchestrator/register` (v0.5) | `Authorization: Bearer pmle_<token_id>_<secret>` (single-use enrollment token) + `X-PML-Request-Id`, `X-PML-Timestamp` |
+| Other `/v1/orchestrator/*` (v0.5) | `Authorization: Bearer pmlh_<key_id>_<secret>` (host credential); mutating requests also `X-PML-Request-Id` (UUID) and `X-PML-Timestamp` (±300 s) |
 | Everything else (`/v1/account`, `/v1/dashboard`, `/v1/agents`, `/v1/messages`, `/v1/api-keys`, `/v1/overview`, `/v1/projects`, `/v1/activity`, `/v1/audit`, `/v1/github/*`, v0.3: `/v1/qa/*` except the two ingestion routes, `/v1/notifications`, `/v1/realtime/ticket`) | `Authorization: Bearer <Cognito access token>` |
 
 API keys never work on dashboard routes, and Cognito tokens never work on `/v1/report` or the QA ingestion routes.
+Host credentials work only on `/v1/orchestrator/*`; reporting API keys, enrollment tokens (except on `register`) and
+Cognito tokens are rejected there.
 
 ## Reporting
 
@@ -440,6 +444,110 @@ own Lambda.
   Missing or invalid → `401` (no detail). Body > 1 MiB → `413`.
 * A valid delivery answers `200 {"success": true, "status": "accepted"}` (queued, identifiers only) or `"ignored"`
   (inactive connection or unsupported payload). Payloads and headers are never stored or logged.
+
+## Remote orchestration (v0.5)
+
+Guides: [overview](../orchestrator/overview.md), [jobs and approvals](../orchestrator/jobs-and-approvals.md),
+[security](../orchestrator/security.md), [threat model](../orchestrator/threat-model.md). Contract:
+[docs/orchestrator/api-contract.md](../orchestrator/api-contract.md). Shapes: `frontend/src/types/orchestrator.ts`.
+OpenAPI tags `Execution`, `Hosts`, `Agents`, `Jobs`, `Rules`, `Notifications` and `Orchestrator API`.
+
+Same conventions as v0.4: Cognito access token; account only from the token; foreign or malformed ids are `404`;
+versioned entities take `expected_version` (`409 version_conflict`); unknown fields are `422`; lists are bounded.
+Enabling anything that allows remote execution needs `confirm: "ENABLE REMOTE EXECUTION"` (`422
+confirmation_required`) and is audited. Everything is off by default.
+
+### Execution settings and policies
+
+| Method & path | Body | Response `data` |
+| --- | --- | --- |
+| `GET`, `PUT /v1/execution/settings` | `remote_execution_enabled`, `automatic_dispatch_enabled`, `require_approval`, `reapprove_on_prompt_change`, heartbeat/offline thresholds, `lease_seconds`, `max_attempts`, warning percentages, `log_retention_days`, `confirm`, `expected_version` | `ExecutionSettings` |
+| `POST /v1/execution/emergency-stop` | `reason` | Settings with `emergency_stop: true`; cancel requested on every leased job |
+| `POST /v1/execution/emergency-stop/clear` | `reason`, `confirm` | Settings |
+| `GET`, `PUT /v1/projects/{projectId}/execution-policy` | `execution_enabled`, `kill_switch`, `automatic_dispatch_enabled`, `allowed_repositories`, `allowed_providers`, `require_approval`, `confirm`, `expected_version` | Project policy |
+
+### Hosts
+
+| Method & path | Body / query | Response `data` |
+| --- | --- | --- |
+| `GET /v1/hosts` | — | `{items}` hosts with computed `status`, utilization, slots, warnings |
+| `POST /v1/hosts/enrollment-tokens` | `name`, `ttl_seconds` (300–86,400, default 3,600), `project_ids` | `201 {token_id, token, expires_at, install_command}` — `token` shown once |
+| `GET /v1/hosts/enrollment-tokens` | — | Active tokens (no secrets) |
+| `DELETE /v1/hosts/enrollment-tokens/{tokenId}` | — | `{deleted: true}` |
+| `GET`, `PATCH /v1/hosts/{hostId}` | `display_name`, `tags`, `maintenance`, `enabled`, `execution_enabled` (+ `confirm`), `max_concurrent`, `supported_project_ids`, `thresholds`, `expected_version` | Host |
+| `POST /v1/hosts/{hostId}/revoke-credentials` | — | Host (all credentials revoked) |
+| `POST /v1/hosts/{hostId}/deregister` | — | Host (revoked, disabled, jobs cancelled) |
+| `GET /v1/hosts/{hostId}/heartbeats` | — | Samples (≤ 1 per 5 min, 7 days) |
+| `GET /v1/hosts/{hostId}/audit` | `limit`, `cursor` | Host audit trail |
+| `GET /v1/hosts/{hostId}/worktrees` | — | Reported worktrees (no paths) |
+| `GET /v1/infrastructure/overview` | — | Hosts by status, slots, running agents, jobs, utilization, versions, warnings, recent activity |
+
+### Agents, execution profiles and prompt templates
+
+| Method & path | Notes |
+| --- | --- |
+| `GET`, `POST /v1/agent-profiles`; `GET`, `PATCH /v1/agent-profiles/{agentProfileId}` | Name, projects, host, provider, execution profile, role, capabilities, languages, repositories, limits, branch strategy, `env_refs` (names only), `approval_policy`, `enabled` |
+| `GET`, `POST /v1/execution-profiles`; `GET`, `PATCH /v1/execution-profiles/{executionProfileId}` | Provider, `command_template` (fixed), `parameters` (closed schema per template), `env_allowlist`, limits; `copilot_cli` needs `acknowledge_unverified: true`. No command field exists |
+| `GET`, `POST /v1/prompt-templates`; `GET`, `PATCH /v1/prompt-templates/{templateId}` | `name`, `kind`, `body` with `{{variable}}` placeholders only; built-ins are read-only (`409 builtin_read_only`) |
+| `GET /v1/prompt-templates/{templateId}/versions` | Immutable versions |
+| `POST /v1/prompt-templates/{templateId}/render` | `{project_id, task_id, agent_profile_id?, constraints?}` → `{prompt, variables, missing}` |
+
+### Jobs
+
+| Method & path | Body / query | Notes |
+| --- | --- | --- |
+| `GET /v1/jobs` | `status`, `project_id`, `host_id`, `agent_profile_id`, `task_id`, `limit`, `cursor` | Bounded list |
+| `GET /v1/jobs/overview` | — | Counts per status and recent jobs |
+| `POST /v1/projects/{projectId}/tasks/{taskId}/jobs` | `agent_profile_id`, `template_id?`, `prompt?`, `base_branch?`, `target_branch?`, `scheduled_at?` | `201` draft |
+| `GET`, `PATCH /v1/jobs/{jobId}` | `prompt`, branches, `priority`, `scheduled_at`, `expected_version` | Editing re-hashes and invalidates approval |
+| `POST /v1/jobs/{jobId}/submit` · `approve` (`prompt_hash`) · `reject` | — | `409 prompt_changed` on a stale hash |
+| `POST /v1/jobs/{jobId}/dispatch` (`host_id?`) · `GET …/dispatch-preview` | — | Deterministic host choice; reasons per host |
+| `POST /v1/jobs/{jobId}/cancel` · `reschedule` (`scheduled_at`) · `retry` | — | Retry from failed, timed_out, interrupted, expired |
+| `POST /v1/jobs/{jobId}/reconcile` | `resolution` (`mark_failed`, `retry`, `mark_completed_manually`, `cancel`), `note` | `recovery_required` only |
+| `GET /v1/jobs/{jobId}/history` | — | Status history, approvals, attempts |
+| `GET /v1/jobs/{jobId}/events` | `after`, `attempt`, `stream`, `level`, `q`, `limit` ≤ 500 | Redacted events; `after` cursor bound to the job |
+| `GET /v1/jobs/{jobId}/log-download` | — | `{url, expires_at, events, bytes}` (private S3, 5 minutes) |
+| `GET /v1/projects/{projectId}/command-center` | — | Project operations view; failed sections listed in `unavailable` |
+
+### Rules, recommendations and notifications
+
+| Method & path | Notes |
+| --- | --- |
+| `GET`, `POST /v1/rules`; `GET`, `PATCH /v1/rules/{ruleId}` | `trigger`, `conditions`, `action`, `parameters`, `mode` (`recommend` default; `automatic` only for `notify`, `reevaluate_blocked`, `flag_jobs`), `project_id`, `enabled`; ≤ 50 per account |
+| `GET /v1/rules/catalogue` | Triggers, condition keys, actions, parameter schemas |
+| `POST /v1/rules/{ruleId}/dry-run` | `{event}` → planned outcome, no writes |
+| `GET /v1/rules/{ruleId}/executions` | Execution history (90 days) |
+| `GET /v1/recommendations` | `status` (`pending` default), `project_id`, `limit`, `cursor` |
+| `POST /v1/recommendations/{recommendationId}/apply` · `dismiss` | Applied with the signed-in user as actor |
+| `GET /v1/notifications` | Adds stored notifications with `unread`; filters `project_id`, `severity`, `status` (`unread`/`all`) |
+| `POST /v1/notifications/{notificationId}/read` · `POST /v1/notifications/read-all` | Stored notifications |
+| `GET`, `PUT /v1/notifications/preferences` | `{muted_types, min_severity, email}`; `email: true` is `422` (not available) |
+
+### Orchestrator API (hosts)
+
+Own Lambda, no Cognito. `Authorization: Bearer pmlh_…` (host credential), except `register`
+(`Bearer pmle_…`). Mutating requests need `X-PML-Request-Id` (UUID; a repeated id is `409 duplicate_request`, except
+`complete`, which is idempotent per attempt) and `X-PML-Timestamp` (±300 s). Body limit 64 KiB (events 2 MiB; complete
+and worktrees 256 KiB; `413` above). A disabled host may heartbeat, read config, report and finish leased jobs, but not
+claim (`403 host_disabled`).
+
+| Method & path | Body | Response `data` |
+| --- | --- | --- |
+| `POST /v1/orchestrator/register` | Host facts | `201 {host_id, credential, config}` |
+| `GET /v1/orchestrator/config` | — | Host configuration (can pause claiming; never enables local execution) |
+| `POST /v1/orchestrator/heartbeat` | Facts + `cpu_percent`, `memory_percent`, `disk_percent`, `running_jobs`, `agents`, `conflicts`, `errors` | `{status, config_version, cancel_job_ids, emergency_stop}` |
+| `POST /v1/orchestrator/jobs/claim` | `{max_jobs: 1}` | `{jobs: [JobAssignment]}` (empty when nothing is eligible) |
+| `POST /v1/orchestrator/jobs/{jobId}/lease` | `lease_id`, `fence`, `status?`, `stage?` | `{lease_expires_at, cancel_requested}`; `409 stale_lease` |
+| `POST /v1/orchestrator/jobs/{jobId}/events` | `lease_id`, `fence`, `attempt`, `events` (≤ 200) | `{accepted, duplicates}` |
+| `POST /v1/orchestrator/jobs/{jobId}/complete` | `lease_id`, `fence`, `attempt`, `outcome`, `exit_code?`, `summary?`, `commits?`, `pull_requests?`, `branch?`, `usage?`, `side_effects_possible?`, `worktree?` | `{status}` |
+| `POST /v1/orchestrator/worktrees` | `{worktrees: [WorktreeReport]}` (≤ 200) | `{accepted}` |
+| `POST /v1/orchestrator/credentials/rotate` | — | `{credential, expires_previous_at}` (old credential valid 15 minutes) |
+| `POST /v1/orchestrator/unregister` | — | `{status: "deregistered"}` |
+
+Host API errors: `401 missing_host_credential`, `invalid_host_credential`, `reporting_key_rejected`,
+`host_deregistered`, `invalid_enrollment_token`, `enrollment_token_expired|used|revoked`; `400` request-id and
+timestamp errors (`missing_request_id`, `invalid_request_id`, `missing_timestamp`, `invalid_timestamp`);
+`403 host_disabled`; `409 duplicate_request`, `stale_lease`; `413 payload_too_large`; `422 validation_error`.
 
 ## Pagination
 

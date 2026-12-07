@@ -1,10 +1,11 @@
 openapi: 3.1.0
 info:
   title: Pjs Midnight Labs API
-  version: 4.0.0
+  version: 5.0.0
   description: |
     Reporting endpoints for external applications (API key: `/v1/report`, `/v1/qa/reports`) and the authenticated
-    dashboard API (Cognito access token). All responses are JSON.
+    dashboard API (Cognito access token), and the host-facing Orchestrator API (`/v1/orchestrator/*`, host credential;
+    v0.5). All responses are JSON.
 
     * Success: `{"success": true, "data": ..., "pagination"?: {...}}`
     * Error:   `{"success": false, "error": {"code", "message", "details"?}, "request_id"?}`
@@ -38,6 +39,16 @@ tags:
     description: Milestones with explainable progress (v0.4, Cognito)
   - name: Integrations
     description: Universal Integration Engine, Trello and GitHub Issues (v0.4; the Trello webhook receiver is public and signature-authenticated)
+  - name: Execution
+    description: Execution settings, emergency stop and project execution policies (v0.5, Cognito; everything off by default)
+  - name: Hosts
+    description: Host Manager, enrollment tokens and infrastructure overview (v0.5, Cognito)
+  - name: Jobs
+    description: Prompt templates, execution jobs, approvals, dispatch, recovery and logs (v0.5, Cognito)
+  - name: Rules
+    description: Deterministic workflow rules and recommendations (v0.5, Cognito)
+  - name: Orchestrator API
+    description: Host-facing API used by the Orchestrator (v0.5; host credential + X-PML-Request-Id/X-PML-Timestamp, own Lambda, no Cognito)
 security:
   - cognito: []
 paths:
@@ -1541,7 +1552,11 @@ paths:
   /v1/notifications:
     get:
       tags: [Notifications]
-      summary: Notifications inbox (computed on request from current warnings, minus dismissed ones)
+      summary: Notifications inbox (computed warnings minus dismissed ones, plus v0.5 stored notifications with unread flags)
+      parameters:
+        - { name: project_id, in: query, schema: { type: string } }
+        - { name: severity, in: query, schema: { type: string, enum: [info, warning, critical] } }
+        - { name: status, in: query, schema: { type: string, enum: [unread, all], default: all } }
       responses:
         '200':
           description: Notifications
@@ -1567,7 +1582,7 @@ paths:
       tags: [Notifications]
       summary: Dismiss a notification for the account (hidden while the same condition persists, up to 90 days)
       parameters:
-        - { name: notificationId, in: path, required: true, schema: { type: string, pattern: '^ntf_[0-9a-f]{24}$' } }
+        - { name: notificationId, in: path, required: true, description: 'Computed (ntf_ + 24 hex) or stored (ntf_ + 26 base36, v0.5)', schema: { type: string, pattern: '^ntf_([0-9a-f]{24}|[0-9a-z]{26})$' } }
       responses:
         '200':
           description: Dismissed
@@ -2501,6 +2516,1815 @@ paths:
         '410': { description: Disconnected connection (Trello deletes the webhook) }
         '413': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
+  /v1/execution/settings:
+    get:
+      tags:
+      - Execution
+      summary: Account execution settings (defaults with version 1 when never saved; everything off)
+      responses:
+        '200':
+          $ref: '#/components/responses/ExecutionSettingsResult'
+    put:
+      tags:
+      - Execution
+      summary: Update account execution settings
+      description: 'Enabling `remote_execution_enabled` or `automatic_dispatch_enabled` requires `confirm: "ENABLE REMOTE EXECUTION"` (`422 confirmation_required`). The emergency stop cannot be changed here.
+        Audited.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                remote_execution_enabled:
+                  type: boolean
+                automatic_dispatch_enabled:
+                  type: boolean
+                require_approval:
+                  type: boolean
+                reapprove_on_prompt_change:
+                  type: boolean
+                heartbeat_interval_seconds:
+                  type: integer
+                delayed_after_seconds:
+                  type: integer
+                offline_after_seconds:
+                  type: integer
+                lease_seconds:
+                  type: integer
+                max_attempts:
+                  type: integer
+                cpu_warning_percent:
+                  type: integer
+                memory_warning_percent:
+                  type: integer
+                disk_warning_percent:
+                  type: integer
+                log_retention_days:
+                  type: integer
+                confirm: &id002
+                  type: string
+                  const: ENABLE REMOTE EXECUTION
+                expected_version: &id003
+                  type: integer
+                  minimum: 0
+      responses:
+        '200':
+          $ref: '#/components/responses/ExecutionSettingsResult'
+        '409': &id001
+          $ref: '#/components/responses/Error'
+        '422': *id001
+  /v1/execution/emergency-stop:
+    post:
+      tags:
+      - Execution
+      summary: 'Account emergency stop: no claims, cancel requested on every leased job'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                reason:
+                  type: string
+                  maxLength: 500
+              required:
+              - reason
+      responses:
+        '200':
+          $ref: '#/components/responses/ExecutionSettingsResult'
+        '422': *id001
+  /v1/execution/emergency-stop/clear:
+    post:
+      tags:
+      - Execution
+      summary: Clear the emergency stop (does not resume cancelled jobs)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                reason:
+                  type: string
+                  maxLength: 500
+                confirm: *id002
+              required:
+              - reason
+              - confirm
+      responses:
+        '200':
+          $ref: '#/components/responses/ExecutionSettingsResult'
+        '422': *id001
+  /v1/projects/{projectId}/execution-policy:
+    get:
+      tags:
+      - Execution
+      summary: 'Project execution policy (defaults: off, nothing allowed)'
+      parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchObject'
+        '404': *id001
+    put:
+      tags:
+      - Execution
+      summary: Update the project execution policy
+      description: Enabling execution or automatic dispatch, or clearing the kill switch, requires the confirmation. Turning the kill switch on requests cancellation of the project's leased jobs. Audited.
+      parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                execution_enabled:
+                  type: boolean
+                kill_switch:
+                  type: boolean
+                automatic_dispatch_enabled:
+                  type: boolean
+                allowed_repositories:
+                  type: array
+                  items:
+                    type: string
+                    pattern: ^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$
+                allowed_providers:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/ProviderId'
+                require_approval:
+                  type: boolean
+                confirm: *id002
+                expected_version: *id003
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchObject'
+        '404': *id001
+        '409': *id001
+        '422': *id001
+  /v1/hosts:
+    get:
+      tags:
+      - Hosts
+      summary: Hosts with computed status, utilization and slots
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchItems'
+  /v1/hosts/enrollment-tokens:
+    get:
+      tags:
+      - Hosts
+      summary: Active (unused, unexpired) enrollment tokens; never the secret
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchItems'
+    post:
+      tags:
+      - Hosts
+      summary: Create a single-use enrollment token (secret shown once)
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                  maxLength: 100
+                ttl_seconds:
+                  type: integer
+                  minimum: 300
+                  maximum: 86400
+                  default: 3600
+                project_ids:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        '201':
+          description: Token created
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                properties:
+                  success:
+                    const: true
+                  data:
+                    $ref: '#/components/schemas/EnrollmentTokenCreated'
+        '409': *id001
+        '422': *id001
+  /v1/hosts/enrollment-tokens/{tokenId}:
+    delete:
+      tags:
+      - Hosts
+      summary: Revoke an unused enrollment token
+      parameters:
+      - $ref: '#/components/parameters/EnrollmentTokenId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Deleted'
+        '404': *id001
+  /v1/hosts/{hostId}:
+    get:
+      tags:
+      - Hosts
+      summary: Host detail
+      parameters:
+      - $ref: '#/components/parameters/HostId'
+      responses:
+        '200':
+          $ref: '#/components/responses/HostResult'
+        '404': *id001
+    patch:
+      tags:
+      - Hosts
+      summary: Update a host
+      description: Enabling `execution_enabled` requires the confirmation. Audited in the host audit trail.
+      parameters:
+      - $ref: '#/components/parameters/HostId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                display_name:
+                  type: string
+                  maxLength: 100
+                tags:
+                  type: array
+                  items:
+                    type: string
+                maintenance:
+                  type: boolean
+                enabled:
+                  type: boolean
+                execution_enabled:
+                  type: boolean
+                max_concurrent:
+                  type: integer
+                  minimum: 1
+                  maximum: 16
+                supported_project_ids:
+                  type: array
+                  items:
+                    type: string
+                thresholds:
+                  type: object
+                confirm: *id002
+                expected_version: *id003
+      responses:
+        '200':
+          $ref: '#/components/responses/HostResult'
+        '404': *id001
+        '409': *id001
+        '422': *id001
+  /v1/hosts/{hostId}/revoke-credentials:
+    post:
+      tags:
+      - Hosts
+      summary: Revoke every credential of the host immediately (the host must re-enroll)
+      parameters:
+      - $ref: '#/components/parameters/HostId'
+      responses:
+        '200':
+          $ref: '#/components/responses/HostResult'
+        '404': *id001
+  /v1/hosts/{hostId}/deregister:
+    post:
+      tags:
+      - Hosts
+      summary: Revoke credentials, disable the host and cancel its jobs
+      parameters:
+      - $ref: '#/components/parameters/HostId'
+      responses:
+        '200':
+          $ref: '#/components/responses/HostResult'
+        '404': *id001
+  /v1/hosts/{hostId}/heartbeats:
+    get:
+      tags:
+      - Hosts
+      summary: Heartbeat samples (at most one per 5 minutes, 7 days)
+      parameters:
+      - $ref: '#/components/parameters/HostId'
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchItems'
+        '404': *id001
+  /v1/hosts/{hostId}/audit:
+    get:
+      tags:
+      - Hosts
+      summary: Host audit trail (enrollment, rotation, revocation, toggles)
+      parameters:
+      - $ref: '#/components/parameters/HostId'
+      - $ref: '#/components/parameters/Limit100'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchPage'
+        '404': *id001
+  /v1/hosts/{hostId}/worktrees:
+    get:
+      tags:
+      - Hosts
+      summary: Worktrees reported by the host (no filesystem paths)
+      parameters:
+      - $ref: '#/components/parameters/HostId'
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchItems'
+        '404': *id001
+  /v1/infrastructure/overview:
+    get:
+      tags:
+      - Hosts
+      summary: 'Infrastructure dashboard: hosts, slots, running agents, jobs, utilization, versions, warnings'
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchObject'
+  /v1/agent-profiles:
+    get:
+      tags:
+      - Agents
+      summary: Agent profiles (configured execution agents)
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchItems'
+    post:
+      tags:
+      - Agents
+      summary: Create an agent profile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: &id004
+              type: object
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                  maxLength: 120
+                description:
+                  type:
+                  - string
+                  - 'null'
+                project_ids:
+                  type: array
+                  items:
+                    type: string
+                host_id:
+                  type:
+                  - string
+                  - 'null'
+                provider:
+                  $ref: '#/components/schemas/ProviderId'
+                execution_profile_id:
+                  type:
+                  - string
+                  - 'null'
+                model:
+                  type:
+                  - string
+                  - 'null'
+                role:
+                  type: string
+                capabilities:
+                  type: array
+                  items:
+                    type: string
+                languages:
+                  type: array
+                  items:
+                    type: string
+                repositories:
+                  type: array
+                  items:
+                    type: string
+                max_duration_seconds:
+                  type: integer
+                max_concurrent:
+                  type: integer
+                max_cost_usd:
+                  type:
+                  - number
+                  - 'null'
+                branch_strategy:
+                  type: string
+                  enum:
+                  - task_branch
+                  - existing_branch
+                  - no_branch
+                env_refs:
+                  type: array
+                  items:
+                    type: string
+                    pattern: ^[A-Z][A-Z0-9_]{0,63}$
+                approval_policy:
+                  type: string
+                  enum:
+                  - always
+                  - policy
+                reporting_agent_id:
+                  type:
+                  - string
+                  - 'null'
+                enabled:
+                  type: boolean
+                expected_version: *id003
+      responses:
+        '201':
+          $ref: '#/components/responses/OrchObject'
+        '409': *id001
+        '422': *id001
+  /v1/agent-profiles/{agentProfileId}:
+    get:
+      tags:
+      - Agents
+      summary: Agent profile
+      parameters:
+      - $ref: '#/components/parameters/AgentProfileId'
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchObject'
+        '404': *id001
+    patch:
+      tags:
+      - Agents
+      summary: Update an agent profile
+      parameters:
+      - $ref: '#/components/parameters/AgentProfileId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: *id004
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchObject'
+        '404': *id001
+        '409': *id001
+        '422': *id001
+  /v1/execution-profiles:
+    get:
+      tags:
+      - Agents
+      summary: Execution profiles
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchItems'
+    post:
+      tags:
+      - Agents
+      summary: Create an execution profile (provider + fixed command template)
+      description: 'There is no command field: a profile names a fixed template; parameters are validated per template (unknown keys and values starting with `-` are 422; permission-bypass options do not
+        exist). `copilot_cli` requires `acknowledge_unverified: true`.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: &id005
+              type: object
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                  maxLength: 120
+                provider:
+                  $ref: '#/components/schemas/ProviderId'
+                command_template:
+                  $ref: '#/components/schemas/CommandTemplate'
+                parameters:
+                  type: object
+                  additionalProperties: false
+                  properties:
+                    model:
+                      type: string
+                    max_turns:
+                      type: integer
+                      minimum: 1
+                    sandbox:
+                      type: string
+                      enum:
+                      - read-only
+                      - workspace-write
+                    allowed_tools:
+                      type: array
+                      items:
+                        type: string
+                env_allowlist:
+                  type: array
+                  items:
+                    type: string
+                    pattern: ^[A-Z][A-Z0-9_]{0,63}$
+                max_duration_seconds:
+                  type: integer
+                max_output_bytes:
+                  type: integer
+                acknowledge_unverified:
+                  type: boolean
+                expected_version: *id003
+      responses:
+        '201':
+          $ref: '#/components/responses/OrchObject'
+        '409': *id001
+        '422': *id001
+  /v1/execution-profiles/{executionProfileId}:
+    get:
+      tags:
+      - Agents
+      summary: Execution profile
+      parameters:
+      - $ref: '#/components/parameters/ExecutionProfileId'
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchObject'
+        '404': *id001
+    patch:
+      tags:
+      - Agents
+      summary: Update an execution profile
+      description: 'There is no command field: a profile names a fixed template; parameters are validated per template (unknown keys and values starting with `-` are 422; permission-bypass options do not
+        exist). `copilot_cli` requires `acknowledge_unverified: true`.'
+      parameters:
+      - $ref: '#/components/parameters/ExecutionProfileId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: *id005
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchObject'
+        '404': *id001
+        '409': *id001
+        '422': *id001
+  /v1/prompt-templates:
+    get:
+      tags:
+      - Jobs
+      summary: Prompt templates (built-in read-only templates first)
+      parameters:
+      - name: kind
+        in: query
+        schema:
+          $ref: '#/components/schemas/PromptKind'
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchItems'
+    post:
+      tags:
+      - Jobs
+      summary: Create a prompt template
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: &id006
+              type: object
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                  maxLength: 120
+                kind:
+                  $ref: '#/components/schemas/PromptKind'
+                body:
+                  type: string
+                  description: '`{{variable}}` placeholders from PROMPT_VARIABLES only'
+                expected_version: *id003
+      responses:
+        '201':
+          $ref: '#/components/responses/OrchObject'
+        '409': *id001
+        '422': *id001
+  /v1/prompt-templates/{templateId}:
+    get:
+      tags:
+      - Jobs
+      summary: Prompt template
+      parameters:
+      - $ref: '#/components/parameters/TemplateId'
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchObject'
+        '404': *id001
+    patch:
+      tags:
+      - Jobs
+      summary: Update a prompt template (new immutable version; built-ins are 409 builtin_read_only)
+      parameters:
+      - $ref: '#/components/parameters/TemplateId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: *id006
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchObject'
+        '404': *id001
+        '409': *id001
+        '422': *id001
+  /v1/prompt-templates/{templateId}/versions:
+    get:
+      tags:
+      - Jobs
+      summary: Immutable versions of a template
+      parameters:
+      - $ref: '#/components/parameters/TemplateId'
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchItems'
+        '404': *id001
+  /v1/prompt-templates/{templateId}/render:
+    post:
+      tags:
+      - Jobs
+      summary: Render a template for a task (deterministic; untrusted text in delimited blocks)
+      parameters:
+      - $ref: '#/components/parameters/TemplateId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                project_id:
+                  type: string
+                task_id:
+                  type: string
+                agent_profile_id:
+                  type: string
+                constraints:
+                  type: string
+                  maxLength: 4000
+              required:
+              - project_id
+              - task_id
+      responses:
+        '200':
+          description: Rendered prompt
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                properties:
+                  success:
+                    const: true
+                  data:
+                    type: object
+                    additionalProperties: true
+                    properties:
+                      prompt:
+                        type: string
+                      variables:
+                        type: object
+                      missing:
+                        type: array
+                        items:
+                          type: string
+        '404': *id001
+        '422': *id001
+  /v1/jobs:
+    get:
+      tags:
+      - Jobs
+      summary: Execution jobs (bounded)
+      parameters:
+      - name: status
+        in: query
+        description: Comma list of job statuses
+        schema:
+          type: string
+      - name: project_id
+        in: query
+        schema:
+          type: string
+      - name: host_id
+        in: query
+        schema:
+          type: string
+      - name: agent_profile_id
+        in: query
+        schema:
+          type: string
+      - name: task_id
+        in: query
+        schema:
+          type: string
+      - $ref: '#/components/parameters/Limit100'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchPage'
+        '400': *id001
+  /v1/jobs/overview:
+    get:
+      tags:
+      - Jobs
+      summary: Job counts per status and recent jobs
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchObject'
+  /v1/projects/{projectId}/tasks/{taskId}/jobs:
+    post:
+      tags:
+      - Jobs
+      summary: Create a draft job for a task
+      parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/TaskId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                agent_profile_id:
+                  type: string
+                template_id:
+                  type: string
+                prompt:
+                  type: string
+                base_branch:
+                  type: string
+                target_branch:
+                  type: string
+                scheduled_at:
+                  type: string
+                  format: date-time
+              required:
+              - agent_profile_id
+      responses:
+        '201':
+          $ref: '#/components/responses/JobResult'
+        '404': *id001
+        '409': *id001
+        '422': *id001
+  /v1/jobs/{jobId}:
+    get:
+      tags:
+      - Jobs
+      summary: Job detail
+      parameters: &id007
+      - &id008
+        $ref: '#/components/parameters/JobId'
+      responses:
+        '200':
+          $ref: '#/components/responses/JobResult'
+        '404': *id001
+    patch:
+      tags:
+      - Jobs
+      summary: Edit a draft or awaiting-approval job (re-hashes; invalidates approval)
+      parameters: *id007
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                prompt:
+                  type: string
+                base_branch:
+                  type: string
+                target_branch:
+                  type: string
+                priority:
+                  type: string
+                scheduled_at:
+                  type:
+                  - string
+                  - 'null'
+                expected_version: *id003
+      responses:
+        '200':
+          $ref: '#/components/responses/JobResult'
+        '404': *id001
+        '409': *id001
+        '422': *id001
+  /v1/jobs/{jobId}/submit:
+    post:
+      tags:
+      - Jobs
+      summary: Submit a draft (→ awaiting_approval, or queued when no approval is required)
+      parameters: *id007
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                expected_version: *id003
+      responses:
+        '200':
+          $ref: '#/components/responses/JobResult'
+        '404': *id001
+        '409': *id001
+        '422': *id001
+  /v1/jobs/{jobId}/approve:
+    post:
+      tags:
+      - Jobs
+      summary: Approve the job for the prompt the reviewer saw
+      description: '`409 prompt_changed` when `prompt_hash` differs from the current prompt. Stores an immutable approval bound to the prompt hash and the execution hash. Audited.'
+      parameters: *id007
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                prompt_hash:
+                  type: string
+                  pattern: ^(sha256:)?[0-9a-f]{64}$
+                note:
+                  type: string
+              required:
+              - prompt_hash
+      responses:
+        '200':
+          $ref: '#/components/responses/JobResult'
+        '404': *id001
+        '409': *id001
+        '422': *id001
+  /v1/jobs/{jobId}/reject:
+    post:
+      tags:
+      - Jobs
+      summary: Reject (→ draft)
+      parameters: *id007
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                reason:
+                  type: string
+      responses:
+        '200':
+          $ref: '#/components/responses/JobResult'
+        '404': *id001
+        '409': *id001
+        '422': *id001
+  /v1/jobs/{jobId}/dispatch:
+    post:
+      tags:
+      - Jobs
+      summary: Dispatch to a host (deterministic choice, or the given eligible host)
+      description: 'Checks account, project, agent, approval and the task''s gating dependencies. Errors: `409 approval_required`, `not_dispatchable`, `no_eligible_host`, `host_not_eligible`, `dependencies_incomplete`.'
+      parameters: *id007
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                host_id:
+                  type: string
+      responses:
+        '200':
+          $ref: '#/components/responses/JobResult'
+        '404': *id001
+        '409': *id001
+        '422': *id001
+  /v1/jobs/{jobId}/dispatch-preview:
+    get:
+      tags:
+      - Jobs
+      summary: Hosts with eligibility and the reasons a host cannot run the job
+      parameters: *id007
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchItems'
+        '404': *id001
+  /v1/jobs/{jobId}/cancel:
+    post:
+      tags:
+      - Jobs
+      summary: Cancel (queued → cancelled; leased → cancelling)
+      parameters: *id007
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                reason:
+                  type: string
+      responses:
+        '200':
+          $ref: '#/components/responses/JobResult'
+        '404': *id001
+        '409': *id001
+        '422': *id001
+  /v1/jobs/{jobId}/reschedule:
+    post:
+      tags:
+      - Jobs
+      summary: Reschedule
+      parameters: *id007
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                scheduled_at:
+                  type: string
+                  format: date-time
+              required:
+              - scheduled_at
+      responses:
+        '200':
+          $ref: '#/components/responses/JobResult'
+        '404': *id001
+        '409': *id001
+        '422': *id001
+  /v1/jobs/{jobId}/retry:
+    post:
+      tags:
+      - Jobs
+      summary: Retry from failed, timed_out, interrupted or expired (new attempt)
+      parameters: *id007
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                expected_version: *id003
+      responses:
+        '200':
+          $ref: '#/components/responses/JobResult'
+        '404': *id001
+        '409': *id001
+        '422': *id001
+  /v1/jobs/{jobId}/reconcile:
+    post:
+      tags:
+      - Jobs
+      summary: Reconcile a recovery_required job
+      parameters: *id007
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                resolution:
+                  type: string
+                  enum:
+                  - mark_failed
+                  - retry
+                  - mark_completed_manually
+                  - cancel
+                note:
+                  type: string
+                  maxLength: 2000
+              required:
+              - resolution
+              - note
+      responses:
+        '200':
+          $ref: '#/components/responses/JobResult'
+        '404': *id001
+        '409': *id001
+        '422': *id001
+  /v1/jobs/{jobId}/history:
+    get:
+      tags:
+      - Jobs
+      summary: Status history, approvals and attempts
+      parameters: *id007
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchObject'
+        '404': *id001
+  /v1/jobs/{jobId}/events:
+    get:
+      tags:
+      - Jobs
+      summary: Execution log events (incremental)
+      parameters:
+      - *id008
+      - name: after
+        in: query
+        description: Opaque cursor from the previous page (bound to this job)
+        schema:
+          type: string
+          maxLength: 512
+      - name: attempt
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+      - name: stream
+        in: query
+        schema:
+          type: string
+          enum:
+          - stdout
+          - stderr
+          - event
+      - name: level
+        in: query
+        schema:
+          type: string
+          enum:
+          - debug
+          - info
+          - warning
+          - error
+      - name: q
+        in: query
+        schema:
+          type: string
+          maxLength: 200
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 500
+          default: 200
+      responses:
+        '200':
+          description: Events (redacted, plain text, never executed)
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                properties:
+                  success:
+                    const: true
+                  data:
+                    type: object
+                    additionalProperties: true
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/JobEvent'
+                      next:
+                        type:
+                        - string
+                        - 'null'
+        '400': *id001
+        '404': *id001
+  /v1/jobs/{jobId}/log-download:
+    get:
+      tags:
+      - Jobs
+      summary: Plain-text log export in private S3 (pre-signed URL, 5 minutes)
+      parameters: *id007
+      responses:
+        '200':
+          description: Download link
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                properties:
+                  success:
+                    const: true
+                  data:
+                    type: object
+                    additionalProperties: true
+                    properties:
+                      url:
+                        type: string
+                      expires_at:
+                        type: string
+                      events:
+                        type: integer
+                      bytes:
+                        type: integer
+        '404': *id001
+        '503': *id001
+  /v1/projects/{projectId}/command-center:
+    get:
+      tags:
+      - Projects
+      summary: Project command center (bounded; sections that fail are listed in `unavailable`)
+      parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchObject'
+        '404': *id001
+  /v1/rules:
+    get:
+      tags:
+      - Rules
+      summary: Workflow rules
+      parameters:
+      - name: project_id
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchItems'
+    post:
+      tags:
+      - Rules
+      summary: Create a rule (automatic mode only for notify, reevaluate_blocked, flag_jobs; ≤ 50 per account)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: &id009
+              type: object
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                  maxLength: 120
+                description:
+                  type:
+                  - string
+                  - 'null'
+                project_id:
+                  type:
+                  - string
+                  - 'null'
+                trigger:
+                  $ref: '#/components/schemas/RuleTrigger'
+                conditions:
+                  type: object
+                  additionalProperties:
+                    type: string
+                action:
+                  $ref: '#/components/schemas/RuleAction'
+                parameters:
+                  type: object
+                mode:
+                  type: string
+                  enum:
+                  - recommend
+                  - automatic
+                  default: recommend
+                enabled:
+                  type: boolean
+                expected_version: *id003
+      responses:
+        '201':
+          $ref: '#/components/responses/OrchObject'
+        '409': *id001
+        '422': *id001
+  /v1/rules/catalogue:
+    get:
+      tags:
+      - Rules
+      summary: Triggers, condition keys, actions and parameter schemas
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchObject'
+  /v1/rules/{ruleId}:
+    get:
+      tags:
+      - Rules
+      summary: Rule
+      parameters:
+      - $ref: '#/components/parameters/WorkflowRuleId'
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchObject'
+        '404': *id001
+    patch:
+      tags:
+      - Rules
+      summary: Update, activate or deactivate a rule
+      parameters:
+      - $ref: '#/components/parameters/WorkflowRuleId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: *id009
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchObject'
+        '404': *id001
+        '409': *id001
+        '422': *id001
+  /v1/rules/{ruleId}/dry-run:
+    post:
+      tags:
+      - Rules
+      summary: Evaluate the rule against a sample event without writing anything
+      parameters:
+      - $ref: '#/components/parameters/WorkflowRuleId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                event:
+                  type: object
+              required:
+              - event
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchObject'
+        '404': *id001
+        '422': *id001
+  /v1/rules/{ruleId}/executions:
+    get:
+      tags:
+      - Rules
+      summary: Rule execution history (90 days)
+      parameters:
+      - $ref: '#/components/parameters/WorkflowRuleId'
+      - $ref: '#/components/parameters/Limit100'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchPage'
+        '404': *id001
+  /v1/recommendations:
+    get:
+      tags:
+      - Rules
+      summary: Recommendations
+      parameters:
+      - name: status
+        in: query
+        schema:
+          type: string
+          enum:
+          - pending
+          - applied
+          - dismissed
+          - all
+          default: pending
+      - name: project_id
+        in: query
+        schema:
+          type: string
+      - $ref: '#/components/parameters/Limit100'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchPage'
+        '400': *id001
+  /v1/recommendations/{recommendationId}/apply:
+    post:
+      tags:
+      - Rules
+      summary: Apply through the owning service with the signed-in user as actor
+      parameters:
+      - $ref: '#/components/parameters/RecommendationId'
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchObject'
+        '404': *id001
+        '409': *id001
+  /v1/recommendations/{recommendationId}/dismiss:
+    post:
+      tags:
+      - Rules
+      summary: Dismiss a recommendation
+      parameters:
+      - $ref: '#/components/parameters/RecommendationId'
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchObject'
+        '404': *id001
+        '409': *id001
+  /v1/notifications/{notificationId}/read:
+    post:
+      tags:
+      - Notifications
+      summary: Mark a stored notification read
+      parameters:
+      - $ref: '#/components/parameters/StoredNotificationId'
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchObject'
+        '404': *id001
+  /v1/notifications/read-all:
+    post:
+      tags:
+      - Notifications
+      summary: Mark every stored notification read
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchObject'
+  /v1/notifications/preferences:
+    get:
+      tags:
+      - Notifications
+      summary: Notification preferences
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchObject'
+    put:
+      tags:
+      - Notifications
+      summary: Update notification preferences (audited)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                muted_types:
+                  type: array
+                  items:
+                    type: string
+                min_severity:
+                  type: string
+                  enum:
+                  - info
+                  - warning
+                  - critical
+                email:
+                  type: boolean
+                  description: 'Email is not available in v0.5: true is 422'
+                expected_version: *id003
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchObject'
+        '409': *id001
+        '422': *id001
+  /v1/orchestrator/register:
+    post:
+      tags:
+      - Orchestrator API
+      summary: Register a host with a single-use enrollment token
+      security:
+      - enrollmentToken: []
+      description: 'Authorization: `Bearer pmle_<token_id>_<secret>`. The token is consumed in the same transaction that creates the host and its first credential. Errors: `invalid_enrollment_token`, `enrollment_token_expired`,
+        `enrollment_token_used`, `enrollment_token_revoked`.'
+      parameters:
+      - &id011
+        $ref: '#/components/parameters/PmlRequestId'
+      - &id012
+        $ref: '#/components/parameters/PmlTimestamp'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HostFacts'
+      responses:
+        '201':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                properties:
+                  success:
+                    const: true
+                  data:
+                    type: object
+                    additionalProperties: true
+                    properties:
+                      host_id:
+                        type: string
+                      credential:
+                        type: string
+                        description: pmlh_<key_id>_<secret>; returned once
+                      config:
+                        $ref: '#/components/schemas/HostConfig'
+        '401': *id001
+        '403': *id001
+        '409': *id001
+        '413': *id001
+        '422': *id001
+  /v1/orchestrator/config:
+    get:
+      tags:
+      - Orchestrator API
+      summary: Host configuration from the server (can pause claiming and tune intervals; never enables local execution)
+      security: &id010
+      - hostCredential: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                properties:
+                  success:
+                    const: true
+                  data:
+                    $ref: '#/components/schemas/HostConfig'
+        '401': *id001
+        '403': *id001
+  /v1/orchestrator/heartbeat:
+    post:
+      tags:
+      - Orchestrator API
+      summary: Heartbeat with host facts, utilization, running jobs, agents, conflicts and errors
+      security: *id010
+      parameters:
+      - *id011
+      - *id012
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Heartbeat'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                properties:
+                  success:
+                    const: true
+                  data:
+                    type: object
+                    additionalProperties: true
+                    properties:
+                      status:
+                        type: string
+                      config_version:
+                        type: integer
+                      cancel_job_ids:
+                        type: array
+                        items:
+                          type: string
+                      emergency_stop:
+                        type: boolean
+        '401': *id001
+        '403': *id001
+        '409': *id001
+        '413': *id001
+        '422': *id001
+  /v1/orchestrator/jobs/claim:
+    post:
+      tags:
+      - Orchestrator API
+      summary: Atomically claim the next eligible job from this host's queue
+      security: *id010
+      description: Empty `jobs` when nothing is eligible. Every safety rule is re-checked at claim time. Disabled hosts are 403.
+      parameters:
+      - *id011
+      - *id012
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                max_jobs:
+                  type: integer
+                  const: 1
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                properties:
+                  success:
+                    const: true
+                  data:
+                    type: object
+                    additionalProperties: true
+                    properties:
+                      jobs:
+                        type: array
+                        maxItems: 1
+                        items:
+                          $ref: '#/components/schemas/JobAssignment'
+        '401': *id001
+        '403': *id001
+        '409': *id001
+        '413': *id001
+        '422': *id001
+  /v1/orchestrator/jobs/{jobId}/lease:
+    post:
+      tags:
+      - Orchestrator API
+      summary: Renew the lease (and report starting/running)
+      security: *id010
+      description: '`409 stale_lease` when the lease id or fence is no longer current.'
+      parameters:
+      - $ref: '#/components/parameters/JobId'
+      - *id011
+      - *id012
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                lease_id: &id013
+                  type: string
+                fence: &id014
+                  type: integer
+                  minimum: 0
+                status:
+                  type: string
+                  enum:
+                  - starting
+                  - running
+                stage:
+                  type: string
+                  maxLength: 64
+              required:
+              - lease_id
+              - fence
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                properties:
+                  success:
+                    const: true
+                  data:
+                    type: object
+                    additionalProperties: true
+                    properties:
+                      lease_expires_at:
+                        type: string
+                      cancel_requested:
+                        type: boolean
+        '401': *id001
+        '403': *id001
+        '409': *id001
+        '413': *id001
+        '422': *id001
+  /v1/orchestrator/jobs/{jobId}/events:
+    post:
+      tags:
+      - Orchestrator API
+      summary: Append redacted output events (≤ 200 per request, body ≤ 2 MiB)
+      security: *id010
+      parameters:
+      - $ref: '#/components/parameters/JobId'
+      - *id011
+      - *id012
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                lease_id: *id013
+                fence: *id014
+                attempt:
+                  type: integer
+                  minimum: 1
+                events:
+                  type: array
+                  maxItems: 200
+                  items:
+                    $ref: '#/components/schemas/JobEventIn'
+              required:
+              - lease_id
+              - fence
+              - attempt
+              - events
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                properties:
+                  success:
+                    const: true
+                  data:
+                    type: object
+                    additionalProperties: true
+                    properties:
+                      accepted:
+                        type: integer
+                      duplicates:
+                        type: integer
+        '401': *id001
+        '403': *id001
+        '409': *id001
+        '413': *id001
+        '422': *id001
+  /v1/orchestrator/jobs/{jobId}/complete:
+    post:
+      tags:
+      - Orchestrator API
+      summary: Report the attempt's outcome (idempotent per attempt)
+      security: *id010
+      description: 'Idempotent per job attempt: the request-id replay guard is not applied and a retry returns the recorded status. `interrupted` with `side_effects_possible: true` → `recovery_required`.'
+      parameters:
+      - $ref: '#/components/parameters/JobId'
+      - *id011
+      - *id012
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JobCompletion'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                properties:
+                  success:
+                    const: true
+                  data:
+                    type: object
+                    additionalProperties: true
+                    properties:
+                      status:
+                        $ref: '#/components/schemas/JobStatus'
+        '401': *id001
+        '403': *id001
+        '409': *id001
+        '413': *id001
+        '422': *id001
+  /v1/orchestrator/worktrees:
+    post:
+      tags:
+      - Orchestrator API
+      summary: Report worktrees (≤ 200; no filesystem paths)
+      security: *id010
+      parameters:
+      - *id011
+      - *id012
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                worktrees:
+                  type: array
+                  maxItems: 200
+                  items:
+                    $ref: '#/components/schemas/WorktreeReport'
+              required:
+              - worktrees
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                properties:
+                  success:
+                    const: true
+                  data:
+                    type: object
+                    additionalProperties: true
+                    properties:
+                      accepted:
+                        type: integer
+        '401': *id001
+        '403': *id001
+        '409': *id001
+        '413': *id001
+        '422': *id001
+  /v1/orchestrator/credentials/rotate:
+    post:
+      tags:
+      - Orchestrator API
+      summary: Rotate the host credential (previous one valid for 15 minutes)
+      security: *id010
+      parameters:
+      - *id011
+      - *id012
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                properties:
+                  success:
+                    const: true
+                  data:
+                    type: object
+                    additionalProperties: true
+                    properties:
+                      credential:
+                        type: string
+                      expires_previous_at:
+                        type: string
+        '401': *id001
+        '403': *id001
+        '409': *id001
+        '413': *id001
+        '422': *id001
+  /v1/orchestrator/unregister:
+    post:
+      tags:
+      - Orchestrator API
+      summary: Deregister this host (credentials revoked, host disabled)
+      security: *id010
+      parameters:
+      - *id011
+      - *id012
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                properties:
+                  success:
+                    const: true
+                  data:
+                    type: object
+                    additionalProperties: true
+                    properties:
+                      status:
+                        const: deregistered
+        '401': *id001
+        '403': *id001
+        '409': *id001
+        '413': *id001
+        '422': *id001
 components:
   securitySchemes:
     apiKey:
@@ -2513,6 +4337,16 @@ components:
       scheme: bearer
       bearerFormat: JWT
       description: Cognito user pool access token
+    hostCredential:
+      type: http
+      scheme: bearer
+      bearerFormat: pmlh_<key_id>_<secret>
+      description: Host credential (Orchestrator API only; hash stored). Mutating requests also need X-PML-Request-Id and X-PML-Timestamp. Reporting API keys, enrollment tokens and Cognito tokens are rejected.
+    enrollmentToken:
+      type: http
+      scheme: bearer
+      bearerFormat: pmle_<token_id>_<secret>
+      description: Short-lived single-use enrollment token, accepted only by POST /v1/orchestrator/register.
   parameters:
     AgentId: { name: agentId, in: path, required: true, schema: { type: string, pattern: '^agt_[0-9a-f]{32}$' } }
     KeyId: { name: keyId, in: path, required: true, schema: { type: string, pattern: '^[0-9a-z]{20}$' } }
@@ -2541,6 +4375,85 @@ components:
     MilestoneId: { name: milestoneId, in: path, required: true, schema: { type: string, pattern: '^ms_[0-9a-z]{26}$' } }
     ConnectionId: { name: connectionId, in: path, required: true, schema: { type: string, pattern: '^int_[0-9a-z]{26}$' } }
     BindingId: { name: bindingId, in: path, required: true, schema: { type: string, pattern: '^bnd_[0-9a-z]{26}$' } }
+    HostId:
+      name: hostId
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: ^hst_[0-9a-z]{26}$
+    EnrollmentTokenId:
+      name: tokenId
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: ^enr_[0-9a-z]{26}$
+    AgentProfileId:
+      name: agentProfileId
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: ^agp_[0-9a-z]{26}$
+    ExecutionProfileId:
+      name: executionProfileId
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: ^exp_[0-9a-z]{26}$
+    TemplateId:
+      name: templateId
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: ^ptm_[0-9a-z]{26}$
+    JobId:
+      name: jobId
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: ^job_[0-9a-z]{26}$
+    WorkflowRuleId:
+      name: ruleId
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: ^rul_[0-9a-z]{26}$
+    RecommendationId:
+      name: recommendationId
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: ^rec_[0-9a-z]{26}$
+    StoredNotificationId:
+      name: notificationId
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: ^ntf_[0-9a-z]{26}$
+    PmlRequestId:
+      name: X-PML-Request-Id
+      in: header
+      required: true
+      description: UUID per logical request, reused across retries; remembered for 1 day (409 duplicate_request on replay, except complete)
+      schema:
+        type: string
+        format: uuid
+    PmlTimestamp:
+      name: X-PML-Timestamp
+      in: header
+      required: true
+      description: ISO-8601 time of this attempt; must be within ±300 s of server time
+      schema:
+        type: string
+        format: date-time
   responses:
     Error:
       description: Error
@@ -2687,6 +4600,92 @@ components:
             properties:
               success: { const: true }
               data: { type: object, properties: { action: { type: string }, external_id: { type: string }, url: { type: [string, 'null'] }, status: { const: done } } }
+    OrchObject:
+      description: Remote orchestration entity (field names as in frontend/src/types/orchestrator.ts)
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: true
+            properties:
+              success:
+                const: true
+              data:
+                type: object
+    OrchItems:
+      description: List
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: true
+            properties:
+              success:
+                const: true
+              data:
+                type: object
+                additionalProperties: true
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+    OrchPage:
+      description: Page of items
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: true
+            properties:
+              success:
+                const: true
+              data:
+                type: object
+                additionalProperties: true
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+              pagination:
+                $ref: '#/components/schemas/Pagination'
+    ExecutionSettingsResult:
+      description: Execution settings
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: true
+            properties:
+              success:
+                const: true
+              data:
+                $ref: '#/components/schemas/ExecutionSettings'
+    HostResult:
+      description: Host (never any credential)
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: true
+            properties:
+              success:
+                const: true
+              data:
+                $ref: '#/components/schemas/Host'
+    JobResult:
+      description: Execution job
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: true
+            properties:
+              success:
+                const: true
+              data:
+                $ref: '#/components/schemas/ExecutionJob'
   requestBodies:
     QaPlan:
       required: true
@@ -3745,3 +5744,727 @@ components:
         resolved_at: { type: [string, 'null'] }
         resolved_by: { type: [string, 'null'] }
         version: { type: integer }
+    ProviderId:
+      type: string
+      enum:
+      - claude_code
+      - codex
+      - copilot_cli
+      - custom
+      - simulated
+    CommandTemplate:
+      type: string
+      enum:
+      - claude_code_print
+      - codex_exec
+      - copilot_prompt
+      - custom_local
+      - simulated_success
+      - simulated_failure
+      - simulated_slow
+      - simulated_crash
+    PromptKind:
+      type: string
+      enum:
+      - feature
+      - bug_fix
+      - defect_correction
+      - code_review
+      - test_development
+      - security_audit
+      - infrastructure
+      - documentation
+      - integration
+      - release_preparation
+    JobStatus:
+      type: string
+      enum:
+      - draft
+      - awaiting_approval
+      - queued
+      - scheduled
+      - claimed
+      - starting
+      - running
+      - cancelling
+      - cancelled
+      - completed
+      - failed
+      - timed_out
+      - interrupted
+      - recovery_required
+      - expired
+    HostStatus:
+      type: string
+      enum:
+      - online
+      - delayed
+      - offline
+      - busy
+      - maintenance
+      - disabled
+      - unknown
+    RuleTrigger:
+      type: string
+      enum:
+      - agent.available
+      - github.pr_opened
+      - github.checks_passed
+      - qa.execution_failed
+      - task.dependency_completed
+      - host.offline
+      - job.failed
+      - qa.test_passed
+      - defect.verified
+      - task.ready_for_qa
+    RuleAction:
+      type: string
+      enum:
+      - notify
+      - recommend_transition
+      - recommend_corrective_task
+      - reevaluate_blocked
+      - flag_jobs
+      - recommend_external_update
+    ExecutionSettings:
+      type: object
+      properties:
+        remote_execution_enabled:
+          type: boolean
+          default: false
+        automatic_dispatch_enabled:
+          type: boolean
+          default: false
+        emergency_stop:
+          type: boolean
+        emergency_stop_reason:
+          type:
+          - string
+          - 'null'
+        require_approval:
+          type: boolean
+          default: true
+        reapprove_on_prompt_change:
+          type: boolean
+          default: true
+        heartbeat_interval_seconds:
+          type: integer
+          default: 60
+        delayed_after_seconds:
+          type: integer
+          default: 180
+        offline_after_seconds:
+          type: integer
+          default: 600
+        lease_seconds:
+          type: integer
+          default: 300
+        max_attempts:
+          type: integer
+          default: 3
+        cpu_warning_percent:
+          type: integer
+        memory_warning_percent:
+          type: integer
+        disk_warning_percent:
+          type: integer
+        log_retention_days:
+          type: integer
+          default: 30
+        version:
+          type: integer
+    EnrollmentTokenCreated:
+      type: object
+      properties:
+        token_id:
+          type: string
+          pattern: ^enr_[0-9a-z]{26}$
+        name:
+          type:
+          - string
+          - 'null'
+        token:
+          type: string
+          description: pmle_<token_id>_<secret>; shown once
+        expires_at:
+          type: string
+        project_ids:
+          type: array
+          items:
+            type: string
+        install_command:
+          type: string
+          const: pml-orchestrator register --token-stdin
+    Host:
+      type: object
+      properties:
+        host_id:
+          type: string
+          pattern: ^hst_[0-9a-z]{26}$
+        display_name:
+          type: string
+        hostname:
+          type: string
+        os:
+          type: string
+          enum:
+          - linux
+          - wsl
+          - windows
+          - macos
+        os_version:
+          type:
+          - string
+          - 'null'
+        architecture:
+          type:
+          - string
+          - 'null'
+        cpu_count:
+          type:
+          - integer
+          - 'null'
+        memory_mb:
+          type:
+          - integer
+          - 'null'
+        disk_total_mb:
+          type:
+          - integer
+          - 'null'
+        disk_free_mb:
+          type:
+          - integer
+          - 'null'
+        orchestrator_version:
+          type:
+          - string
+          - 'null'
+        version_compatible:
+          type: boolean
+        registered_at:
+          type: string
+        last_heartbeat_at:
+          type:
+          - string
+          - 'null'
+        status:
+          $ref: '#/components/schemas/HostStatus'
+        enabled:
+          type: boolean
+        execution_enabled:
+          type: boolean
+          default: false
+        local_execution_enabled:
+          type: boolean
+        maintenance:
+          type: boolean
+        operation_mode:
+          type: string
+          enum:
+          - monitoring
+          - managed
+          - hybrid
+        max_concurrent:
+          type: integer
+        running_jobs:
+          type: integer
+        available_slots:
+          type: integer
+        queued_jobs:
+          type: integer
+        providers:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProviderStatus'
+        supported_project_ids:
+          type: array
+          items:
+            type: string
+        tags:
+          type: array
+          items:
+            type: string
+        utilization:
+          type:
+          - object
+          - 'null'
+        warnings:
+          type: array
+          items:
+            type: string
+        recent_errors:
+          type: array
+          items:
+            type: object
+        conflicts:
+          type: array
+          items:
+            type: object
+        version:
+          type: integer
+    ProviderStatus:
+      type: object
+      properties:
+        provider:
+          $ref: '#/components/schemas/ProviderId'
+        available:
+          type: boolean
+        version:
+          type:
+          - string
+          - 'null'
+        authenticated:
+          type:
+          - boolean
+          - 'null'
+    ExecutionJob:
+      type: object
+      properties:
+        job_id:
+          type: string
+          pattern: ^job_[0-9a-z]{26}$
+        project_id:
+          type: string
+        task_id:
+          type: string
+        task_key:
+          type:
+          - string
+          - 'null'
+        agent_profile_id:
+          type: string
+        host_id:
+          type:
+          - string
+          - 'null'
+        provider:
+          $ref: '#/components/schemas/ProviderId'
+        execution_profile_id:
+          type:
+          - string
+          - 'null'
+        repository:
+          type: string
+        base_branch:
+          type:
+          - string
+          - 'null'
+        target_branch:
+          type:
+          - string
+          - 'null'
+        working_directory_ref:
+          type:
+          - string
+          - 'null'
+        prompt:
+          type: string
+        prompt_hash:
+          type: string
+        acceptance_criteria:
+          type: array
+          items:
+            type: string
+        limits:
+          type: object
+        priority:
+          type: string
+        scheduled_at:
+          type:
+          - string
+          - 'null'
+        status:
+          $ref: '#/components/schemas/JobStatus'
+        attempt:
+          type: integer
+        lease_expires_at:
+          type:
+          - string
+          - 'null'
+        created_at:
+          type: string
+        approved_at:
+          type:
+          - string
+          - 'null'
+        approved_by:
+          type:
+          - string
+          - 'null'
+        started_at:
+          type:
+          - string
+          - 'null'
+        finished_at:
+          type:
+          - string
+          - 'null'
+        result:
+          type:
+          - object
+          - 'null'
+        error:
+          type:
+          - object
+          - 'null'
+        cancel_requested:
+          type: boolean
+        version:
+          type: integer
+    JobEvent:
+      type: object
+      properties:
+        attempt:
+          type: integer
+        seq:
+          type: integer
+        at:
+          type: string
+        stream:
+          type: string
+          enum:
+          - stdout
+          - stderr
+          - event
+        level:
+          type: string
+          enum:
+          - debug
+          - info
+          - warning
+          - error
+        message:
+          type: string
+        stage:
+          type:
+          - string
+          - 'null'
+        data:
+          type:
+          - object
+          - 'null'
+    HostFacts:
+      type: object
+      additionalProperties: false
+      description: 'Closed schema: usernames, home paths, environment variables, file listings and IP addresses are rejected (422).'
+      required:
+      - hostname
+      - os
+      - orchestrator_version
+      properties:
+        hostname:
+          type: string
+        display_name:
+          type: string
+        os:
+          type: string
+          enum:
+          - linux
+          - wsl
+          - windows
+          - macos
+        os_version:
+          type: string
+        architecture:
+          type: string
+          enum:
+          - x86_64
+          - arm64
+          - other
+        cpu_count:
+          type: integer
+        memory_mb:
+          type: integer
+        disk_total_mb:
+          type: integer
+        disk_free_mb:
+          type: integer
+        orchestrator_version:
+          type: string
+        providers:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProviderStatus'
+        operation_mode:
+          type: string
+          enum:
+          - monitoring
+          - managed
+          - hybrid
+        local_execution_enabled:
+          type: boolean
+        max_concurrent:
+          type: integer
+        tags:
+          type: array
+          items:
+            type: string
+    Heartbeat:
+      allOf:
+      - $ref: '#/components/schemas/HostFacts'
+      - type: object
+        properties:
+          cpu_percent:
+            type: number
+          memory_percent:
+            type: number
+          disk_percent:
+            type: number
+          running_jobs:
+            type: array
+            items:
+              type: object
+              additionalProperties: false
+              properties:
+                job_id:
+                  type: string
+                attempt:
+                  type: integer
+                lease_id:
+                  type: string
+                fence:
+                  type: integer
+                stage:
+                  type: string
+          agents:
+            type: array
+            items:
+              type: object
+              additionalProperties: false
+              properties:
+                agent_profile_id:
+                  type: string
+                state:
+                  type: string
+                  enum:
+                  - idle
+                  - busy
+                  - unavailable
+          conflicts:
+            type: array
+            items:
+              type: object
+              additionalProperties: false
+              properties:
+                kind:
+                  type: string
+                  enum:
+                  - tmux_session
+                  - process
+                description:
+                  type: string
+          errors:
+            type: array
+            items:
+              type: object
+              additionalProperties: false
+              properties:
+                at:
+                  type: string
+                message:
+                  type: string
+    HostConfig:
+      type: object
+      description: 'Server-side view for the host: heartbeat interval, whether execution is allowed and why not, emergency stop. It never enables local execution.'
+    JobAssignment:
+      type: object
+      properties:
+        job_id:
+          type: string
+        attempt:
+          type: integer
+        lease_id:
+          type: string
+        fence:
+          type: integer
+        lease_expires_at:
+          type: string
+        lease_seconds:
+          type: integer
+        project_id:
+          type: string
+        task_id:
+          type: string
+        task_key:
+          type: string
+        agent_profile_id:
+          type: string
+        provider:
+          $ref: '#/components/schemas/ProviderId'
+        command_template:
+          $ref: '#/components/schemas/CommandTemplate'
+        parameters:
+          type: object
+          additionalProperties: false
+          properties:
+            model:
+              type: string
+            max_turns:
+              type: integer
+            sandbox:
+              type: string
+            allowed_tools:
+              type: array
+              items:
+                type: string
+        repository:
+          type: string
+        base_branch:
+          type: string
+        target_branch:
+          type:
+          - string
+          - 'null'
+        working_directory_ref:
+          type: string
+          description: Names a repository entry of the host's local configuration; never a path
+        prompt:
+          type: string
+        prompt_hash:
+          type: string
+          description: SHA-256 hex of the UTF-8 prompt; the host refuses a mismatch
+        acceptance_criteria:
+          type: array
+          items:
+            type: string
+        limits:
+          type: object
+          additionalProperties: false
+          properties:
+            max_duration_seconds:
+              type: integer
+            max_output_bytes:
+              type: integer
+            max_cost_usd:
+              type:
+              - number
+              - 'null'
+        env_allowlist:
+          type: array
+          items:
+            type: string
+    JobEventIn:
+      type: object
+      additionalProperties: false
+      properties:
+        seq:
+          type: integer
+          minimum: 0
+        at:
+          type: string
+        stream:
+          type: string
+          enum:
+          - stdout
+          - stderr
+          - event
+        level:
+          type: string
+          enum:
+          - debug
+          - info
+          - warning
+          - error
+        message:
+          type: string
+          maxLength: 8000
+        stage:
+          type: string
+        data:
+          type: object
+      required:
+      - seq
+      - at
+      - stream
+      - level
+      - message
+    JobCompletion:
+      type: object
+      additionalProperties: false
+      properties:
+        lease_id:
+          type: string
+        fence:
+          type: integer
+        attempt:
+          type: integer
+        outcome:
+          type: string
+          enum:
+          - completed
+          - failed
+          - timed_out
+          - cancelled
+          - interrupted
+        exit_code:
+          type:
+          - integer
+          - 'null'
+        summary:
+          type:
+          - string
+          - 'null'
+        commits:
+          type: array
+          items:
+            type: object
+        pull_requests:
+          type: array
+          items:
+            type: object
+        branch:
+          type:
+          - string
+          - 'null'
+        usage:
+          type:
+          - object
+          - 'null'
+        side_effects_possible:
+          type: boolean
+        worktree:
+          type:
+          - object
+          - 'null'
+      required:
+      - lease_id
+      - fence
+      - attempt
+      - outcome
+    WorktreeReport:
+      type: object
+      additionalProperties: false
+      properties:
+        worktree_id:
+          type: string
+          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$
+        repository_ref:
+          type: string
+        branch:
+          type:
+          - string
+          - 'null'
+        head_sha:
+          type:
+          - string
+          - 'null'
+        dirty:
+          type: boolean
+        stale:
+          type: boolean
+        job_id:
+          type:
+          - string
+          - 'null'
+        owner:
+          type: string
+          enum:
+          - orchestrator
+          - owner
+      required:
+      - worktree_id
+      - repository_ref
+      - dirty
+      - stale
+      - owner

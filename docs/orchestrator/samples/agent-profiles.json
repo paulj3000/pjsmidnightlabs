@@ -1,0 +1,234 @@
+[
+  {
+    "project": "Learning Adventure Island",
+    "request": {
+      "name": "LAI game engine developer",
+      "description": "Engine subsystems: rendering, physics, input.",
+      "project_ids": [
+        "prj_01jexamplelai0000000000000"
+      ],
+      "provider": "claude_code",
+      "execution_profile_id": "exp_01jexampleclaudeedit000000",
+      "role": "game_developer",
+      "capabilities": [
+        "engine",
+        "rendering"
+      ],
+      "languages": [
+        "typescript"
+      ],
+      "repositories": [
+        "example-studio/lai-game-engine"
+      ],
+      "max_duration_seconds": 3600,
+      "max_concurrent": 1,
+      "branch_strategy": "task_branch",
+      "env_refs": [],
+      "approval_policy": "always",
+      "enabled": true
+    }
+  },
+  {
+    "project": "Learning Adventure Island",
+    "request": {
+      "name": "LAI asset engine developer",
+      "description": "Asset pipeline and loaders.",
+      "project_ids": [
+        "prj_01jexamplelai0000000000000"
+      ],
+      "provider": "codex",
+      "execution_profile_id": "exp_01jexamplecodexwrite000000",
+      "role": "backend_developer",
+      "capabilities": [
+        "assets"
+      ],
+      "languages": [
+        "typescript",
+        "python"
+      ],
+      "repositories": [
+        "example-studio/lai-asset-engine"
+      ],
+      "max_duration_seconds": 3600,
+      "max_concurrent": 1,
+      "branch_strategy": "task_branch",
+      "env_refs": [],
+      "approval_policy": "always",
+      "enabled": true
+    }
+  },
+  {
+    "project": "Learning Adventure Island",
+    "request": {
+      "name": "LAI AI engine developer",
+      "description": "NPC behaviour and dialogue systems.",
+      "project_ids": [
+        "prj_01jexamplelai0000000000000"
+      ],
+      "provider": "claude_code",
+      "execution_profile_id": "exp_01jexampleclaudeedit000000",
+      "role": "game_developer",
+      "capabilities": [
+        "ai-engine"
+      ],
+      "languages": [
+        "typescript"
+      ],
+      "repositories": [
+        "example-studio/lai-ai-engine"
+      ],
+      "max_duration_seconds": 3600,
+      "max_concurrent": 1,
+      "branch_strategy": "task_branch",
+      "env_refs": [],
+      "approval_policy": "always",
+      "enabled": true
+    }
+  },
+  {
+    "project": "Learning Adventure Island",
+    "request": {
+      "name": "LAI QA engineer",
+      "description": "Corrects QA defects and adds automated tests for adventures.",
+      "project_ids": [
+        "prj_01jexamplelai0000000000000"
+      ],
+      "provider": "codex",
+      "execution_profile_id": "exp_01jexamplecodexwrite000000",
+      "role": "qa_engineer",
+      "capabilities": [
+        "defect-correction",
+        "tests"
+      ],
+      "languages": [
+        "typescript"
+      ],
+      "repositories": [
+        "example-studio/lai-adventures",
+        "example-studio/lai-game-engine"
+      ],
+      "max_duration_seconds": 2700,
+      "max_concurrent": 1,
+      "branch_strategy": "task_branch",
+      "env_refs": [],
+      "approval_policy": "always",
+      "enabled": true
+    }
+  },
+  {
+    "project": "PJSStocks",
+    "request": {
+      "name": "PJSStocks backend developer",
+      "description": "API, data integration and scheduled jobs.",
+      "project_ids": [
+        "prj_01jexamplestocks0000000000"
+      ],
+      "provider": "codex",
+      "execution_profile_id": "exp_01jexamplecodexwrite000000",
+      "role": "backend_developer",
+      "capabilities": [
+        "api",
+        "data-integration"
+      ],
+      "languages": [
+        "python"
+      ],
+      "repositories": [
+        "example-org/pjsstocks-backend"
+      ],
+      "max_duration_seconds": 3600,
+      "max_concurrent": 1,
+      "max_cost_usd": 5,
+      "branch_strategy": "task_branch",
+      "env_refs": [
+        "PJSSTOCKS_FIXTURES_DIR"
+      ],
+      "approval_policy": "always",
+      "enabled": true
+    }
+  },
+  {
+    "project": "PJSStocks",
+    "request": {
+      "name": "PJSStocks frontend developer",
+      "description": "Charts and portfolio views.",
+      "project_ids": [
+        "prj_01jexamplestocks0000000000"
+      ],
+      "provider": "claude_code",
+      "execution_profile_id": "exp_01jexampleclaudeedit000000",
+      "role": "frontend_developer",
+      "capabilities": [
+        "ui"
+      ],
+      "languages": [
+        "typescript"
+      ],
+      "repositories": [
+        "example-org/pjsstocks-frontend"
+      ],
+      "max_duration_seconds": 3600,
+      "max_concurrent": 1,
+      "branch_strategy": "task_branch",
+      "env_refs": [],
+      "approval_policy": "always",
+      "enabled": true
+    }
+  },
+  {
+    "project": "PJSStocks",
+    "request": {
+      "name": "PJSStocks release reviewer",
+      "description": "Read-only review before a release.",
+      "project_ids": [
+        "prj_01jexamplestocks0000000000"
+      ],
+      "provider": "codex",
+      "execution_profile_id": "exp_01jexamplecodexreview00000",
+      "role": "code_reviewer",
+      "capabilities": [
+        "review"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ],
+      "repositories": [
+        "example-org/pjsstocks-backend",
+        "example-org/pjsstocks-frontend"
+      ],
+      "max_duration_seconds": 1800,
+      "max_concurrent": 1,
+      "branch_strategy": "no_branch",
+      "env_refs": [],
+      "approval_policy": "always",
+      "enabled": true
+    }
+  },
+  {
+    "project": "PJS Midnight Labs",
+    "request": {
+      "name": "Simulated developer",
+      "description": "Simulated remote agent for demonstrations and owner QA.",
+      "project_ids": [
+        "prj_01jexamplepml0000000000000"
+      ],
+      "provider": "simulated",
+      "execution_profile_id": "exp_01jexamplesimsuccess000000",
+      "role": "software_developer",
+      "capabilities": [
+        "demo"
+      ],
+      "languages": [],
+      "repositories": [
+        "example-org/pjs-midnight-labs-demo"
+      ],
+      "max_duration_seconds": 600,
+      "max_concurrent": 2,
+      "branch_strategy": "task_branch",
+      "env_refs": [],
+      "approval_policy": "always",
+      "enabled": true
+    }
+  }
+]

@@ -1,0 +1,75 @@
+# Sample: Learning Adventure Island game studio host in HYBRID mode.
+# Existing manually started agents keep running; Midnight Labs jobs run only for the agent profiles listed in [agents].
+# Fake values throughout: ids, paths, remotes and URLs are examples. No model names are configured: jobs use each
+# provider's default model unless you list allowed models yourself.
+api_url = "https://api.example.invalid"
+operation_mode = "hybrid"
+display_name = "LAI build box"
+tags = ["linux", "game", "gpu"]
+
+[execution]
+enabled = true
+max_concurrent = 3
+allowed_roots = ["/home/lai/src", "/home/lai/pml-worktrees"]
+env_allowlist = ["GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"]
+
+[repositories.lai-game-engine]
+path = "/home/lai/src/lai-game-engine"
+worktree_root = "/home/lai/pml-worktrees/lai-game-engine"
+allowed_remotes = ["git@github.com:example-studio/lai-game-engine.git"]
+base_branches = ["main", "develop"]
+repository = "example-studio/lai-game-engine"
+
+[repositories.lai-asset-engine]
+path = "/home/lai/src/lai-asset-engine"
+worktree_root = "/home/lai/pml-worktrees/lai-asset-engine"
+allowed_remotes = ["git@github.com:example-studio/lai-asset-engine.git"]
+base_branches = ["main"]
+repository = "example-studio/lai-asset-engine"
+
+[repositories.lai-ai-engine]
+path = "/home/lai/src/lai-ai-engine"
+worktree_root = "/home/lai/pml-worktrees/lai-ai-engine"
+allowed_remotes = ["git@github.com:example-studio/lai-ai-engine.git"]
+base_branches = ["main"]
+repository = "example-studio/lai-ai-engine"
+
+[repositories.lai-adventures]
+path = "/home/lai/src/lai-adventures"
+worktree_root = "/home/lai/pml-worktrees/lai-adventures"
+allowed_remotes = ["git@github.com:example-studio/lai-adventures.git"]
+base_branches = ["main"]
+repository = "example-studio/lai-adventures"
+
+[providers.claude_code]
+enabled = true
+binary = "claude"
+allowed_models = []
+allowed_tools = ["Read", "Edit", "Write", "Glob", "Grep"]
+permission_mode = "default"
+max_turns_limit = 40
+
+[providers.codex]
+enabled = true
+binary = "codex"
+allowed_models = []
+allowed_sandboxes = ["workspace-write", "read-only"]
+
+[providers.simulated]
+enabled = true
+
+# Agent profiles created on the website (ids are fake examples).
+[agents.agp_01jexamplelaiengine0000001]
+description = "Game engine developer (Claude Code)"
+
+[agents.agp_01jexamplelaiassets0000002]
+description = "Asset engine developer (Codex)"
+
+[agents.agp_01jexamplelaiaiengine00003]
+description = "AI engine developer (Claude Code)"
+
+[agents.agp_01jexamplelaiqa00000000004]
+description = "QA engineer: defect correction and automated tests (Codex, read-only reviews)"
+
+[monitoring]
+forward_status = false

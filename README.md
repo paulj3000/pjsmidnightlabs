@@ -61,6 +61,27 @@ curl -X POST "${PML_API_URL%/v1/report}/v1/qa/reports" -H "Content-Type: applica
   -d '{"suite":"unit","project_id":"prj_…","results":[{"name":"test_login","status":"passed"}]}'
 ```
 
+**v0.5 — development operations and remote orchestration** adds:
+
+- **Host Manager** — enroll your own Linux, WSL or EC2 machines with short-lived single-use tokens; host-scoped
+  credentials with rotation and revocation; heartbeats, computed status, resources and an infrastructure dashboard.
+- **Orchestrator** (`orchestrator/`, `pml-orchestrator`) — a standard-library Python service that only makes outbound
+  HTTPS requests (no inbound ports, SSH or AWS credentials), runs approved jobs in isolated Git worktrees through
+  Claude Code, Codex CLI, custom local adapters or a simulated provider, with systemd units for Linux and WSL.
+- **Execution jobs** — jobs from tasks with deterministic prompt templates, approval bound to the prompt hash,
+  deterministic dispatch, atomic claims with leases and fencing, cancellation, retries, Recovery Required for
+  uncertain outcomes, and a log viewer.
+- **Workflow rules and notifications** — a fixed rule catalogue that recommends by default, and stored,
+  deduplicated notifications. A project command center brings it all together.
+
+Everything is **off by default**: account, project, host and the local configuration must each enable execution, and
+the website never sends a command.
+
+```bash
+pml-orchestrator register --token-stdin     # paste the one-time enrollment token from Infrastructure → Add host
+pml-orchestrator doctor && pml-orchestrator start
+```
+
 **Stack:** React 19 · TypeScript · Vite · React Router · Amazon Cognito · API Gateway (HTTP API) · Lambda (Python 3.13,
 arm64) · SQS + DLQ · DynamoDB · AWS Amplify Gen 2 (CDK) · Tailwind CSS · CloudWatch · GitHub Actions CI.
 
@@ -83,7 +104,8 @@ PML_ENVIRONMENT=local python scripts/seed_qa_samples.py --email you@example.com 
 | REST API / OpenAPI | [docs/api/rest-api.md](docs/api/rest-api.md), [docs/api/openapi.yaml](docs/api/openapi.yaml), [sample payloads](docs/api/sample-payloads.md) |
 | GitHub App | [setup & permissions](docs/github/github-app-setup.md), [webhooks](docs/github/webhooks.md), [testing with a real App](docs/github/testing-with-a-real-github-app.md) |
 | Python SDK | [docs/sdk/python.md](docs/sdk/python.md) |
-| Orchestrator integration | [docs/orchestrator/integration-guide.md](docs/orchestrator/integration-guide.md) |
+| Remote orchestration (v0.5) | [overview](docs/orchestrator/overview.md), [installation](docs/orchestrator/installation.md), [Linux/systemd](docs/orchestrator/linux-systemd.md), [WSL](docs/orchestrator/windows-wsl.md), [EC2](docs/orchestrator/aws-ec2.md), [Claude Code](docs/orchestrator/claude-code.md), [Codex](docs/orchestrator/codex.md), [jobs and approvals](docs/orchestrator/jobs-and-approvals.md), [worktrees](docs/orchestrator/worktrees.md), [rules](docs/orchestrator/rules-and-recommendations.md), [notifications](docs/orchestrator/notifications.md), [emergency shutdown](docs/orchestrator/emergency-shutdown.md), [threat model](docs/orchestrator/threat-model.md), [security](docs/orchestrator/security.md), [troubleshooting](docs/orchestrator/troubleshooting.md), [costs](docs/orchestrator/costs.md), [migration](docs/orchestrator/migration.md), [samples](docs/orchestrator/samples.md), [API contract](docs/orchestrator/api-contract.md), [owner QA checklist](docs/orchestrator/owner-qa-checklist.md), [owner QA test plans](docs/orchestrator/owner-qa-plans.md), [package README](orchestrator/README.md) |
+| Reporting integration for existing orchestrators | [docs/orchestrator/integration-guide.md](docs/orchestrator/integration-guide.md) |
 | Local development | [docs/engineering/local-development.md](docs/engineering/local-development.md) |
 | Deployment (Amplify Gen 2, costs) | [docs/deployment/amplify.md](docs/deployment/amplify.md), [cost-estimate.md](docs/deployment/cost-estimate.md) |
 | Security | [docs/security/security.md](docs/security/security.md) |
@@ -100,9 +122,10 @@ PML_ENVIRONMENT=local python scripts/seed_qa_samples.py --email you@example.com 
 
 ```
 backend/      Lambda code (shared, authorizer, ingestion, processor, dashboard, accounts, api_keys, projects, github,
-              correlation, activity, qa, notifications, realtime, work, integrations) + tests (backend/tests/fake_github.py is an offline GitHub for tests/local dev)
+              correlation, activity, qa, notifications, realtime, work, integrations, execution, hosts, orchestrator_api, rules) + tests (backend/tests/fake_github.py is an offline GitHub for tests/local dev)
 frontend/     React SPA (src/, e2e/)
 sdk/python/   pjsmidnightlabs reporting SDK
+orchestrator/ pml-orchestrator host service (Python, standard library), systemd unit, optional Dockerfile
 scripts/      local_api.py (local dev server), migrate_s3_reports.py, seed_qa_samples.py (local QA sample data)
 deploy/       Amplify rewrites and security headers
 docs/         documentation
@@ -131,3 +154,12 @@ defect-to-task) and the Universal Integration Engine (Trello, GitHub Issues). Ta
 one Secrets Manager secret per Trello connection. External writes are disabled by default and GitHub stays read-only.
 A real Trello account and the Amplify deployment have not been verified by the automated tests; see the
 [v0.4 owner checklist](docs/work/owner-qa-checklist.md) and [Trello setup](docs/integrations/trello.md).
+
+v0.5 adds remote orchestration: the Host Manager, the outbound-only Orchestrator (`orchestrator/`), execution jobs
+with approvals, leases and fencing, workflow rules and stored notifications. Data lives in the existing
+`pml-platform` table (no new table); the infrastructure adds the Orchestrator API Lambda and two every-minute
+maintenance functions ([costs](docs/orchestrator/costs.md)). **Remote execution, automatic dispatch, project
+execution and host execution are all disabled by default**, and deploying v0.5 enables none of them. Automated tests
+use a simulated provider, an in-process fake host API and mocked AWS: no real host was enrolled against a deployed
+environment, no real Claude Code or Codex run was performed, Copilot CLI flags are unverified, and the Amplify
+deployment was not verified; see the [v0.5 owner checklist](docs/orchestrator/owner-qa-checklist.md).

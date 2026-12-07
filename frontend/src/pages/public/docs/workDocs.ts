@@ -142,6 +142,181 @@ export const INTEGRATION_DOCS: MarkdownHelpDoc[] = [
   },
 ];
 
+/** Remote orchestration help pages (docs/orchestrator/*.md, v0.5). */
+export const ORCHESTRATOR_DOCS: MarkdownHelpDoc[] = [
+  {
+    path: 'orchestrator',
+    file: 'overview.md',
+    label: 'Orchestration overview',
+    title: 'Remote orchestration overview',
+    description: 'Architecture, concepts, safety defaults and what must be true before a host runs a job.',
+    load: () => import('../../../../../docs/orchestrator/overview.md?raw'),
+  },
+  {
+    path: 'orchestrator/installation',
+    file: 'installation.md',
+    label: 'Installation',
+    title: 'Installing and registering the Orchestrator',
+    description:
+      'Virtual environment or pipx, registration with a one-time token on stdin, and enabling execution locally.',
+    load: () => import('../../../../../docs/orchestrator/installation.md?raw'),
+  },
+  {
+    path: 'orchestrator/linux-systemd',
+    file: 'linux-systemd.md',
+    label: 'Linux service',
+    title: 'Linux service with systemd',
+    description:
+      'The systemd user unit, restart and stop behaviour, hardening, resource limits and log rotation.',
+    load: () => import('../../../../../docs/orchestrator/linux-systemd.md?raw'),
+  },
+  {
+    path: 'orchestrator/wsl',
+    file: 'windows-wsl.md',
+    label: 'Windows (WSL)',
+    title: 'Windows with WSL 2',
+    description: 'Running the Orchestrator inside WSL 2, with or without systemd.',
+    load: () => import('../../../../../docs/orchestrator/windows-wsl.md?raw'),
+  },
+  {
+    path: 'orchestrator/aws-ec2',
+    file: 'aws-ec2.md',
+    label: 'AWS EC2 host',
+    title: 'Optional AWS EC2 development host',
+    description: 'No inbound ports, Session Manager instead of SSH, a minimal instance role and costs.',
+    load: () => import('../../../../../docs/orchestrator/aws-ec2.md?raw'),
+  },
+  {
+    path: 'orchestrator/claude-code',
+    file: 'claude-code.md',
+    label: 'Claude Code',
+    title: 'Claude Code provider',
+    description: 'Verified flags, local tool and permission settings, authentication and costs.',
+    load: () => import('../../../../../docs/orchestrator/claude-code.md?raw'),
+  },
+  {
+    path: 'orchestrator/codex',
+    file: 'codex.md',
+    label: 'Codex CLI',
+    title: 'OpenAI Codex CLI provider',
+    description: 'Verified flags and sandboxes, the unverified Copilot CLI opt-in and custom local adapters.',
+    load: () => import('../../../../../docs/orchestrator/codex.md?raw'),
+  },
+  {
+    path: 'orchestrator/jobs',
+    file: 'jobs-and-approvals.md',
+    label: 'Jobs and approvals',
+    title: 'Jobs, approvals, dispatch and recovery',
+    description:
+      'Lifecycle, approval bound to the prompt hash, dispatch, leases, fencing, Recovery Required and logs.',
+    load: () => import('../../../../../docs/orchestrator/jobs-and-approvals.md?raw'),
+  },
+  {
+    path: 'orchestrator/worktrees',
+    file: 'worktrees.md',
+    label: 'Worktrees',
+    title: 'Git worktree policy',
+    description: 'One worktree and branch per job; nothing destructive, ever.',
+    load: () => import('../../../../../docs/orchestrator/worktrees.md?raw'),
+  },
+  {
+    path: 'orchestrator/rules',
+    file: 'rules-and-recommendations.md',
+    label: 'Workflow rules',
+    title: 'Workflow rules and recommendations',
+    description: 'The fixed rule catalogue, recommend-first mode, idempotency and loop prevention.',
+    load: () => import('../../../../../docs/orchestrator/rules-and-recommendations.md?raw'),
+  },
+  {
+    path: 'orchestrator/notifications',
+    file: 'notifications.md',
+    label: 'Notifications',
+    title: 'Notifications (v0.5)',
+    description: 'Stored notifications, preferences, duplicate suppression and flood control.',
+    load: () => import('../../../../../docs/orchestrator/notifications.md?raw'),
+  },
+  {
+    path: 'orchestrator/emergency-shutdown',
+    file: 'emergency-shutdown.md',
+    label: 'Emergency shutdown',
+    title: 'Emergency shutdown',
+    description: 'Every way to stop execution and what happens to running jobs.',
+    load: () => import('../../../../../docs/orchestrator/emergency-shutdown.md?raw'),
+  },
+  {
+    path: 'orchestrator/security',
+    file: 'security.md',
+    label: 'Orchestrator security',
+    title: 'Remote orchestration security',
+    description: 'Opt-in layers, no remote shell, host credentials, local execution safety and redaction.',
+    load: () => import('../../../../../docs/orchestrator/security.md?raw'),
+  },
+  {
+    path: 'orchestrator/threat-model',
+    file: 'threat-model.md',
+    label: 'Threat model',
+    title: 'Threat model — remote orchestration',
+    description: 'Assets, trust boundaries, attackers, mitigations as implemented and residual risks.',
+    load: () => import('../../../../../docs/orchestrator/threat-model.md?raw'),
+  },
+  {
+    path: 'orchestrator/troubleshooting',
+    file: 'troubleshooting.md',
+    label: 'Orchestrator troubleshooting',
+    title: 'Troubleshooting remote orchestration',
+    description: 'Registration, offline hosts, jobs that are never claimed, recovery and provider problems.',
+    load: () => import('../../../../../docs/orchestrator/troubleshooting.md?raw'),
+  },
+  {
+    path: 'orchestrator/costs',
+    file: 'costs.md',
+    label: 'Orchestration costs',
+    title: 'Remote orchestration costs',
+    description: 'Every-minute evaluators, per-host heartbeats and polls, per-job logs, with examples.',
+    load: () => import('../../../../../docs/orchestrator/costs.md?raw'),
+  },
+  {
+    path: 'orchestrator/migration',
+    file: 'migration.md',
+    label: 'Migration',
+    title: 'Migrating to v0.5',
+    description: 'Upgrading from v0.4 and moving existing tmux or systemd agent setups over safely.',
+    load: () => import('../../../../../docs/orchestrator/migration.md?raw'),
+  },
+  {
+    path: 'orchestrator/samples',
+    file: 'samples.md',
+    label: 'Samples',
+    title: 'Sample configurations and prompt templates',
+    description: 'Example host configurations, profiles, templates and rules with fake values.',
+    load: () => import('../../../../../docs/orchestrator/samples.md?raw'),
+  },
+  {
+    path: 'orchestrator/owner-qa',
+    file: 'owner-qa-checklist.md',
+    label: 'Owner QA checklist (v0.5)',
+    title: 'Owner QA checklist — v0.5',
+    description: 'What to check after deploying v0.5 with your own host.',
+    load: () => import('../../../../../docs/orchestrator/owner-qa-checklist.md?raw'),
+  },
+  {
+    path: 'orchestrator/owner-qa-plans',
+    file: 'owner-qa-plans.md',
+    label: 'Owner QA test plans (v0.5)',
+    title: 'Owner QA test plans (v0.5)',
+    description: 'Import QA-V05-01 … QA-V05-07 into your own account and run them with the QA Manager.',
+    load: () => import('../../../../../docs/orchestrator/owner-qa-plans.md?raw'),
+  },
+  {
+    path: 'orchestrator/api-contract',
+    file: 'api-contract.md',
+    label: 'API contract',
+    title: 'Remote orchestration API contract',
+    description: 'The host-facing Orchestrator API and the v0.5 dashboard routes.',
+    load: () => import('../../../../../docs/orchestrator/api-contract.md?raw'),
+  },
+];
+
 function routes(docs: MarkdownHelpDoc[], prefix = ''): Record<string, string> {
   return Object.fromEntries(docs.map((d) => [`${prefix}${d.file}`, `/docs/${d.path}`]));
 }
@@ -149,6 +324,7 @@ function routes(docs: MarkdownHelpDoc[], prefix = ''): Record<string, string> {
 /** Links inside docs/work/*.md (same directory, plus the sibling integration and QA guides). */
 export const TASK_DOC_LINKS: Record<string, string> = {
   ...routes(TASK_DOCS),
+  ...routes(ORCHESTRATOR_DOCS, '../orchestrator/'),
   ...routes(INTEGRATION_DOCS, '../integrations/'),
   ...routes(QA_DOCS, '../qa-manager/'),
 };
@@ -159,4 +335,12 @@ export const INTEGRATION_DOC_LINKS: Record<string, string> = {
   ...routes(TASK_DOCS, '../work/'),
   ...routes(QA_DOCS, '../qa-manager/'),
   '../github/github-app-setup.md': '/docs/github-integration',
+};
+
+/** Links inside docs/orchestrator/*.md (same directory, plus the task, integration and QA guides). */
+export const ORCHESTRATOR_DOC_LINKS: Record<string, string> = {
+  ...routes(ORCHESTRATOR_DOCS),
+  ...routes(TASK_DOCS, '../work/'),
+  ...routes(INTEGRATION_DOCS, '../integrations/'),
+  ...routes(QA_DOCS, '../qa-manager/'),
 };

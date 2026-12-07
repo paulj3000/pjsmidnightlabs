@@ -1,0 +1,43 @@
+# Sample: PJSStocks host in MANAGED mode (backend, frontend and data-integration agents).
+# Fake values throughout. The data provider API key is NOT configured here: the agent receives only the variable
+# names allowed below (values come from this user's environment), and tests should use recorded fixtures.
+api_url = "https://api.example.invalid"
+operation_mode = "managed"
+display_name = "PJSStocks dev host"
+tags = ["linux", "finance"]
+
+[execution]
+enabled = true
+max_concurrent = 2
+max_duration_seconds = 5400
+allowed_roots = ["/srv/pjsstocks/src", "/srv/pjsstocks/worktrees"]
+env_allowlist = ["GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "PJSSTOCKS_FIXTURES_DIR"]
+
+[repositories.pjsstocks-backend]
+path = "/srv/pjsstocks/src/pjsstocks-backend"
+worktree_root = "/srv/pjsstocks/worktrees/backend"
+allowed_remotes = ["https://github.com/example-org/pjsstocks-backend"]
+base_branches = ["main"]
+repository = "example-org/pjsstocks-backend"
+
+[repositories.pjsstocks-frontend]
+path = "/srv/pjsstocks/src/pjsstocks-frontend"
+worktree_root = "/srv/pjsstocks/worktrees/frontend"
+allowed_remotes = ["https://github.com/example-org/pjsstocks-frontend"]
+base_branches = ["main"]
+repository = "example-org/pjsstocks-frontend"
+
+[providers.codex]
+enabled = true
+allowed_models = []
+allowed_sandboxes = ["workspace-write"]
+
+[providers.claude_code]
+enabled = true
+allowed_models = []
+allowed_tools = ["Read", "Edit", "Write", "Glob", "Grep"]
+permission_mode = "acceptEdits"     # explicit owner choice: file edits in the worktree are accepted without prompts
+max_turns_limit = 30
+
+[providers.simulated]
+enabled = true

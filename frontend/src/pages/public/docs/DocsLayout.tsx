@@ -1,6 +1,6 @@
 import { NavLink, Outlet } from 'react-router';
 import { QA_DOCS } from './qaDocs';
-import { INTEGRATION_DOCS, TASK_DOCS } from './workDocs';
+import { INTEGRATION_DOCS, ORCHESTRATOR_DOCS, TASK_DOCS } from './workDocs';
 
 interface DocLink {
   to: string;
@@ -31,6 +31,14 @@ const DOC_GROUPS: { heading: string; pages: DocLink[] }[] = [
       to: `/docs/${d.path}`,
       label: d.label,
       end: d.path === 'integrations',
+    })),
+  },
+  {
+    heading: 'Remote orchestration',
+    pages: ORCHESTRATOR_DOCS.map((d) => ({
+      to: `/docs/${d.path}`,
+      label: d.label,
+      end: d.path === 'orchestrator',
     })),
   },
 ];

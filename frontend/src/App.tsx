@@ -5,6 +5,8 @@ import { QA_DOCS } from './pages/public/docs/qaDocs';
 import {
   INTEGRATION_DOCS,
   INTEGRATION_DOC_LINKS,
+  ORCHESTRATOR_DOCS,
+  ORCHESTRATOR_DOC_LINKS,
   TASK_DOCS,
   TASK_DOC_LINKS,
 } from './pages/public/docs/workDocs';
@@ -33,10 +35,11 @@ const QA_DOC_PAGES = QA_DOCS.map((doc) => ({
   path: doc.path,
   Page: lazy(() => import('./pages/public/docs/QaDocPage').then((m) => m.loadQaDocPage(doc))),
 }));
-// Task Manager and Integrations help pages (v0.4), rendered the same way.
+// Task Manager, Integrations (v0.4) and Remote orchestration (v0.5) help pages, rendered the same way.
 const WORK_DOC_PAGES = [
   ...TASK_DOCS.map((doc) => ({ doc, links: TASK_DOC_LINKS })),
   ...INTEGRATION_DOCS.map((doc) => ({ doc, links: INTEGRATION_DOC_LINKS })),
+  ...ORCHESTRATOR_DOCS.map((doc) => ({ doc, links: ORCHESTRATOR_DOC_LINKS })),
 ].map(({ doc, links }) => ({
   path: doc.path,
   Page: lazy(() => import('./pages/public/docs/WorkDocPage').then((m) => m.loadWorkDocPage(doc, links))),

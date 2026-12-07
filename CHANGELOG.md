@@ -2,6 +2,90 @@
 
 All notable changes to this project are documented here. Versions follow the product release names.
 
+## v0.5.0 — Development Operations and Remote Orchestration
+
+### Added
+- **Host Manager**: hosts with facts (OS, architecture, CPU/memory/disk, Orchestrator and provider versions), computed
+  status (online, delayed, offline, busy, maintenance, disabled, unknown), utilization, slots, warnings, conflicts,
+  heartbeat samples, worktree reports, audit trail and an infrastructure dashboard.
+- **Secure enrollment**: short-lived (default 1 h, max 24 h), single-use enrollment tokens consumed atomically at
+  registration; host-scoped credentials (`pmlh_…`, hash only) with rotation (15-minute grace), immediate revocation and
+  deregistration; replay protection (`X-PML-Request-Id`, `X-PML-Timestamp`).
+- **Orchestrator API** (`/v1/orchestrator/*`, own Lambda, host credentials only): register, config, heartbeat, claim,
+  lease, events, complete, worktrees, credential rotation, unregister.
+- **Orchestrator package** (`orchestrator/`, `pml-orchestrator`): standard-library Python service with `init`,
+  `register` (token from stdin/file only), `unregister`, `start`, `stop`, `status`, `doctor`, `validate`, `agents`,
+  `jobs`, `logs`, `dry-run`, `rotate-credentials`, `recover` and `worktrees`; monitoring, managed and hybrid modes;
+  persistent local state, exponential backoff, structured logs with rotation, a systemd user unit for Linux/WSL and an
+  optional non-root container image.
+- **Provider adapters**: Claude Code (`claude -p`, stream-json) and Codex CLI (`codex exec -`, `--json`,
+  `workspace-write`) with verified flags only, an unverified opt-in Copilot CLI adapter, custom local adapters and a
+  simulated provider for tests and demonstrations.
+- **Agent and execution profiles**: configured execution agents (role, projects, host, repositories, limits, approval
+  policy) separate from monitoring agents; execution profiles with fixed command templates and closed parameter
+  schemas.
+- **Prompt templates**: deterministic `{{variable}}` rendering for ten prompt kinds, built-in read-only templates,
+  immutable versions, untrusted text in delimited blocks.
+- **Execution jobs**: 15-status lifecycle, approval bound to the prompt hash and an execution hash, deterministic
+  dispatch with a dispatch preview, optional automatic dispatch, scheduling, cancellation, retry, reconciliation of
+  Recovery Required jobs, history, attempts and an incremental, redacted log viewer with plain-text download.
+- **Reliable coordination**: atomic conditional claims with capacity sets, renewable leases, fencing tokens,
+  idempotent completion, every-minute lease/expiry evaluation and host health evaluation.
+- **Git worktrees**: one worktree and branch per job inside configured repositories; branch conflict detection,
+  dirty/stale tracking and explicit, previewable cleanup.
+- **Workflow rules**: fixed catalogue of 10 triggers and 6 actions, recommend-first, idempotent, loop-safe, with dry
+  run, execution history and recommendations to apply or dismiss.
+- **Notifications v2**: stored notifications (job, host, rule), read/unread, preferences, duplicate suppression and
+  flood control, merged with the v0.3 inbox.
+- **Project command center**: one bounded view of a project's requirements, tasks, agents, hosts, jobs, repositories,
+  pull requests, builds, QA, defects, milestones, readiness and attention items.
+- **API**: 64 dashboard routes (execution settings and policies, hosts, profiles, prompts, jobs, rules,
+  recommendations, notifications, command center) and 10 Orchestrator API routes; OpenAPI (new tags and the
+  `hostCredential`/`enrollmentToken` security schemes) and REST reference updated.
+- **Documentation**: `docs/orchestrator/` (overview, installation, Linux/systemd, WSL, optional EC2, Claude Code,
+  Codex, jobs and approvals, worktrees, rules, notifications, emergency shutdown, threat model, security,
+  troubleshooting, costs, migration, samples) on the public docs site under `/docs/orchestrator`; ADRs 0024–0028;
+  v0.5 sections in entities, database and security docs; sample configurations and prompt templates with fake values;
+  importable owner QA test plans QA-V05-01 … QA-V05-07 (`docs/orchestrator/owner-qa-plans.json`, 31 cases, imported
+  manually, never seeded).
+
+### Changed
+- The main navigation adds **Infrastructure** and **Orchestrator**; **Agents** adds agent and execution profiles.
+- `GET /v1/notifications` also returns stored notifications with `unread` flags (computed warnings and dismiss are
+  unchanged).
+- Job completion adds task history (actor type `agent`) and agent-sourced commit/pull request links; it never changes
+  the task's status.
+- The docs home and navigation add a *Remote orchestration* group.
+
+### Compatibility
+- Additive only: v0.1–v0.4 routes, reports, API keys, data and pages are unchanged. v0.5 data are new items in the
+  existing `pml-platform` table (no new table, key schema or index; new sparse `gsi1` uses). The Orchestrator is a new,
+  separate package; the reporting SDK and the existing reporting integration keep working.
+
+### Safety defaults
+- Account remote execution, account and project automatic dispatch, project execution and host execution are all
+  **off**; enabling requires the typed confirmation `ENABLE REMOTE EXECUTION` and is audited. The Orchestrator starts in
+  `monitoring` mode with `execution.enabled = false` and only the simulated provider enabled.
+- Approval is required by default; prompt or execution changes invalidate approval.
+- No command strings from the website, tasks, agent output or external systems; no `shell=True`; no provider
+  permission-bypass options (they cannot be configured); no execution as root.
+- No destructive Git commands, no force-push, uncommitted changes never discarded, owner worktrees never touched.
+- Jobs that may have had side effects become Recovery Required and are never restarted automatically.
+- Rules recommend by default; automatic mode only for notify, re-evaluate blocked tasks and flag jobs.
+- Email notifications are not available.
+
+### Not verified
+- **No real host enrolled**: enrollment, heartbeats, claims and recovery were tested with an in-process fake host API,
+  moto and temporary Git repositories, not against a deployed environment.
+- **No real Claude Code or Codex run**: adapters are tested by building and validating argv lists and parsing sample
+  output; flags were checked against the Claude Code documentation and the Codex CLI source code.
+- **Copilot CLI flags unverified**: its documentation could not be reached; the adapter requires explicit opt-in and a
+  locally written command template.
+- **Amplify deployment not verified**: the Orchestrator API Lambda, scheduled maintenance functions, alarms and IAM were
+  not exercised in a live AWS account.
+- **No real Trello** account was used (unchanged from v0.4).
+- `max_cost_usd` is recorded but not enforced; CPU/memory limits need systemd or a container.
+
 ## v0.4.0 — Task Management, Requirements and Integrations
 
 ### Added

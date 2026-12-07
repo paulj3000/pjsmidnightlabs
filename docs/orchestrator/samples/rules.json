@@ -1,0 +1,53 @@
+[
+  {
+    "name": "Recommend code review when a PR opens",
+    "trigger": "github.pr_opened",
+    "conditions": {},
+    "action": "recommend_transition",
+    "parameters": {
+      "to_status": "code_review"
+    },
+    "mode": "recommend",
+    "enabled": true
+  },
+  {
+    "name": "Notify when a job fails",
+    "trigger": "job.failed",
+    "conditions": {},
+    "action": "notify",
+    "parameters": {
+      "severity": "critical",
+      "message": "A remote job failed. Review its log.",
+      "notification_type": "job.failed"
+    },
+    "mode": "automatic",
+    "enabled": true
+  },
+  {
+    "name": "Flag jobs when a host goes offline",
+    "trigger": "host.offline",
+    "conditions": {},
+    "action": "flag_jobs",
+    "parameters": {},
+    "mode": "automatic",
+    "enabled": true
+  },
+  {
+    "name": "Recommend a corrective task when QA fails",
+    "trigger": "qa.execution_failed",
+    "conditions": {},
+    "action": "recommend_corrective_task",
+    "parameters": {},
+    "mode": "recommend",
+    "enabled": true
+  },
+  {
+    "name": "Re-evaluate blocked tasks when a prerequisite completes",
+    "trigger": "task.dependency_completed",
+    "conditions": {},
+    "action": "reevaluate_blocked",
+    "parameters": {},
+    "mode": "automatic",
+    "enabled": true
+  }
+]

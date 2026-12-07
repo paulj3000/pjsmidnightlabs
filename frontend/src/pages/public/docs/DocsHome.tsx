@@ -1,7 +1,7 @@
 import { Link } from 'react-router';
 import { useDocumentTitle } from '../../../hooks/useDocumentTitle';
 import { QA_DOCS } from './qaDocs';
-import { INTEGRATION_DOCS, TASK_DOCS, type MarkdownHelpDoc } from './workDocs';
+import { INTEGRATION_DOCS, ORCHESTRATOR_DOCS, TASK_DOCS, type MarkdownHelpDoc } from './workDocs';
 
 const GUIDES = [
   {
@@ -23,7 +23,8 @@ export default function DocsHome() {
       <h1>Documentation</h1>
       <p className="text-[1.1rem] text-muted">
         Guides for connecting your agents and repositories to Pjs Midnight Labs, managing tasks and
-        requirements, integrating Trello and GitHub Issues, and testing your releases with the QA Manager.
+        requirements, integrating Trello and GitHub Issues, testing your releases with the QA Manager, and
+        running approved development jobs on your own computers.
       </p>
       <ul className="m-0 mt-6 grid list-none grid-cols-1 gap-4 p-0 sm:grid-cols-2">
         {GUIDES.map((g) => (
@@ -69,6 +70,12 @@ export default function DocsHome() {
         heading="Integrations"
         intro="Connect Trello boards and GitHub issues to your tasks, with explicit field ownership, conflict resolution and writes disabled by default."
         docs={INTEGRATION_DOCS}
+      />
+      <DocSection
+        id="docs-orchestration-heading"
+        heading="Remote orchestration"
+        intro="Run approved development jobs with AI coding agents on your own Linux, WSL or EC2 hosts through the outbound-only Orchestrator. Everything is off by default."
+        docs={ORCHESTRATOR_DOCS}
       />
     </article>
   );

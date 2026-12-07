@@ -157,6 +157,47 @@ webhook dedupe; `Query gsi1 gsi1pk = ACCT#a#TASKAGENT#agent` for an agent's task
 begins_with(sk, CONN#|BIND#<c>#|SYNC#|CONFLICT#)` for integrations; `GetItem INTEGCONN#<id>/LOOKUP` for a webhook;
 `Query gsi1 gsi1pk = INTEG#ACTIVE` for reconciliation.
 
+## pml-platform (v0.5): remote orchestration
+
+Keys: `backend/execution/keys.py`, `backend/execution/jobstore.py`, `backend/rules/store.py`,
+`backend/notifications/store.py`; entities in [entities.md](entities.md#v05-entities-remote-orchestration).
+
+| pk | sk | Item | TTL |
+| --- | --- | --- | --- |
+| `ACCT#<a>#ORCH` | `SETTINGS` / `PROJEXEC#<project_id>` | Execution settings / project execution policy | none |
+| `ACCT#<a>#ORCH` | `ENROLL#<token_id>` | Enrollment token metadata (no secret) | `expires_at` |
+| `ACCT#<a>#ORCH` | `HOST#<host_id>` / `HOSTCRED#<host_id>#<key_id>` / `HOSTAUDIT#<host_id>#<ulid>` | Host / credential metadata / host audit | none |
+| `ACCT#<a>#ORCH` | `HOSTHB#<host_id>#<ulid>` | Heartbeat sample (≤ 1 per 5 minutes) | 7 days |
+| `ACCT#<a>#ORCH` | `WTREE#<host_id>#<worktree_id>` | Reported worktree | 7 days |
+| `ACCT#<a>#ORCH` | `AGENTP#<id>` / `EXECP#<id>` | Agent profile / execution profile | none |
+| `ACCT#<a>#ORCH` | `PROMPT#<template_id>` / `PROMPTV#<template_id>#<version:06d>` | Prompt template head / immutable version | none |
+| `ACCT#<a>#ORCH` | `RULE#<rule_id>` | Workflow rule | none |
+| `ACCT#<a>#ORCH` | `RULEEXEC#<rule_id>#<ulid>` / `RULEKEY#<sha256>` / `REC#<recommendation_id>` | Rule execution / idempotency guard / recommendation | 90 days |
+| `ACCT#<a>#JOBS` | `JOB#<job_id>` / `JOBHIST#<job_id>#<ulid>` / `APPROVAL#<job_id>#<ulid>` / `ATTEMPT#<job_id>#<n:04d>` | Job / history / approval / attempt | none |
+| `ACCT#<a>#JOBS` | `SLOT#HOST#<host_id>` / `SLOT#AGENT#<agent_profile_id>` | Leased-job id sets (capacity) | none |
+| `ACCT#<a>#JOBLOG#<job_id>` | `EV#<attempt:04d>#<seq:08d>` / `ART#<attempt:04d>#<artifact_id>` | Log event / artifact pointer | `log_retention_days` (default 30) |
+| `ACCT#<a>#NTF` | `N#<ulid>` / `NTFKEY#<sha256>` / `NTFRATE#<YYYYMMDDHH>` / `PREFS` | Stored notification / dedupe guard / hourly counter / preferences | 90 days / 1 hour / ~2 hours / none |
+| `HOSTKEY#<key_id>` | `LOOKUP` | Host credential hash, account, host, status, grace | none |
+| `ENROLLKEY#<token_id>` | `LOOKUP` | Enrollment token hash, account, expiry, used | after expiry |
+| `HOSTREQ#<host_id>#<request_id>` | `SEEN` | Replay guard | 1 day |
+| `JOBDEADLINE#<shard 0-3>` | `<deadline>#<account_id>#<job_id>` | Waiting-job expiry marker (7 days) | backstop |
+
+`gsi1` gains sparse uses (at most one per item at a time):
+
+| gsi1pk | gsi1sk | Item | Reader |
+| --- | --- | --- | --- |
+| `ACCT#<a>#JOBQ#<host_id>` | `<priority_rank>#<not_before>#<job_id>` | Job dispatched to a host, waiting for its claim | Claim (`Query`, priority order) |
+| `JOBPENDING#<shard 0-3>` | `<rank>#<not_before>#<account_id>#<job_id>` | Approved job not yet dispatched | Automatic dispatch (only when enabled) |
+| `JOBLEASE#<shard 0-3>` | `<lease_expires_at>#<account_id>#<job_id>` | Leased job (claimed/starting/running/cancelling) | Lease evaluator (`Query sk < now`) |
+| `HOSTHEALTH#<shard 0-3>` | `<last_heartbeat_at>#<account_id>#<host_id>` | Online host | Offline evaluator (`Query sk < now - offline_after`) |
+
+Access patterns: point reads for settings, policies, hosts, profiles and jobs; `Query pk = ACCT#a#ORCH AND
+begins_with(sk, HOST#|AGENTP#|EXECP#|PROMPT#|RULE#|REC#|…)` (bounded); `Query pk = ACCT#a#JOBS AND begins_with(sk,
+JOB#)` bounded to `MAX_JOBS_LOADED`; job logs `Query pk = ACCT#a#JOBLOG#job AND sk > <cursor>`; claims are one
+`TransactWriteItems` (job condition on status, fence and host; slot sets on capacity; attempt; history); conditional
+puts for replay guards, rule keys, notification dedupe, enrollment consumption and log events. The two every-minute
+evaluators read only the expired/due part of their sharded `gsi1` partitions with a per-shard limit. No `Scan`.
+
 ## Access patterns
 
 | Pattern | Operation |

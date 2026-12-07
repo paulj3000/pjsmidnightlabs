@@ -8,7 +8,14 @@ import { gravatarUrl } from '../../utils/gravatar';
 import { parseBlocks, slugify } from '../../utils/markdown';
 import { fakeApi, renderApp, signedInMockAuth } from '../../test/utils';
 import { QA_DOCS } from '../public/docs/qaDocs';
-import { INTEGRATION_DOCS, INTEGRATION_DOC_LINKS, TASK_DOCS, TASK_DOC_LINKS } from '../public/docs/workDocs';
+import {
+  INTEGRATION_DOCS,
+  INTEGRATION_DOC_LINKS,
+  ORCHESTRATOR_DOCS,
+  ORCHESTRATOR_DOC_LINKS,
+  TASK_DOCS,
+  TASK_DOC_LINKS,
+} from '../public/docs/workDocs';
 
 describe('Documentation', () => {
   it('has a docs home linking to the guides, reachable from the footer', async () => {
@@ -227,6 +234,68 @@ describe('Task Manager and Integrations documentation', () => {
     const paths = [...TASK_DOCS, ...INTEGRATION_DOCS].map((d) => d.path);
     expect(new Set(paths).size).toBe(paths.length);
     const labels = [...QA_DOCS, ...TASK_DOCS, ...INTEGRATION_DOCS].map((d) => d.label);
+    expect(new Set(labels).size).toBe(labels.length);
+  });
+});
+
+describe('Remote orchestration documentation', () => {
+  it.each(ORCHESTRATOR_DOCS.map((d) => [`/docs/${d.path}`, d.title]))('renders %s', async (path, title) => {
+    renderApp(path, { auth: createMockAuth() });
+    expect(await screen.findByRole('heading', { level: 1, name: title })).toBeInTheDocument();
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(screen.getAllByRole('heading', { level: 2 }).length).toBeGreaterThan(1);
+  });
+
+  it('lists the orchestration guides on the docs home and in the side navigation', async () => {
+    const user = userEvent.setup();
+    renderApp('/docs', { auth: createMockAuth() });
+    const section = await screen.findByRole('region', { name: 'Remote orchestration' });
+    expect(within(section).getAllByRole('link')).toHaveLength(ORCHESTRATOR_DOCS.length);
+    const nav = screen.getByRole('navigation', { name: 'Documentation' });
+    expect(within(nav).getByText('Remote orchestration')).toBeInTheDocument();
+    await user.click(within(nav).getByRole('link', { name: 'Emergency shutdown' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Emergency shutdown' })).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/docs\/orchestrator\/emergency-shutdown$/);
+    expect(
+      screen.getByRole('heading', { level: 2, name: 'What happens to running jobs' }),
+    ).toBeInTheDocument();
+    await user.click(within(nav).getByRole('link', { name: 'Orchestration overview' }));
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Remote orchestration overview' }),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/docs\/orchestrator$/);
+  });
+
+  it('links between orchestration documents inside the help pages', async () => {
+    renderApp('/docs/orchestrator', { auth: createMockAuth() });
+    await screen.findByRole('heading', { level: 1, name: 'Remote orchestration overview' });
+    const table = screen.getAllByRole('table')[0];
+    expect(within(table).getByRole('link', { name: 'Installation' })).toHaveAttribute(
+      'href',
+      '/docs/orchestrator/installation',
+    );
+    expect(within(table).getByRole('link', { name: 'Threat model' })).toHaveAttribute(
+      'href',
+      '/docs/orchestrator/threat-model',
+    );
+  });
+
+  it('shows the installation commands without ever putting a token on the command line', async () => {
+    renderApp('/docs/orchestrator/installation', { auth: createMockAuth() });
+    await screen.findByRole('heading', { level: 1, name: 'Installing and registering the Orchestrator' });
+    expect(screen.getAllByText(/pml-orchestrator register --token-stdin/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/register --token pmle_/)).toBeNull();
+  });
+
+  it('maps orchestration document links to help routes with unique paths and labels', () => {
+    expect(ORCHESTRATOR_DOC_LINKS['jobs-and-approvals.md']).toBe('/docs/orchestrator/jobs');
+    expect(ORCHESTRATOR_DOC_LINKS['../work/owner-qa-plans.md']).toBe('/docs/tasks/owner-qa-plans');
+    expect(ORCHESTRATOR_DOC_LINKS['../qa-manager/regression.md']).toBe('/docs/qa/regression');
+    expect(TASK_DOC_LINKS['../orchestrator/overview.md']).toBe('/docs/orchestrator');
+    const docs = [...QA_DOCS, ...TASK_DOCS, ...INTEGRATION_DOCS, ...ORCHESTRATOR_DOCS];
+    const paths = docs.map((d) => d.path);
+    expect(new Set(paths).size).toBe(paths.length);
+    const labels = docs.map((d) => d.label);
     expect(new Set(labels).size).toBe(labels.length);
   });
 });
