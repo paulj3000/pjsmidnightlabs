@@ -1,0 +1,32 @@
+# Pjs Midnight Labs Orchestrator — MONITORING template (written by install.sh; full reference: config.example.toml).
+# Monitoring reports host facts, heartbeats and existing agents (tmux sessions, agent processes) read-only.
+# It never claims or runs a job, whatever the website says.
+api_url = "@API_URL@"
+operation_mode = "monitoring"
+tags = []
+
+[execution]
+# Jobs never run in monitoring mode. Leave this false.
+enabled = false
+max_concurrent = 1
+allowed_roots = []
+env_allowlist = []
+
+# Providers are detected (installed? version?) for the host page. Detection runs only "--version" and, if you set
+# check_auth = true, the official auth status command — never a prompt or a job.
+[providers.claude_code]
+enabled = false
+check_auth = false
+
+[providers.codex]
+enabled = false
+check_auth = false
+
+[providers.copilot_cli]
+enabled = false            # unverified adapter; see docs/orchestrator/provider-cli-verification.md
+
+[providers.simulated]
+enabled = true
+
+[monitoring]
+forward_status = false

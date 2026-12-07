@@ -20,6 +20,7 @@ from pml_orchestrator.safety import SafetyError
 class CustomAdapter(ProviderAdapter):
     name = "custom"
     supported_params = frozenset({"model"})
+    usage_reporting = "none"
 
     def __init__(self, adapter: CustomAdapterConfig | None, config: ProviderConfig | None = None) -> None:
         super().__init__(config or ProviderConfig(name="custom", enabled=adapter is not None))

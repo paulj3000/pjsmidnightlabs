@@ -6255,6 +6255,37 @@ components:
           type:
           - boolean
           - 'null'
+        capabilities:
+          description: v0.5.1 hosts. Known keys are validated; unknown keys and invalid values are dropped (never 422).
+          type: object
+          properties:
+            installed:
+              type: boolean
+            enabled:
+              type: boolean
+            verified:
+              type: boolean
+            version:
+              type: string
+            auth_status:
+              type: string
+              enum: [authenticated, unauthenticated, unknown]
+            execution_available:
+              type: boolean
+            cost_enforcement:
+              type: string
+              enum: [provider_reported, estimated, subscription, unknown]
+            usage_reporting:
+              type: string
+              enum: [tokens_and_cost, tokens, none, unknown]
+            live_usage:
+              type: boolean
+            cancellation:
+              type: string
+              enum: [process_group, none]
+            resource_isolation:
+              type: string
+              enum: [provider_sandbox, none]
     ExecutionJob:
       type: object
       properties:

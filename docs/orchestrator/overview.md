@@ -20,6 +20,8 @@ Your computer: Orchestrator ──► (outbound HTTPS only) ──► API Gatewa
 | Guide | What it covers |
 | --- | --- |
 | [Installation](installation.md) | Virtual environment, registration with a one-time token, local configuration |
+| [Platform notes](install-platforms.md) | Installer prerequisites: Linux Mint, Ubuntu, Debian, WSL 2, EC2, venv, systemd user unit |
+| [Upgrade and uninstall](upgrade-and-uninstall.md) | Upgrading with the installer, rollback, `uninstall.sh` (keeps config unless `--purge`) |
 | [Linux and systemd](linux-systemd.md) | Running the Orchestrator as a systemd user service |
 | [Windows (WSL)](windows-wsl.md) | WSL 2 with and without systemd |
 | [AWS EC2 host](aws-ec2.md) | Optional cloud development host with no inbound ports |

@@ -557,3 +557,40 @@ def test_heartbeat_tells_the_host_to_stop_jobs_it_no_longer_owns(aws, monkeypatc
     assert heartbeat(host["credential"], running_jobs=running)[1]["data"]["cancel_job_ids"] == [JOB_ID]
     running[1]["lease_id"] = "lse_old"  # an older lease of a re-claimed job
     assert heartbeat(host["credential"], running_jobs=running)[1]["data"]["cancel_job_ids"] == [JOB_ID, OTHER_JOB]
+
+
+def test_provider_capabilities_are_stored_and_unknown_keys_dropped(aws):
+    caps = {
+        "installed": True,
+        "enabled": True,
+        "verified": True,
+        "version": "2.1.300 (Claude Code)",
+        "auth_status": "unauthenticated",
+        "execution_available": True,
+        "cost_enforcement": "provider_reported",
+        "usage_reporting": "tokens_and_cost",
+        "live_usage": True,
+        "cancellation": "process_group",
+        "resource_isolation": "none",
+        "future_field": {"nested": "x"},  # a newer host: dropped, never a 422
+        "home": "/home/someone",
+    }
+    providers = [
+        {
+            "provider": "claude_code",
+            "available": True,
+            "version": "2.1.300",
+            "authenticated": False,
+            "capabilities": caps,
+        },
+        {"provider": "codex", "available": False, "capabilities": {"cost_enforcement": "bogus", "installed": "yes"}},
+    ]
+    host = register_host(providers=providers)
+    status, data = heartbeat(host["credential"], providers=providers)
+    assert status == 200, data
+    stored = {p["provider"]: p for p in get_host(host["host_id"])["providers"]}
+    got = stored["claude_code"]["capabilities"]
+    assert got["auth_status"] == "unauthenticated" and got["version"] == "2.1.300" and got["live_usage"] is True
+    assert "future_field" not in got and "home" not in got
+    assert "capabilities" not in stored["codex"]  # only invalid values: nothing stored
+    assert heartbeat(host["credential"], providers=[{**providers[0], "capabilities": "x"}])[0] == 200

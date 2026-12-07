@@ -12,9 +12,11 @@ reported as heartbeat ``conflicts``. Operation modes:
 from __future__ import annotations
 
 import logging
+import os
 import re
 import shutil
 import subprocess
+from pathlib import Path
 from typing import Any
 
 from pml_orchestrator.config import Config
@@ -66,6 +68,94 @@ def detect_conflicts(exclude_pids: set[int] | None = None) -> list[dict[str, str
         for p in agent_processes(exclude_pids)
     ]
     return conflicts[:50]
+
+
+_ORCH_NAME_RE = re.compile(r"orchestrat", re.IGNORECASE)
+_OWN_NAMES = ("pml-orchestrator", "pml_orchestrator")
+
+
+def other_orchestrator_processes(proc_root: str = "/proc", own_pid: int | None = None) -> list[dict[str, Any]]:
+    """Python processes whose script name mentions "orchestrator" and are not this package (read-only).
+
+    Only the pid and the *base name* of the script are reported — never the full command line, which can contain
+    paths or secrets.
+    """
+    own_pid = os.getpid() if own_pid is None else own_pid
+    found: list[dict[str, Any]] = []
+    try:
+        entries = sorted(os.listdir(proc_root), key=lambda e: (len(e), e))
+    except OSError:
+        return []
+    for entry in entries:
+        if not entry.isdigit() or int(entry) == own_pid:
+            continue
+        try:
+            raw = Path(proc_root, entry, "cmdline").read_bytes()
+        except OSError:
+            continue
+        argv = [a.decode(errors="replace") for a in raw.split(b"\0") if a]
+        if not argv or "python" not in os.path.basename(argv[0]):
+            continue
+        for arg in argv[1:4]:
+            if arg.startswith("-"):
+                continue
+            base = os.path.basename(arg)
+            if _ORCH_NAME_RE.search(base) and not any(n in arg for n in _OWN_NAMES):
+                found.append({"pid": int(entry), "script": _SAFE.sub("_", base)[:60]})
+                break
+        if len(found) >= 20:
+            break
+    return found
+
+
+def manual_worktrees(config: Config, owned_paths: set[str]) -> list[dict[str, str]]:
+    """Git worktrees of configured repositories that the Orchestrator did not create (``git worktree list``)."""
+    from pml_orchestrator.worktree import GitError, git, parse_worktree_list
+
+    out: list[dict[str, str]] = []
+    for ref, repo in config.repositories.items():
+        if not repo.path or not os.path.isdir(repo.path):
+            continue
+        try:
+            listing = git(["worktree", "list", "--porcelain"], cwd=repo.path, timeout=30).stdout
+        except (GitError, OSError, subprocess.SubprocessError):
+            continue
+        for item in parse_worktree_list(listing):
+            path = str(item.get("path") or "")
+            if not path or os.path.realpath(path) == os.path.realpath(repo.path) or path in owned_paths:
+                continue
+            out.append({"repository_ref": ref, "path": path, "branch": str(item.get("branch") or "(detached)")})
+    return out[:100]
+
+
+def migration_plan(config: Config, owned_worktrees: set[str] | None = None) -> dict[str, Any]:
+    """Read-only migration report: what already runs on this machine and how the Orchestrator would coexist.
+
+    Nothing is stopped, attached to, moved or modified.
+    """
+    sessions = tmux_sessions()
+    processes = agent_processes()
+    others = other_orchestrator_processes()
+    worktrees = manual_worktrees(config, owned_worktrees or set())
+    busy = bool(sessions or processes or others)
+    recommended = "monitoring" if busy or config.operation_mode == "monitoring" else config.operation_mode
+    steps = [
+        "Keep the existing setup running; the Orchestrator never stops, attaches to or modifies it.",
+        "Start in monitoring mode and check the host page (facts, heartbeats, reported conflicts).",
+        "For new work, add a repository entry whose worktree_root is a directory no existing agent uses.",
+        "Switch to hybrid with one locally registered agent profile; run a simulated job first.",
+        "Retire the old orchestrator yourself when you are confident (its units, scripts and worktrees are yours).",
+    ]
+    return {
+        "operation_mode": config.operation_mode,
+        "recommended_mode": recommended,
+        "tmux_sessions": sessions,
+        "agent_processes": processes,
+        "other_orchestrators": others,
+        "manual_worktrees": worktrees,
+        "steps": steps,
+        "modifies_anything": False,
+    }
 
 
 def describe_mode(config: Config) -> str:

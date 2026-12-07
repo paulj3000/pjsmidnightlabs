@@ -68,7 +68,7 @@ HEARTBEAT_FIELDS = FACT_FIELDS | {
     "conflicts",
     "errors",
 }
-PROVIDER_FIELDS = {"provider", "available", "version", "authenticated"}
+PROVIDER_FIELDS = {"provider", "available", "version", "authenticated", "capabilities"}
 PROVIDERS = ("claude_code", "codex", "copilot_cli", "custom", "simulated")
 OPERATING_SYSTEMS = ("linux", "wsl", "windows", "macos")
 ARCHITECTURES = ("x86_64", "arm64", "other")
@@ -197,6 +197,8 @@ def validate_facts(body: Any, *, heartbeat: bool) -> dict[str, Any]:
         version = p.get("version")
         if version is not None and not isinstance(version, str):
             raise _Invalid(f"providers[{idx}].version", "must be a short version string")
+        if "capabilities" in p and not isinstance(p["capabilities"], dict):
+            raise _Invalid(f"providers[{idx}].capabilities", "must be an object")
     if len(body.get("tags") or []) > 20:
         raise _Invalid("tags", "too many")
     if heartbeat:

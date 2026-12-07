@@ -1,0 +1,45 @@
+# Pjs Midnight Labs Orchestrator — MANAGED template (written by install.sh; full reference: config.example.toml).
+# Managed mode claims every eligible job through the provider adapters — but only after YOU set
+# execution.enabled = true here AND enable execution for the account, project and host on the website.
+# Existing agents, tmux sessions and worktrees are still never touched.
+api_url = "@API_URL@"
+operation_mode = "managed"
+tags = []
+
+[execution]
+# DISABLED by the installer. Before enabling: add at least one [repositories.<ref>] entry, enable a provider,
+# run 'pml-orchestrator config validate', 'pml-orchestrator doctor --check-auth' and a simulated job first.
+enabled = false
+max_concurrent = 1
+allowed_roots = ["@HOME@/src", "@HOME@/pml-worktrees"]
+env_allowlist = ["GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"]
+
+# [repositories.my-app]
+# path = "@HOME@/src/my-app"
+# worktree_root = "@HOME@/pml-worktrees/my-app"
+# allowed_remotes = ["git@github.com:me/my-app.git"]
+# base_branches = ["main"]
+# repository = "me/my-app"
+
+[providers.claude_code]
+enabled = false
+allowed_models = []
+allowed_tools = []
+permission_mode = "default"
+check_auth = false
+pass_budget_limit = true
+
+[providers.codex]
+enabled = false
+allowed_models = []
+allowed_sandboxes = ["workspace-write"]
+check_auth = false
+
+[providers.copilot_cli]
+enabled = false            # unverified adapter; see docs/orchestrator/provider-cli-verification.md
+
+[providers.simulated]
+enabled = true
+
+[monitoring]
+forward_status = false

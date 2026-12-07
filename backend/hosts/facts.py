@@ -136,6 +136,34 @@ def _provider_version(value: Any) -> str | bool | None:
     return match.group(0)[:64] if match else None
 
 
+# Provider capability facts (v0.5.1, additive). Known keys are validated; unknown keys and invalid values are
+# dropped (never stored, never a 422) so newer hosts keep working against this server.
+CAPABILITY_ENUMS: dict[str, tuple[str, ...]] = {
+    "auth_status": ("authenticated", "unauthenticated", "unknown"),
+    "cost_enforcement": ("provider_reported", "estimated", "subscription", "unknown"),
+    "usage_reporting": ("tokens_and_cost", "tokens", "none", "unknown"),
+    "cancellation": ("process_group", "none"),
+    "resource_isolation": ("provider_sandbox", "none"),
+}
+CAPABILITY_BOOLS = ("installed", "enabled", "verified", "execution_available", "live_usage")
+
+
+def _capabilities(value: Any) -> dict[str, Any] | None:
+    if not isinstance(value, dict):
+        return None
+    out: dict[str, Any] = {}
+    for key, allowed in CAPABILITY_ENUMS.items():
+        if value.get(key) in allowed:
+            out[key] = value[key]
+    for key in CAPABILITY_BOOLS:
+        if isinstance(value.get(key), bool):
+            out[key] = value[key]
+    version = _provider_version(value.get("version"))
+    if isinstance(version, str):
+        out["version"] = version
+    return out or None
+
+
 def _providers(payload: dict[str, Any], issues: Issues) -> list[dict[str, Any]] | None:
     entries = _objects(payload, "providers", MAX_PROVIDERS, issues)
     if entries is None:
@@ -143,7 +171,7 @@ def _providers(payload: dict[str, Any], issues: Issues) -> list[dict[str, Any]] 
     out: list[dict[str, Any]] = []
     for idx, entry in enumerate(entries):
         field = f"providers[{idx}]"
-        if set(entry) - {"provider", "available", "version", "authenticated"}:
+        if set(entry) - {"provider", "available", "version", "authenticated", "capabilities"}:
             issues.add(field, "unknown field")
             continue
         if entry.get("provider") not in PROVIDERS:
@@ -162,14 +190,16 @@ def _providers(payload: dict[str, Any], issues: Issues) -> list[dict[str, Any]] 
             continue
         if any(p["provider"] == entry["provider"] for p in out):
             continue
-        out.append(
-            {
-                "provider": entry["provider"],
-                "available": entry["available"],
-                "version": version,
-                "authenticated": authenticated,
-            }
-        )
+        provider = {
+            "provider": entry["provider"],
+            "available": entry["available"],
+            "version": version,
+            "authenticated": authenticated,
+        }
+        capabilities = _capabilities(entry.get("capabilities"))
+        if capabilities:
+            provider["capabilities"] = capabilities
+        out.append(provider)
     return out
 
 

@@ -20,6 +20,21 @@ from pml_orchestrator.providers.base import CommandContext, ProviderAdapter, par
 class SimulatedAdapter(ProviderAdapter):
     name = "simulated"
     supported_params = frozenset({"model", "max_turns"})
+    # The simulated agent prints stream-json shaped like Claude Code's (cost always 0.0, clearly simulated).
+    usage_reporting = "tokens_and_cost"
+    cost_enforcement = "provider_reported"
+
+    def __init__(self, config: Any = None) -> None:
+        super().__init__(config)
+        from pml_orchestrator.providers.claude_code import ClaudeCodeAdapter
+
+        self._parser = ClaudeCodeAdapter()
+
+    def parse_event(self, line: str) -> dict[str, Any] | None:
+        event = self._parser.parse_event(line)
+        if event and "usage" in event:
+            event["usage"] = self._set_usage(event["usage"])
+        return event
 
     def binary_path(self) -> str | None:
         return sys.executable

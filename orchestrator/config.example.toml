@@ -59,15 +59,19 @@ allowed_models = []                 # a job may name only these models (empty: p
 allowed_tools = []                  # tools a job may pre-approve with --allowedTools (e.g. "Read", "Edit")
 permission_mode = "default"         # "default" (flag omitted) or "acceptEdits" (explicit owner choice)
 max_turns_limit = 50
+check_auth = false                  # run the official 'claude auth status' for heartbeats (cached 1 h); else "unknown"
+pass_budget_limit = true            # pass a job's max_cost_usd as --max-budget-usd (a client-side estimate cap)
 
 [providers.codex]
 enabled = false
 binary = "codex"
 allowed_models = []
 allowed_sandboxes = ["workspace-write"]   # "read-only" and/or "workspace-write"; never danger-full-access
+check_auth = false                  # run 'codex login status' for heartbeats (exit code only; cached 1 h)
 
 # GitHub Copilot CLI: UNVERIFIED adapter (official documentation not verified). Disabled unless you acknowledge
-# that and give the exact local command; placeholders {prompt_file}, {worktree}, {model} only.
+# that and give the exact local command; placeholders {prompt_file}, {worktree}, {model} only. Options that approve
+# everything (--allow-all, --allow-all-tools, --allow-all-paths, --allow-all-urls, --yolo) are refused.
 [providers.copilot_cli]
 enabled = false
 acknowledged_unverified = false
