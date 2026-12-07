@@ -17,6 +17,7 @@ export const POLL_MS = 2000;
 const TERMINAL = new Set(['succeeded', 'failed']);
 
 /** The PM API, or null when this site has no AI API. */
+// eslint-disable-next-line react-refresh/only-export-components
 export function usePmApi(): AiPmApi | null {
   const api = useApi();
   return api.ai?.configured ? api.ai.pm : null;
@@ -30,6 +31,7 @@ export interface AiGateState {
   canRun: boolean;
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function useAiGate(): AiGateState {
   const api = useApi();
   const configured = Boolean(api.ai?.configured);
@@ -56,14 +58,15 @@ export function AiGateNotice({ gate }: { gate: AiGateState }) {
   if (gate.status.account_enabled === false) {
     return (
       <Notice kind="warning">
-        AI is disabled for your account. An owner can enable it in AI settings. Nothing is sent to an AI provider
-        until then.
+        AI is disabled for your account. An owner can enable it in AI settings. Nothing is sent to an AI
+        provider until then.
       </Notice>
     );
   }
   return gate.status.simulated_only ? (
     <Notice kind="info">
-      Only the Simulated provider is configured: results are generated for testing and are labelled “Simulated”.
+      Only the Simulated provider is configured: results are generated for testing and are labelled
+      “Simulated”.
     </Notice>
   ) : null;
 }
@@ -71,13 +74,20 @@ export function AiGateNotice({ gate }: { gate: AiGateState }) {
 export function NotConfigured() {
   return (
     <EmptyState title="AI is not configured for this site">
-      This deployment publishes no AI API URL. The AI Project Manager needs the AI API (see the AI documentation).
+      This deployment publishes no AI API URL. The AI Project Manager needs the AI API (see the AI
+      documentation).
     </EmptyState>
   );
 }
 
 /** Plain text with preserved line breaks. Never interprets markup. */
-export function PlainText({ children, className = '' }: { children: string | null | undefined; className?: string }) {
+export function PlainText({
+  children,
+  className = '',
+}: {
+  children: string | null | undefined;
+  className?: string;
+}) {
   if (!children) return null;
   return <p className={`m-0 whitespace-pre-wrap wrap-anywhere ${className}`}>{children}</p>;
 }
@@ -162,7 +172,10 @@ export function RunMeta({ run }: { run: AiRun }) {
   return (
     <div className="flex flex-wrap items-center gap-2 text-[0.8rem] text-muted" data-testid="run-meta">
       {run.simulated && (
-        <span className="rounded-control border border-warn px-1.5 font-semibold text-warn" data-testid="simulated">
+        <span
+          className="rounded-control border border-warn px-1.5 font-semibold text-warn"
+          data-testid="simulated"
+        >
           {run.label ?? 'Simulated'}
         </span>
       )}
@@ -181,6 +194,7 @@ export function RunMeta({ run }: { run: AiRun }) {
 }
 
 /** Polls a run until it is finished. */
+// eslint-disable-next-line react-refresh/only-export-components
 export function useRun(pm: AiPmApi | null) {
   const [run, setRun] = useState<AiRun | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -196,19 +210,23 @@ export function useRun(pm: AiPmApi | null) {
     };
   }, []);
 
+  const followRef = useRef<(current: AiRun) => void>(() => undefined);
   const follow = useCallback(
     (current: AiRun) => {
       setRun(current);
       if (!pm || TERMINAL.has(current.status)) return;
       timer.current = setTimeout(() => {
         pm.getRun(current.run_id).then(
-          (next) => alive.current && follow(next),
+          (next) => alive.current && followRef.current(next),
           (err: unknown) => alive.current && setError(err),
         );
       }, POLL_MS);
     },
     [pm],
   );
+  useEffect(() => {
+    followRef.current = follow;
+  }, [follow]);
 
   const start = useCallback(
     async (feature: string, input: Record<string, unknown>, projectId?: string | null) => {
@@ -250,19 +268,27 @@ export function RunError({ error }: { error: unknown }) {
 }
 
 /** The finished (or running) run of a page: status, labels and the feature-specific rendering. */
-export function RunView<O>({ run, render }: { run: AiRun | null; render: (output: O, run: AiRun<O>) => ReactNode }) {
+export function RunView<O>({
+  run,
+  render,
+}: {
+  run: AiRun | null;
+  render: (output: O, run: AiRun<O>) => ReactNode;
+}) {
   if (!run) return null;
   return (
     <section className="card flex flex-col gap-3" aria-label="Analysis result" data-testid="run-view">
       <RunMeta run={run} />
-      {(run.status === 'queued' || run.status === 'running') && <Loading label="The AI analysis is running…" />}
+      {(run.status === 'queued' || run.status === 'running') && (
+        <Loading label="The AI analysis is running…" />
+      )}
       {run.status === 'failed' && (
         <ErrorState
           title="The analysis failed"
           message={`${run.error?.message ?? 'Unknown error.'} (${run.error?.code ?? 'error'})`}
         />
       )}
-      {run.status === 'succeeded' && run.output && render(run.output as O, run as AiRun<O>)}
+      {run.status === 'succeeded' && run.output != null ? render(run.output as O, run as AiRun<O>) : null}
       {run.status === 'succeeded' && (
         <p className="m-0 text-[0.75rem] text-muted">
           AI output is advisory. Facts cite evidence you can check; nothing was changed in your projects.
@@ -300,7 +326,11 @@ export function RunHistory({
       {items.length > 0 && (
         <ul className="m-0 flex list-none flex-col gap-1 p-0">
           {items.map((r) => (
-            <li key={r.run_id} className="flex flex-wrap items-center justify-between gap-2" data-testid="history-run">
+            <li
+              key={r.run_id}
+              className="flex flex-wrap items-center justify-between gap-2"
+              data-testid="history-run"
+            >
               <RunMeta run={r} />
               <button type="button" className="btn btn-secondary btn-sm" onClick={() => onOpen(r.run_id)}>
                 Open
@@ -318,6 +348,7 @@ export interface ProjectOption {
   name: string;
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function useProjects() {
   const api = useApi();
   const state = useLoader(

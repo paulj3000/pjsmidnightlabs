@@ -6,7 +6,8 @@ and open questions. Existing requirements and knowledge-base excerpts of the pro
 model can avoid duplicates and cite related requirements.
 
 Generated requirements are **never** treated as approved: ``on_result`` proposes one pending ``requirement``
-recommendation per requirement (status of the created requirement: ``proposed``), linked to the originating run
+recommendation per requirement (applying it creates a *draft* requirement via the PML03 ``create_requirement``
+executor), linked to the originating run
 (``source_run_id`` and ``params.source``) and, when given, the originating conversation id. The user reviews and edits
 them in the Recommendation Center before anything is saved.
 """
@@ -128,7 +129,7 @@ def _conversation(outcome: RunOutcome) -> str | None:
 
 def on_result(outcome: RunOutcome) -> dict[str, Any]:
     """One pending ``requirement`` recommendation per generated requirement (created as 'proposed', never
-    approved), linked to this run and the originating conversation."""
+    approved; the requirement itself is created as a draft), linked to this run and the originating conversation."""
     project_id = outcome.project_id
     if not project_id:
         return {"recommendation_ids": []}
@@ -142,7 +143,6 @@ def on_result(outcome: RunOutcome) -> dict[str, Any]:
             "type": req.get("type"),
             "priority": req.get("priority"),
             "acceptance_criteria": [{"text": c} for c in req.get("acceptance_criteria") or []],
-            "status": "proposed",
             "source": {"ai_run_id": outcome.run_id, "key": req.get("key"), "conversation_id": conversation},
         }
         proposals.append(
@@ -151,10 +151,10 @@ def on_result(outcome: RunOutcome) -> dict[str, Any]:
                 "title": f"New {req.get('type')} requirement: {req.get('title')}",
                 "summary": str(req.get("rationale") or req.get("description") or ""),
                 "action": {"type": "create_requirement", "params": params},
-                "targets": [{"type": "project", "id": project_id, "version": None}],
+                "targets": [],  # creates a new item; the project is the recommendation's own scope (project_id)
                 "evidence": list(req.get("evidence_refs") or []),
                 "risks": [],
-                "expected_outcome": "A requirement in status 'proposed' that the owner can edit and approve.",
+                "expected_outcome": "A draft requirement that the owner can edit and approve.",
                 "impact": "low",
             }
         )
@@ -168,7 +168,7 @@ SPEC = register_feature(
     FeatureSpec(
         name=NAME,
         title="Requirements generation",
-        description="Drafts requirements with acceptance criteria from a feature description; proposes them for review.",
+        description="Drafts requirements with acceptance criteria from a feature description; proposes them for review",
         input_schema=INPUT,
         output_schema=OUTPUT,
         prompt=PROMPT,

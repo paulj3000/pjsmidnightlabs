@@ -15,6 +15,7 @@ budgeted result; they never touch provider code, credentials or prices.
 | Security model, prompt injection, residual risks | [security.md](security.md) |
 | Evaluation (CI simulated, opt-in real runner) | [evaluation.md](evaluation.md) |
 | Infrastructure, IAM and operations | [operations.md](operations.md) |
+| AI Project Manager features, reports and scheduling (PML02) | [project-manager.md](project-manager.md) |
 
 ## Safe defaults
 

@@ -111,6 +111,7 @@ export const NOTIFICATION_TYPES = [
   'budget.exhausted',
   'rule.failed',
   'ai.report_ready',
+  'ai.recommendation',
 ] as const;
 
 export const NOTIFICATION_SEVERITIES = { info: 'Info', warning: 'Warning', critical: 'Critical' } as const;

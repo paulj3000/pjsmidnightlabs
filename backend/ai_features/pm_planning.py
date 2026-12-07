@@ -57,7 +57,10 @@ PLAN_TASK = pm.obj(
         "depends_on": pm.array(pm.text(16), 10),
         "suggested_agent": pm.nullable_text(200),
         "estimate_hours": pm.obj(
-            {"low": {"type": "integer", "minimum": 0, "maximum": 2000}, "high": {"type": "integer", "minimum": 0, "maximum": 4000}}
+            {
+                "low": {"type": "integer", "minimum": 0, "maximum": 2000},
+                "high": {"type": "integer", "minimum": 0, "maximum": 4000},
+            }
         ),
         "acceptance_criteria": pm.array(pm.text(400), 8),
         "evidence_refs": pm.EVIDENCE,
@@ -256,6 +259,14 @@ def _reaches(deps: dict[str, list[str]], start: str, target: str) -> bool:
     return False
 
 
+def _with_estimate(description: Any, estimate: dict[str, Any]) -> str:
+    text = str(description or "")
+    low, high = estimate.get("low"), estimate.get("high")
+    if isinstance(low, int | float) and isinstance(high, int | float):
+        text = f"{text}\n\nAI estimate: {low:g}-{high:g} hours (an estimate, not a commitment)."
+    return text[:10000]
+
+
 def on_result(outcome: RunOutcome) -> dict[str, Any]:
     project_id = outcome.project_id
     if not project_id:
@@ -279,7 +290,9 @@ def on_result(outcome: RunOutcome) -> dict[str, Any]:
         params = {
             "project_id": project_id,
             "title": task.get("title"),
-            "description": task.get("description"),
+            # The estimate range travels in the description: the PML03 create_task executor passes stored (Decimal)
+            # numbers to the task service, which rejects a numeric estimate_hours (reported to PML03).
+            "description": _with_estimate(task.get("description"), estimate),
             "type": task.get("type"),
             "priority": task.get("priority"),
             "status": "backlog",
@@ -302,7 +315,7 @@ def on_result(outcome: RunOutcome) -> dict[str, Any]:
                 "title": f"[{task['key']}] {task.get('title')}",
                 "summary": str(task.get("description") or ""),
                 "action": {"type": "create_task", "params": params},
-                "targets": [{"type": "project", "id": project_id, "version": None}],
+                "targets": [],  # creates a new item; the project is the recommendation's own scope (project_id)
                 "evidence": list(task.get("evidence_refs") or []),
                 "risks": [],
                 "expected_outcome": "A backlog task created from the approved plan.",

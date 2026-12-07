@@ -77,9 +77,7 @@ def simulate(sim: SimulationInput) -> dict[str, Any]:
         "summary": "Simulated report generated from the provided data only.",
         "facts": facts,
         "history": [],
-        "recommendations": [
-            {"statement": "Simulated: review blocked work first.", "evidence_refs": tasks[:3]}
-        ]
+        "recommendations": [{"statement": "Simulated: review blocked work first.", "evidence_refs": tasks[:3]}]
         if tasks
         else [],
         "metrics": [{"label": "Task counts", "value": "see metric", "evidence_refs": metrics}] if metrics else [],

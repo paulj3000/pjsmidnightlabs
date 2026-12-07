@@ -575,6 +575,15 @@ export const PLATFORM_DOCS: MarkdownHelpDoc[] = [
       'AI stack, credential namespace, permissions boundary, Bedrock flag, usage records and the storage decision.',
     load: () => import('../../../../../docs/architecture/adr/0036-ai-infrastructure-foundation.md?raw'),
   },
+  {
+    path: 'ai/project-manager',
+    file: 'ai/project-manager.md',
+    label: 'AI Project Manager',
+    title: 'AI Project Manager (v0.6)',
+    description:
+      'Advisory status, portfolio, prioritization, requirements, planning, risk and report analyses; opt-in scheduled reports.',
+    load: () => import('../../../../../docs/ai/project-manager.md?raw'),
+  },
 ];
 
 function routes(docs: MarkdownHelpDoc[], prefix = ''): Record<string, string> {

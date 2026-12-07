@@ -44,11 +44,13 @@ export function createAiPmApi(client: ApiClient | null | undefined): AiPmApi {
           body: { feature, input, ...(projectId ? { project_id: projectId } : {}) },
         })
       ).data,
-    getRun: async (runId, signal) => (await client.request<AiRun>(`/v1/ai/runs/${enc(runId)}`, { signal })).data,
+    getRun: async (runId, signal) =>
+      (await client.request<AiRun>(`/v1/ai/runs/${enc(runId)}`, { signal })).data,
     listRuns: (query, signal) => client.request<{ items: AiRun[] }>('/v1/ai/runs', { query, signal }),
     getReportSchedule: async (signal) =>
       (await client.request<ReportSchedule>('/v1/ai/pm/report-schedule', { signal })).data,
     putReportSchedule: async (update) =>
-      (await client.request<ReportSchedule>('/v1/ai/pm/report-schedule', { method: 'PUT', body: update })).data,
+      (await client.request<ReportSchedule>('/v1/ai/pm/report-schedule', { method: 'PUT', body: update }))
+        .data,
   };
 }

@@ -121,7 +121,12 @@ def on_result(outcome: RunOutcome) -> dict[str, Any]:
     for entry in outcome.output.get("ranked") or []:
         task_id = str(entry.get("task_id") or "")
         ref = f"task:{task_id}"
-        if not project_id or task_id in seen or ref not in outcome.refs or ref not in (entry.get("evidence_refs") or []):
+        if (
+            not project_id
+            or task_id in seen
+            or ref not in outcome.refs
+            or ref not in (entry.get("evidence_refs") or [])
+        ):
             skipped += 1
             continue
         seen.add(task_id)
@@ -140,12 +145,11 @@ def on_result(outcome: RunOutcome) -> dict[str, Any]:
                 "title": f"Change priority of {label} from {current or 'unset'} to {target}",
                 "summary": str(entry.get("reasoning") or "")[:2000],
                 "action": {
-                    "type": "change_task_priority",
+                    "type": "set_priority",  # executors.py ("priority_change", "set_priority")
                     "params": {
-                        "project_id": project_id,
+                        "priority": target,
                         "task_id": task_id,
                         "from_priority": current,
-                        "to_priority": target,
                         "classification": entry.get("classification"),
                         "rank": entry.get("rank"),
                     },

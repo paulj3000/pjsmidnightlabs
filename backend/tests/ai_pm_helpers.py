@@ -79,7 +79,12 @@ def create_defect(project, sub="user-a", **fields):
 
 def depend(project, task_id, prerequisite_id, sub="user-a"):
     status, data = work(
-        "POST", "/tasks/{taskId}/dependencies", project, sub, params={"taskId": task_id}, body={"task_id": prerequisite_id}
+        "POST",
+        "/tasks/{taskId}/dependencies",
+        project,
+        sub,
+        params={"taskId": task_id},
+        body={"task_id": prerequisite_id},
     )
     assert status in (200, 201), data
 

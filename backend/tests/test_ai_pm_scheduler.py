@@ -7,7 +7,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 import pytest
-from ai_pm_helpers import call, pm_env, recs  # noqa: F401 - fixtures
+from ai_pm_helpers import call
 
 from ai_api import pm_scheduler, worker
 from ai_engine import runs
@@ -87,7 +87,11 @@ def test_ai_platform_flag_off_disables_scheduling(sched_env, monkeypatch):
 
 def test_validation_and_foreign_projects(sched_env):
     status, data = enable(sched_env, hour=24, timezone="Mars/Olympus", entries=[{"report_type": "x"}])
-    assert status == 422 and {d["field"] for d in data["error"]["details"]} >= {"hour", "timezone", "entries[0].report_type"}
+    assert status == 422 and {d["field"] for d in data["error"]["details"]} >= {
+        "hour",
+        "timezone",
+        "entries[0].report_type",
+    }
     status, data = enable(
         sched_env, entries=[{"report_type": "weekly_qa", "project_id": sched_env["other_project"], "cadence": "weekly"}]
     )
@@ -95,7 +99,8 @@ def test_validation_and_foreign_projects(sched_env):
     status, data = enable(sched_env, entries=[])
     assert status == 422  # enabling needs at least one report
     status, data = enable(
-        sched_env, entries=[{"report_type": "cross_project_executive", "project_id": sched_env["project_id"], "cadence": "daily"}]
+        sched_env,
+        entries=[{"report_type": "cross_project_executive", "project_id": sched_env["project_id"], "cadence": "daily"}],
     )
     assert status == 422
     status, data = call("PUT /v1/ai/pm/report-schedule", body={"enabled": False, "surprise": 1})

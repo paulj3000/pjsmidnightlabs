@@ -15,7 +15,11 @@ export function RiskList({ o }: { o: RisksOutput }) {
       <PlainText>{o.summary}</PlainText>
       <label className="flex max-w-xs flex-col gap-1 text-[0.85rem]">
         Severity
-        <select aria-label="Filter by severity" value={severity} onChange={(e) => setSeverity(e.target.value)}>
+        <select
+          aria-label="Filter by severity"
+          value={severity}
+          onChange={(e) => setSeverity(e.target.value)}
+        >
           <option value="">All severities</option>
           {SEVERITIES.map((s) => (
             <option key={s} value={s}>
@@ -42,7 +46,9 @@ export function RiskList({ o }: { o: RisksOutput }) {
               </div>
             )}
             {r.affected_task_ids.length > 0 && (
-              <div className="text-[0.75rem] text-muted">Affected tasks: {r.affected_task_ids.join(', ')}</div>
+              <div className="text-[0.75rem] text-muted">
+                Affected tasks: {r.affected_task_ids.join(', ')}
+              </div>
             )}
             <Evidence refs={r.evidence_refs} />
           </li>

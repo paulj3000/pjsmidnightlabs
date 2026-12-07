@@ -101,11 +101,11 @@ def budget_block(account_id: str, feature: str, project_id: str | None) -> str |
     if empty(status["account"]):
         return "budget_exhausted"
     for view in status.get("scoped") or []:
-        if (view["scope"] == "feature" and view["owner"] == feature) or (
+        applies = (view["scope"] == "feature" and view["owner"] == feature) or (
             view["scope"] == "project" and project_id and view["owner"] == project_id
-        ):
-            if empty(view):
-                return "budget_exhausted"
+        )
+        if applies and empty(view):
+            return "budget_exhausted"
     return None
 
 
@@ -125,7 +125,8 @@ def run_account(account_id: str, tick: Tick) -> None:
     if not item or not item.get("enabled"):
         return
     sched = schedule.stored(account_id)
-    blocked: str | None | bool = False  # computed once per account, only when something is due
+    checked = False  # the account's settings are read once per account, only when something is due
+    blocked: str | None = None
     for entry in sched["entries"]:
         if tick.enqueued >= MAX_RUNS_PER_TICK:
             tick.retry_later += 1
@@ -140,8 +141,8 @@ def run_account(account_id: str, tick: Tick) -> None:
         feature, run_input = schedule.feature_for(entry["report_type"])
         if not schedule.claim(account_id, period, entry, feature):
             continue  # already handled in this period
-        if blocked is False:
-            blocked = account_block(account_id)
+        if not checked:
+            blocked, checked = account_block(account_id), True
         reason = blocked or budget_block(account_id, feature, entry.get("project_id"))
         if reason:
             schedule.record(account_id, period, entry, "skipped", reason)

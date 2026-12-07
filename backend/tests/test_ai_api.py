@@ -165,6 +165,20 @@ def test_route_table_is_explicit(aws):
         "DELETE /v1/ai/projects/{projectId}/knowledge/{docId}",
         "GET /v1/ai/pm/report-schedule",
         "PUT /v1/ai/pm/report-schedule",
+        # v0.6 PML03: Recommendation Center, operating policy, Command Center
+        "GET /v1/ai/recommendations",
+        "GET /v1/ai/recommendations/{recommendationId}",
+        "POST /v1/ai/recommendations/{recommendationId}/approve",
+        "POST /v1/ai/recommendations/{recommendationId}/reject",
+        "POST /v1/ai/recommendations/{recommendationId}/apply",
+        "POST /v1/ai/recommendations/{recommendationId}/dismiss",
+        "POST /v1/ai/recommendations/{recommendationId}/expire",
+        "GET /v1/ai/policy",
+        "PUT /v1/ai/policy",
+        "POST /v1/ai/command",
+        "GET /v1/ai/conversations",
+        "GET /v1/ai/conversations/{conversationId}",
+        "DELETE /v1/ai/conversations/{conversationId}",
     }
     assert all("ANY" not in key and "proxy+" not in key for key in ai_handler.ROUTES)
     assert ai_handler.ROUTES["GET /v1/ai/health"].authenticated is False

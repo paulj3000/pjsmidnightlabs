@@ -25,7 +25,9 @@ export function RankedBacklog({ o, proposed }: { o: PrioritizationOutput; propos
             <div className="flex flex-wrap items-baseline gap-2">
               <code>{r.task_id}</code>
               <strong>{labelize(r.classification)}</strong>
-              <span className="text-[0.8rem] text-muted">Recommended priority: {labelize(r.recommended_priority)}</span>
+              <span className="text-[0.8rem] text-muted">
+                Recommended priority: {labelize(r.recommended_priority)}
+              </span>
             </div>
             <PlainText>{r.reasoning}</PlainText>
             {r.factors.length > 0 && (
@@ -63,7 +65,12 @@ export default function Prioritization() {
         >
           <label className="flex flex-col gap-1 text-[0.85rem]">
             Your priorities (optional)
-            <textarea rows={3} maxLength={1500} value={priorities} onChange={(e) => setPriorities(e.target.value)} />
+            <textarea
+              rows={3}
+              maxLength={1500}
+              value={priorities}
+              onChange={(e) => setPriorities(e.target.value)}
+            />
           </label>
           <SubmitButton disabled={disabled} busy={busy} label="Prioritize backlog" />
         </form>

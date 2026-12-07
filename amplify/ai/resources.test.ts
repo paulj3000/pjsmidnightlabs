@@ -138,7 +138,7 @@ describe('AiResources (production, defaults)', () => {
     // Every account-scoped route is behind the JWT authorizer; only the data-free liveness probe is public.
     expect(authOf['GET /v1/ai/health']).toBe('NONE');
     for (const [key, type] of Object.entries(authOf)) if (key !== 'GET /v1/ai/health') expect(type, key).toBe('JWT');
-    expect(routes).toHaveLength(26);
+    expect(routes).toHaveLength(39); // v0.5.2 + v0.6 engine (24) + PML03 recommendations/policy/command (13) + PML02 report schedule (2)
     expect(routes.some((r) => /ANY|proxy\+/.test(r.RouteKey))).toBe(false);
     for (const r of routes.filter((x) => x.AuthorizationType === 'JWT')) expect(r.AuthorizerId).toBeDefined();
   });
@@ -226,7 +226,8 @@ describe('AiResources (production, defaults)', () => {
       ['dynamodb:DeleteItem', 'dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:Query', 'dynamodb:UpdateItem'].sort(),
     );
     expect(tableActions('AiApiFunction', 'AccountsTable')).toEqual(['dynamodb:GetItem']);
-    expect(tableActions('AiApiFunction', 'AgentsTable')).toEqual([]);
+    // v0.6 Recommendation Center: approved agent assignments re-check the reporting agent (GetItem by account).
+    expect(tableActions('AiApiFunction', 'AgentsTable')).toEqual(['dynamodb:GetItem']);
     expect(tableActions('AiWorkerFunction', 'PlatformTable')).toEqual(
       [
         'dynamodb:BatchGetItem',
@@ -337,6 +338,7 @@ describe('AiResources (production, defaults)', () => {
     expect(Object.keys(api).sort()).toEqual(
       [
         'ACCOUNTS_TABLE',
+        'AGENTS_TABLE',
         'COGNITO_CLIENT_ID',
         'COGNITO_ISSUER',
         'PLATFORM_TABLE',

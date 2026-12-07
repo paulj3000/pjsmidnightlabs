@@ -32,6 +32,8 @@ const DocsHome = lazy(() => import('./pages/public/docs/DocsHome'));
 const DocsIntegration = lazy(() => import('./pages/public/docs/Integration'));
 const GitHubIntegration = lazy(() => import('./pages/public/docs/GitHubIntegration'));
 const Notifications = lazy(() => import('./pages/app/Notifications'));
+// v0.6 AI Project Manager (PML02). Registered here rather than in MODULES so it adds no navigation entry (PML03 owns the AI nav).
+const AiPm = lazy(() => import('./pages/app/ai/pm/AiPm'));
 // Quality Assurance help pages: one lazy chunk per document, all rendered by the generic MarkdownDoc.
 const QA_DOC_PAGES = QA_DOCS.map((doc) => ({
   path: doc.path,
@@ -86,6 +88,7 @@ export function AppRoutes({ api }: { api?: PmlApi }) {
               m.routes.map(({ path, element: Page }) => <Route key={path} path={path} element={<Page />} />),
             )}
             <Route path="notifications" element={<Notifications />} />
+            <Route path="ai/pm/*" element={<AiPm />} />
           </Route>
         </Route>
         <Route element={<PublicLayout />}>

@@ -76,7 +76,12 @@ export default function Portfolio() {
         >
           <label className="flex flex-col gap-1 text-[0.85rem]">
             Objectives and project priorities (optional)
-            <textarea rows={3} maxLength={1500} value={objectives} onChange={(e) => setObjectives(e.target.value)} />
+            <textarea
+              rows={3}
+              maxLength={1500}
+              value={objectives}
+              onChange={(e) => setObjectives(e.target.value)}
+            />
           </label>
           <SubmitButton disabled={disabled} busy={busy} label="Review portfolio" />
         </form>

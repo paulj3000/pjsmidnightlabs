@@ -16,7 +16,11 @@ export function GeneratedRequirements({ o }: { o: RequirementsOutput }) {
       </p>
       <ul className="m-0 flex list-none flex-col gap-2 p-0">
         {o.requirements.map((r) => (
-          <li key={r.key} className="rounded-control border border-line p-2" data-testid="generated-requirement">
+          <li
+            key={r.key}
+            className="rounded-control border border-line p-2"
+            data-testid="generated-requirement"
+          >
             <div className="flex flex-wrap items-baseline gap-2">
               <code>{r.key}</code>
               <strong className="wrap-anywhere">{r.title}</strong>

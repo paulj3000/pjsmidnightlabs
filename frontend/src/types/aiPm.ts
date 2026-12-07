@@ -22,7 +22,7 @@ export interface AiProvenance {
   truncated?: boolean;
 }
 
-export interface AiRun<O = Record<string, unknown>> {
+export interface AiRun<O = unknown> {
   run_id: string;
   feature: string;
   project_id?: string | null;
@@ -77,7 +77,12 @@ export interface StatusOutput {
   integration_risks: Finding[];
   security_concerns: Finding[];
   agent_utilization: string;
-  recommended_next_actions: { action: string; rationale: string; priority: string; evidence_refs: string[] }[];
+  recommended_next_actions: {
+    action: string;
+    rationale: string;
+    priority: string;
+    evidence_refs: string[];
+  }[];
   missing_evidence: string[];
   release_readiness: { verdict: string; rationale: string; evidence_refs: string[] };
   limitations?: string | null;

@@ -60,8 +60,7 @@ OUTPUT = pm.obj(
 PROMPT = PromptTemplate(
     template_id=NAME,
     version="1",
-    system=pm.SYSTEM_BASE
-    + " For this feature you write a project status report. A release readiness verdict of "
+    system=pm.SYSTEM_BASE + " For this feature you write a project status report. A release readiness verdict of "
     "'ready_for_owner_review' still requires the owner's own verification; you never declare production readiness.",
     task=(
         "Assess the delivery status of the project in the data blocks and fill every field of the output schema: "
@@ -85,7 +84,9 @@ def simulate(sim: SimulationInput) -> dict[str, Any]:
     defects = pm.refs_of(refs, "defect:")
     metrics = pm.refs_of(refs, "metric:")
     milestones = pm.refs_of(refs, "milestone:")
-    blockers = [_finding("Open defects", f"{len(defects)} open defect(s) in the data.", "high", defects)] if defects else []
+    blockers = (
+        [_finding("Open defects", f"{len(defects)} open defect(s) in the data.", "high", defects)] if defects else []
+    )
     outstanding = [_finding("Open work", f"{len(tasks)} task(s) reviewed.", "info", tasks)] if tasks else []
     actions = []
     if defects:

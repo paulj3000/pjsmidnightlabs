@@ -12,7 +12,8 @@ export function PlanView({ o }: { o: PlanOutput }) {
       <PlainText>{o.summary}</PlainText>
       <p className="m-0 text-[0.85rem]">
         Planned tasks are proposed, not created. Preview and approve them in the{' '}
-        <Link to="/ai/recommendations">Recommendation Center</Link>; re-applying a plan never duplicates tasks.
+        <Link to="/ai/recommendations">Recommendation Center</Link>; re-applying a plan never duplicates
+        tasks.
       </p>
       <Section title="Confirmed requirements">
         <Evidence refs={o.confirmed_requirements.evidence_refs} />

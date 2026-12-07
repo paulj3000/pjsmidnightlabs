@@ -144,9 +144,11 @@ def due_period(schedule: dict[str, Any], cadence: str, at: datetime) -> str | No
 
 
 def _load(account_id: str) -> dict[str, Any] | None:
-    item = db.platform_table().get_item(
-        Key={"pk": partition(account_id), "sk": SCHEDULE_SK}, ConsistentRead=True
-    ).get("Item")
+    item = (
+        db.platform_table()
+        .get_item(Key={"pk": partition(account_id), "sk": SCHEDULE_SK}, ConsistentRead=True)
+        .get("Item")
+    )
     if item and item.get("account_id") != account_id:
         return None
     return item

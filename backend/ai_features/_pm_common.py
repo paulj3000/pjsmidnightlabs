@@ -270,6 +270,16 @@ def _store():
     return recommendations
 
 
+def _drop_none(value: Any) -> Any:
+    """Recursively drop None values. The store persists items without None (DynamoDB), and its approval hash is
+    recomputed from the stored item, so a None in ``action``/``targets`` would make the recommendation unapprovable."""
+    if isinstance(value, dict):
+        return {k: _drop_none(v) for k, v in value.items() if v is not None}
+    if isinstance(value, list):
+        return [_drop_none(v) for v in value]
+    return value
+
+
 def propose(
     outcome: RunOutcome,
     *,
@@ -293,8 +303,8 @@ def propose(
         kind=kind,
         title=title[:200],
         summary=summary[:2000],
-        action=action,
-        targets=targets,
+        action=_drop_none(action),
+        targets=_drop_none(targets),
         evidence=[{"ref": r} for r in evidence if r in allowed_evidence][:10],
         risks=[str(r)[:400] for r in (risks or [])][:10],
         costs=None,
@@ -304,6 +314,8 @@ def propose(
         source_run_id=outcome.run_id,
         feature=outcome.feature,
         status="proposed",
+        # The run record is finalised after on_result, so the store cannot derive this from source_run_id yet.
+        simulated=bool(outcome.simulated),
     )
     if isinstance(rec, dict):
         return rec.get("recommendation_id") or rec.get("rec_id") or rec.get("id")

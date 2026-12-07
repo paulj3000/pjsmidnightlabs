@@ -11,7 +11,8 @@ export function StatusReport({ o }: { o: StatusOutput }) {
       <div className="flex flex-wrap items-baseline gap-2">
         <strong>Health: {labelize(o.health)}</strong>
         <span className="text-muted">
-          Release readiness: {labelize(o.release_readiness?.verdict ?? 'unknown')} (owner verification required)
+          Release readiness: {labelize(o.release_readiness?.verdict ?? 'unknown')} (owner verification
+          required)
         </span>
       </div>
       <Section title="Executive summary">
