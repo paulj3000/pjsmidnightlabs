@@ -2,6 +2,7 @@ import { Link } from 'react-router';
 import { useDocumentTitle } from '../../../hooks/useDocumentTitle';
 import { QA_DOCS } from './qaDocs';
 import {
+  AI_DOCS,
   INTEGRATION_DOCS,
   ORCHESTRATOR_DOCS,
   PLATFORM_DOCS,
@@ -82,6 +83,12 @@ export default function DocsHome() {
         heading="Remote orchestration"
         intro="Run approved development jobs with AI coding agents on your own Linux, WSL or EC2 hosts through the outbound-only Orchestrator. Everything is off by default."
         docs={ORCHESTRATOR_DOCS}
+      />
+      <DocSection
+        id="docs-ai-heading"
+        heading="AI"
+        intro="Optional AI analyses (off and advisory by default): the Command Center, the Recommendation Center, operating modes and agent coordination. AI only proposes; people decide."
+        docs={AI_DOCS}
       />
       <DocSection
         id="docs-operations-heading"

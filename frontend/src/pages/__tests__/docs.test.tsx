@@ -9,6 +9,8 @@ import { parseBlocks, slugify } from '../../utils/markdown';
 import { fakeApi, renderApp, signedInMockAuth } from '../../test/utils';
 import { QA_DOCS } from '../public/docs/qaDocs';
 import {
+  AI_DOCS,
+  AI_DOC_LINKS,
   INTEGRATION_DOCS,
   INTEGRATION_DOC_LINKS,
   ORCHESTRATOR_DOCS,
@@ -427,5 +429,52 @@ describe('Modular infrastructure documentation (v0.5.2)', () => {
     expect(PLATFORM_DOC_LINKS['../../qa/v0.5.2-owner-qa.md']).toBe('/docs/operations/owner-qa-v0.5.2');
     expect(PLATFORM_DOC_LINKS['../operations/csp-enforcement.md']).toBe('/docs/operations/csp-enforcement');
     expect(PLATFORM_DOC_LINKS['v0.5.1-owner-qa.md']).toBe('/docs/operations/owner-qa-v0.5.1');
+  });
+});
+
+describe('AI documentation (v0.6)', () => {
+  it.each(AI_DOCS.map((d) => [`/docs/${d.path}`, d.title]))('renders %s', async (path, title) => {
+    renderApp(path, { auth: createMockAuth() });
+    expect(await screen.findByRole('heading', { level: 1, name: title })).toBeInTheDocument();
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(screen.getAllByRole('heading', { level: 2 }).length).toBeGreaterThan(1);
+  });
+
+  it('lists the AI guides on the docs home and in the side navigation, with unique paths and labels', async () => {
+    const user = userEvent.setup();
+    renderApp('/docs', { auth: createMockAuth() });
+    const section = await screen.findByRole('region', { name: 'AI' });
+    expect(within(section).getAllByRole('link')).toHaveLength(AI_DOCS.length);
+    const nav = screen.getByRole('navigation', { name: 'Documentation' });
+    await user.click(within(nav).getByRole('link', { name: 'AI recommendations' }));
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'AI Recommendation Center' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { level: 2, name: 'Executor support matrix (v0.6)' }),
+    ).toBeInTheDocument();
+    const docs = [
+      ...QA_DOCS,
+      ...TASK_DOCS,
+      ...INTEGRATION_DOCS,
+      ...ORCHESTRATOR_DOCS,
+      ...PLATFORM_DOCS,
+      ...AI_DOCS,
+    ];
+    expect(new Set(docs.map((d) => d.path)).size).toBe(docs.length);
+    expect(new Set(docs.map((d) => d.label)).size).toBe(docs.length);
+  });
+
+  it('maps links between the AI guides', () => {
+    expect(AI_DOC_LINKS['operating-modes.md']).toBe('/docs/ai/operating-modes');
+    expect(AI_DOC_LINKS['recommendations.md']).toBe('/docs/ai/recommendations');
+    expect(AI_DOC_LINKS['command-center.md']).toBe('/docs/ai/command-center');
+    expect(AI_DOC_LINKS['../orchestrator/overview.md']).toBe('/docs/orchestrator');
+  });
+
+  it('states that AI never executes anything and that prompts are data', async () => {
+    renderApp('/docs/ai/agent-coordination', { auth: createMockAuth() });
+    await screen.findByRole('heading', { level: 1, name: 'AI agent coordination' });
+    expect(screen.getAllByText(/never executed by the platform/).length).toBeGreaterThan(0);
   });
 });

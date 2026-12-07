@@ -3,6 +3,8 @@ import { Navigate, Route, Routes } from 'react-router';
 import { DocsLayout } from './pages/public/docs/DocsLayout';
 import { QA_DOCS } from './pages/public/docs/qaDocs';
 import {
+  AI_DOCS,
+  AI_DOC_LINKS,
   INTEGRATION_DOCS,
   INTEGRATION_DOC_LINKS,
   ORCHESTRATOR_DOCS,
@@ -37,12 +39,13 @@ const QA_DOC_PAGES = QA_DOCS.map((doc) => ({
   path: doc.path,
   Page: lazy(() => import('./pages/public/docs/QaDocPage').then((m) => m.loadQaDocPage(doc))),
 }));
-// Task Manager, Integrations (v0.4), Remote orchestration (v0.5) and Operations (v0.5.1) help pages, rendered the same way.
+// Task Manager, Integrations (v0.4), Remote orchestration (v0.5), Operations (v0.5.1) and AI (v0.6) help pages, rendered the same way.
 const WORK_DOC_PAGES = [
   ...TASK_DOCS.map((doc) => ({ doc, links: TASK_DOC_LINKS })),
   ...INTEGRATION_DOCS.map((doc) => ({ doc, links: INTEGRATION_DOC_LINKS })),
   ...ORCHESTRATOR_DOCS.map((doc) => ({ doc, links: ORCHESTRATOR_DOC_LINKS })),
   ...PLATFORM_DOCS.map((doc) => ({ doc, links: PLATFORM_DOC_LINKS })),
+  ...AI_DOCS.map((doc) => ({ doc, links: AI_DOC_LINKS })),
 ].map(({ doc, links }) => ({
   path: doc.path,
   Page: lazy(() => import('./pages/public/docs/WorkDocPage').then((m) => m.loadWorkDocPage(doc, links))),

@@ -25,7 +25,7 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: `${python} ../scripts/local_api.py --port 8787`,
+      command: `${python} ../scripts/local_api.py --port 8787 --ai`,
       url: 'http://127.0.0.1:8787/v1/agents',
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,

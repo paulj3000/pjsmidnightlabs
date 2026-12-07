@@ -5148,6 +5148,270 @@ paths:
         '200': { $ref: '#/components/responses/AiObject' }
         '404': { $ref: '#/components/responses/Error' }
 
+  /v1/ai/recommendations:
+    servers:
+      - url: https://{aiApiId}.execute-api.{region}.amazonaws.com
+        description: AI API (separate HTTP API in the ai stack; URL published as services.ai_api_url)
+        variables:
+          aiApiId: { default: ai123 }
+          region: { default: us-west-1 }
+    get:
+      tags: [AI]
+      summary: "List AI recommendations (Recommendation Center); cursors are account-bound and carry only an id"
+      parameters:
+        - { name: status, in: query, description: Comma-separated statuses, schema: { type: string } }
+        - { name: kind, in: query, description: Comma-separated kinds, schema: { type: string } }
+        - { name: project_id, in: query, schema: { type: string, pattern: '^prj_[0-9a-z]{26}$' } }
+        - { name: feature, in: query, schema: { type: string, maxLength: 64 } }
+        - { name: source_run_id, in: query, schema: { type: string, pattern: '^airun_[0-9a-z]{26}$' } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100 } }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200':
+          description: Recommendations with the account's operating mode
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { const: true }
+                  data:
+                    type: object
+                    properties:
+                      items: { type: array, items: { $ref: '#/components/schemas/AiRecommendation' } }
+                      mode: { type: string, enum: [advisory, assisted, policy] }
+                  pagination: { type: object }
+        '400': { $ref: '#/components/responses/Error' }
+  /v1/ai/recommendations/{recommendationId}:
+    servers:
+      - url: https://{aiApiId}.execute-api.{region}.amazonaws.com
+        description: AI API (separate HTTP API in the ai stack; URL published as services.ai_api_url)
+        variables:
+          aiApiId: { default: ai123 }
+          region: { default: us-west-1 }
+    get:
+      tags: [AI]
+      summary: "One recommendation with its preview (what changes, affected resources, evidence, required permissions, potential cost, risks, expected outcome, executor support, capabilities)"
+      parameters:
+        - { $ref: '#/components/parameters/AiRecommendationId' }
+      responses:
+        '200': { $ref: '#/components/responses/AiRecommendation' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/ai/recommendations/{recommendationId}/approve:
+    servers:
+      - url: https://{aiApiId}.execute-api.{region}.amazonaws.com
+        description: AI API (separate HTTP API in the ai stack; URL published as services.ai_api_url)
+        variables:
+          aiApiId: { default: ai123 }
+          region: { default: us-west-1 }
+    post:
+      tags: [AI]
+      summary: "Approve: bound to approval_hash; high/irreversible impact needs the confirmation phrase; refused in advisory mode (409 ai_mode_advisory); a changed target supersedes it (409 recommendation_stale)"
+      parameters:
+        - { $ref: '#/components/parameters/AiRecommendationId' }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AiRecommendationApprove' }
+      responses:
+        '200': { $ref: '#/components/responses/AiRecommendation' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/ai/recommendations/{recommendationId}/reject:
+    servers:
+      - url: https://{aiApiId}.execute-api.{region}.amazonaws.com
+        description: AI API (separate HTTP API in the ai stack; URL published as services.ai_api_url)
+        variables:
+          aiApiId: { default: ai123 }
+          region: { default: us-west-1 }
+    post:
+      tags: [AI]
+      summary: "Reject (allowed in every mode)"
+      parameters:
+        - { $ref: '#/components/parameters/AiRecommendationId' }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AiRecommendationReason' }
+      responses:
+        '200': { $ref: '#/components/responses/AiRecommendation' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /v1/ai/recommendations/{recommendationId}/apply:
+    servers:
+      - url: https://{aiApiId}.execute-api.{region}.amazonaws.com
+        description: AI API (separate HTTP API in the ai stack; URL published as services.ai_api_url)
+        variables:
+          aiApiId: { default: ai123 }
+          region: { default: us-west-1 }
+    post:
+      tags: [AI]
+      summary: "Apply an approved recommendation through the platform's existing code paths (re-checks hash and target versions; execution jobs are only created as drafts; external_sync is refused in v0.6)"
+      parameters:
+        - { $ref: '#/components/parameters/AiRecommendationId' }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AiRecommendationApply' }
+      responses:
+        '200': { $ref: '#/components/responses/AiRecommendation' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/ai/recommendations/{recommendationId}/dismiss:
+    servers:
+      - url: https://{aiApiId}.execute-api.{region}.amazonaws.com
+        description: AI API (separate HTTP API in the ai stack; URL published as services.ai_api_url)
+        variables:
+          aiApiId: { default: ai123 }
+          region: { default: us-west-1 }
+    post:
+      tags: [AI]
+      summary: "Dismiss (recorded as dismissed; status rejected)"
+      parameters:
+        - { $ref: '#/components/parameters/AiRecommendationId' }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AiRecommendationReason' }
+      responses:
+        '200': { $ref: '#/components/responses/AiRecommendation' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /v1/ai/recommendations/{recommendationId}/expire:
+    servers:
+      - url: https://{aiApiId}.execute-api.{region}.amazonaws.com
+        description: AI API (separate HTTP API in the ai stack; URL published as services.ai_api_url)
+        variables:
+          aiApiId: { default: ai123 }
+          region: { default: us-west-1 }
+    post:
+      tags: [AI]
+      summary: "Expire an open recommendation"
+      parameters:
+        - { $ref: '#/components/parameters/AiRecommendationId' }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AiRecommendationReason' }
+      responses:
+        '200': { $ref: '#/components/responses/AiRecommendation' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /v1/ai/policy:
+    servers:
+      - url: https://{aiApiId}.execute-api.{region}.amazonaws.com
+        description: AI API (separate HTTP API in the ai stack; URL published as services.ai_api_url)
+        variables:
+          aiApiId: { default: ai123 }
+          region: { default: us-west-1 }
+    get:
+      tags: [AI]
+      summary: "Auto-apply policy (operating mode Policy): enabled rules and the available low-impact rules"
+      responses:
+        '200': { $ref: '#/components/responses/AiObject' }
+    put:
+      tags: [AI]
+      summary: "Set the auto-apply rules (draft_task, internal_report, owner_notification); audited; optimistic version"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [auto_apply]
+              properties:
+                auto_apply: { type: array, items: { type: string, enum: [draft_task, internal_report, owner_notification] } }
+                version: { type: integer }
+      responses:
+        '200': { $ref: '#/components/responses/AiObject' }
+        '400': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/ai/command:
+    servers:
+      - url: https://{aiApiId}.execute-api.{region}.amazonaws.com
+        description: AI API (separate HTTP API in the ai stack; URL published as services.ai_api_url)
+        variables:
+          aiApiId: { default: ai123 }
+          region: { default: us-west-1 }
+    post:
+      tags: [AI]
+      summary: "Command Center: classify a natural-language request and start the matching AI analysis. Never executes anything (executes_actions is always false); unsafe or unknown requests get a refusal."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [message]
+              properties:
+                message: { type: string, minLength: 1, maxLength: 2000 }
+                project_id: { type: string, pattern: '^prj_[0-9a-z]{26}$' }
+                conversation_id: { type: string, pattern: '^aiconv_[0-9a-z]{26}$' }
+                scope: { type: string, enum: [account, project, repository, agent, qa] }
+                feature: { type: string, description: Optional explicit feature; must be registered and allowed }
+                idempotency_key: { type: string, maxLength: 128 }
+      responses:
+        '200': { $ref: '#/components/responses/AiObject' }
+        '202': { $ref: '#/components/responses/AiObject' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/ai/conversations:
+    servers:
+      - url: https://{aiApiId}.execute-api.{region}.amazonaws.com
+        description: AI API (separate HTTP API in the ai stack; URL published as services.ai_api_url)
+        variables:
+          aiApiId: { default: ai123 }
+          region: { default: us-west-1 }
+    get:
+      tags: [AI]
+      summary: "List Command Center conversations (search with q)"
+      parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 200 } }
+        - { name: project_id, in: query, schema: { type: string, pattern: '^prj_[0-9a-z]{26}$' } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100 } }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200': { $ref: '#/components/responses/AiObject' }
+        '400': { $ref: '#/components/responses/Error' }
+  /v1/ai/conversations/{conversationId}:
+    servers:
+      - url: https://{aiApiId}.execute-api.{region}.amazonaws.com
+        description: AI API (separate HTTP API in the ai stack; URL published as services.ai_api_url)
+        variables:
+          aiApiId: { default: ai123 }
+          region: { default: us-west-1 }
+    get:
+      tags: [AI]
+      summary: "One conversation with its messages"
+      parameters:
+        - { $ref: '#/components/parameters/AiConversationId' }
+      responses:
+        '200': { $ref: '#/components/responses/AiObject' }
+        '404': { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [AI]
+      summary: "Delete a conversation and its messages (audited)"
+      parameters:
+        - { $ref: '#/components/parameters/AiConversationId' }
+      responses:
+        '200': { $ref: '#/components/responses/AiObject' }
+        '404': { $ref: '#/components/responses/Error' }
+
 components:
   securitySchemes:
     apiKey:
@@ -5181,6 +5445,16 @@ components:
       in: path
       required: true
       schema: { type: string, pattern: '^airun_[0-9a-z]{26}$' }
+    AiRecommendationId:
+      name: recommendationId
+      in: path
+      required: true
+      schema: { type: string, pattern: '^airec_[0-9a-z]{26}$' }
+    AiConversationId:
+      name: conversationId
+      in: path
+      required: true
+      schema: { type: string, pattern: '^aiconv_[0-9a-z]{26}$' }
     AiDocId:
       name: docId
       in: path
@@ -5293,6 +5567,13 @@ components:
         type: string
         format: date-time
   responses:
+    AiRecommendation:
+      description: AI recommendation
+      content:
+        application/json:
+          schema:
+            type: object
+            properties: { success: { const: true }, data: { $ref: '#/components/schemas/AiRecommendation' } }
     AiObject:
       description: AI API object
       content:
@@ -5824,6 +6105,56 @@ components:
         provenance: { type: array, items: { type: object, additionalProperties: true } }
         error: { type: object, properties: { code: { type: string }, message: { type: string } } }
         idempotent_replay: { type: boolean }
+    AiRecommendation:
+      type: object
+      description: An AI proposal. Text fields are untrusted and must be rendered as plain text.
+      properties:
+        recommendation_id: { type: string, pattern: '^airec_[0-9a-z]{26}$' }
+        kind: { type: string, enum: [task, requirement, priority_change, agent_assignment, execution_job, qa_plan, defect, regression_tests, external_sync, project_status, cancellation, report] }
+        status: { type: string, enum: [draft, proposed, awaiting_approval, approved, rejected, executing, executed, failed, expired, superseded] }
+        title: { type: string }
+        summary: { type: string }
+        action: { type: object, properties: { type: { type: string }, params: { type: object } } }
+        targets: { type: array, items: { type: object, properties: { type: { type: string }, id: { type: string }, version: { type: [integer, 'null'] }, label: { type: [string, 'null'] } } } }
+        evidence: { type: array, items: { type: object, properties: { ref: { type: string }, note: { type: [string, 'null'] } } } }
+        risks: { type: array, items: { type: string } }
+        costs: { type: [object, 'null'] }
+        expected_outcome: { type: [string, 'null'] }
+        impact: { type: string, enum: [low, medium, high, irreversible] }
+        declared_impact: { type: [string, 'null'] }
+        requires_confirmation: { type: boolean }
+        project_id: { type: [string, 'null'] }
+        source_run_id: { type: [string, 'null'] }
+        feature: { type: [string, 'null'] }
+        expires_at: { type: [string, 'null'] }
+        approval_hash: { type: string, description: 'sha256 of kind, action, targets (with versions), scope, impact and limits' }
+        approval: { type: [object, 'null'] }
+        result: { type: [object, 'null'] }
+        error: { type: [object, 'null'] }
+        history: { type: array, items: { type: object } }
+        simulated: { type: boolean }
+        label: { type: [string, 'null'], enum: [Simulated, null] }
+        operation: { type: string, enum: [read_only_analysis, draft_recommendation, awaiting_approval, authorized_platform_change, authorized_execution_job, approved, executing, failed, rejected, expired, superseded] }
+        capabilities: { type: object, properties: { mode: { type: string }, can_approve: { type: boolean }, can_apply: { type: boolean }, reason: { type: [string, 'null'] }, auto_apply_rule: { type: [string, 'null'] } } }
+        preview: { type: object, description: 'Only on GET /v1/ai/recommendations/{recommendationId}' }
+    AiRecommendationApprove:
+      type: object
+      additionalProperties: false
+      required: [approval_hash]
+      properties:
+        approval_hash: { type: string, pattern: '^[0-9a-f]{64}$' }
+        confirmation: { type: string, description: 'Required for high/irreversible impact: APPROVE HIGH-IMPACT ACTION' }
+        note: { type: string, maxLength: 500 }
+    AiRecommendationApply:
+      type: object
+      additionalProperties: false
+      properties:
+        approval_hash: { type: string, pattern: '^[0-9a-f]{64}$' }
+    AiRecommendationReason:
+      type: object
+      additionalProperties: false
+      properties:
+        reason: { type: string, maxLength: 500 }
     AiKnowledgeDoc:
       type: object
       additionalProperties: false

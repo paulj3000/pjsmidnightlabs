@@ -577,6 +577,46 @@ export const PLATFORM_DOCS: MarkdownHelpDoc[] = [
   },
 ];
 
+/** v0.6 AI guides (docs/ai/*.md): Command Center, Recommendation Center, operating modes and agent coordination. */
+export const AI_DOCS: MarkdownHelpDoc[] = [
+  {
+    path: 'ai/command-center',
+    file: 'ai/command-center.md',
+    label: 'AI Command Center',
+    title: 'AI Command Center',
+    description:
+      'Ask about projects, agents and work in plain language; requests are routed to AI analyses and never executed.',
+    load: () => import('../../../../../docs/ai/command-center.md?raw'),
+  },
+  {
+    path: 'ai/recommendations',
+    file: 'ai/recommendations.md',
+    label: 'AI recommendations',
+    title: 'AI Recommendation Center',
+    description:
+      'Preview, approve, apply or reject AI proposals: approval binding, version re-checks and the executor support matrix.',
+    load: () => import('../../../../../docs/ai/recommendations.md?raw'),
+  },
+  {
+    path: 'ai/operating-modes',
+    file: 'ai/operating-modes.md',
+    label: 'AI operating modes',
+    title: 'AI operating modes',
+    description:
+      'Advisory (default), assisted and policy modes, auto-apply rules and what no mode can ever do.',
+    load: () => import('../../../../../docs/ai/operating-modes.md?raw'),
+  },
+  {
+    path: 'ai/agent-coordination',
+    file: 'ai/agent-coordination.md',
+    label: 'AI agent coordination',
+    title: 'AI agent coordination',
+    description:
+      'Agent coordinator, development prompt generator, multi-agent planning and execution monitoring.',
+    load: () => import('../../../../../docs/ai/agent-coordination.md?raw'),
+  },
+];
+
 function routes(docs: MarkdownHelpDoc[], prefix = ''): Record<string, string> {
   return Object.fromEntries(docs.map((d) => [`${prefix}${d.file}`, `/docs/${d.path}`]));
 }
@@ -651,4 +691,14 @@ export const PLATFORM_DOC_LINKS: Record<string, string> = {
       }),
     ),
   ),
+};
+
+/** Links inside docs/ai/*.md (same directory, plus the other guides one level up). */
+export const AI_DOC_LINKS: Record<string, string> = {
+  ...Object.fromEntries(AI_DOCS.map((d) => [d.file.slice('ai/'.length), `/docs/${d.path}`])),
+  ...routes(PLATFORM_DOCS, '../'),
+  ...routes(ORCHESTRATOR_DOCS, '../orchestrator/'),
+  ...routes(TASK_DOCS, '../work/'),
+  ...routes(INTEGRATION_DOCS, '../integrations/'),
+  ...routes(QA_DOCS, '../qa-manager/'),
 };

@@ -15,6 +15,10 @@ budgeted result; they never touch provider code, credentials or prices.
 | Security model, prompt injection, residual risks | [security.md](security.md) |
 | Evaluation (CI simulated, opt-in real runner) | [evaluation.md](evaluation.md) |
 | Infrastructure, IAM and operations | [operations.md](operations.md) |
+| Command Center (natural-language requests routed to analyses) | [command-center.md](command-center.md) |
+| Recommendation Center (preview, approval binding, executors) | [recommendations.md](recommendations.md) |
+| Operating modes (advisory, assisted, policy) | [operating-modes.md](operating-modes.md) |
+| Agent coordination, prompt generator, multi-agent planning, execution monitoring | [agent-coordination.md](agent-coordination.md) |
 
 ## Safe defaults
 
