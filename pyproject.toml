@@ -1,0 +1,31 @@
+[project]
+name = "pjsmidnightlabs-backend"
+version = "2.0.0"
+description = "Pjs Midnight Labs serverless backend (Lambda functions, migration scripts)"
+requires-python = ">=3.12"
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+extend-exclude = ["frontend", "node_modules", ".aws-sam", "legacy"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "SIM", "RUF"]
+ignore = ["S101", "RUF001", "RUF002", "RUF003", "RUF012", "S105", "S106", "B008"]
+
+[tool.ruff.lint.per-file-ignores]
+"backend/tests/**" = ["S", "B017"]
+"tests/**" = ["S"]
+"sdk/python/tests/**" = ["S"]
+"scripts/**" = ["S603", "S607"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["conftest", "test_processor", "shared", "accounts", "api_keys", "authorizer", "ingestion", "processor", "dashboard", "pjsmidnightlabs"]
+
+[tool.pytest.ini_options]
+testpaths = ["backend/tests", "sdk/python/tests", "tests/integration", "scripts/tests"]
+pythonpath = ["backend", "sdk/python/src", "scripts"]
+addopts = "-q"
+markers = [
+  "live_aws: tests that call real AWS resources (skipped unless PML_LIVE_AWS=1)",
+]
