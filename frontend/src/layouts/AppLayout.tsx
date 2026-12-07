@@ -52,11 +52,11 @@ export function AppLayout() {
       <nav
         id="app-sidebar"
         aria-label="Dashboard"
-        className={`fixed inset-y-0 left-0 z-40 w-[min(80vw,240px)] border-r border-line bg-elev px-3 pt-[4.5rem] pb-4 transition-transform duration-200 [grid-area:side] lg:static lg:z-auto lg:w-auto lg:translate-x-0 lg:pt-4 ${
+        className={`fixed inset-y-0 left-0 z-40 w-[min(80vw,240px)] border-r border-line bg-elev px-3 pt-[4.5rem] pb-4 transition-transform max-lg:overflow-y-auto duration-200 [grid-area:side] lg:static lg:z-auto lg:w-auto lg:translate-x-0 lg:pt-4 ${
           menuOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        <ul className="sticky top-[4.5rem] m-0 list-none p-0">
+        <ul className="sticky top-[4.5rem] m-0 list-none p-0 lg:max-h-[calc(100vh-5.5rem)] lg:overflow-y-auto">
           {PRIMARY.map((item) => (
             <li key={item.id}>
               <NavLink
