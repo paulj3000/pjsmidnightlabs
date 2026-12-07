@@ -6,7 +6,7 @@ import boto3
 import pytest
 from botocore.exceptions import ClientError
 
-from conftest import drain_queue, make_account, make_key, report_event, sqs_event
+from backend_helpers import drain_queue, make_account, make_key, report_event, sqs_event
 from ingestion import handler as ingestion
 from processor import handler as processor
 from shared.ids import agent_id_for, ulid

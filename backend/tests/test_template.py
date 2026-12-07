@@ -28,7 +28,7 @@ _Loader.add_multi_constructor("!", _tag)
 
 @pytest.fixture(scope="module")
 def template():
-    return yaml.load(TEMPLATE.read_text(), Loader=_Loader)  # noqa: S506 - SafeLoader subclass
+    return yaml.load(TEMPLATE.read_text(), Loader=_Loader)
 
 
 def resources(template, rtype):

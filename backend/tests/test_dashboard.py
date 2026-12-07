@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from conftest import api_event, body, drain_queue, report_event, sqs_event
+from backend_helpers import api_event, body, drain_queue, report_event, sqs_event
 from dashboard import handler as dashboard
 from ingestion import handler as ingestion
 from processor import handler as processor

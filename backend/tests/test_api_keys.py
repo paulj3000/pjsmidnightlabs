@@ -7,7 +7,7 @@ import pytest
 from api_keys.keys import hash_key
 from api_keys.service import create_key, list_keys, revoke_key, rotate_key
 from authorizer.api_key import authenticate
-from conftest import make_account, make_key
+from backend_helpers import make_account, make_key
 from shared.errors import ApiError
 from shared.timeutil import iso, now
 

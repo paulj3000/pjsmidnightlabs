@@ -7,7 +7,7 @@ import pytest
 from botocore.exceptions import ClientError
 
 from api_keys.service import revoke_key
-from conftest import body, make_account, make_key, report_event
+from backend_helpers import body, make_account, make_key, report_event
 from ingestion import handler as ingestion
 
 
