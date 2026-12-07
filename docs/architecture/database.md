@@ -47,7 +47,8 @@ legacy_s3_key, expires_at (only when `MessageRetentionDays > 0`).
 One single table for projects, GitHub data, executions, hosts, activity and audit
 ([ADR-0013](adr/0013-platform-single-table.md)). Key layout: `backend/shared/platform_keys.py`. Every customer item
 lives in a partition that starts with `ACCT#<account_id>` and also carries `account_id`, which readers re-check
-(defence in depth). Number-like sort keys are zero-padded so they sort numerically.
+(defence in depth). Number-like sort keys are zero-padded so they sort numerically. Entity attributes:
+[entities.md](entities.md).
 
 | `pk` | `sk` | Entity | Expiry (`expires_at`) |
 | --- | --- | --- | --- |

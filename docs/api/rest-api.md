@@ -113,8 +113,9 @@ data), `derived` (open PR found through the reported branch), `not_found`, `not_
 Warning object: `{code, severity (error|warning|info|debug), message, agent_id?, repo_id?, pr_number?, branch?, url?}`.
 Codes: `heartbeat_lost`, `agent_blocked`, `agent_failed`, `insufficient_information`, `repository_not_connected`,
 `completed_without_push`, `status_inconsistent`, `pr_checks_failing`, `pr_merge_conflicts`, `pr_awaiting_review`,
-`pr_changes_requested`, `branch_inactive`. The overview and project overview drop `debug` warnings and de-duplicate per
-subject; the agent correlation endpoint returns them unfiltered.
+`pr_changes_requested`, `branch_inactive`. The overview, project overview and agent correlation endpoints drop `debug`
+warnings and de-duplicate per subject. Agent pull-request warnings use the thresholds of the agent's project (its
+reported `project_id`, else the first related project), falling back to the account defaults.
 
 ### Projects (v0.2)
 

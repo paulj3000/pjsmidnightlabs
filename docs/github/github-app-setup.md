@@ -129,7 +129,8 @@ The secret is a JSON object. Keys read by `backend/github/config.py`:
 * `webhook_secret` must be at least 16 characters, otherwise webhooks are disabled (`webhooks_enabled: false`, the
   webhook endpoint answers 503).
 * `state_secret` (optional, recommended) signs the OAuth `state`. When absent, the `webhook_secret` (or, failing that,
-  the `client_secret`) is used, which means rotating the webhook secret also invalidates in-progress connections.
+  the `client_secret`) is not used directly: a separate signing key is derived from it (HMAC with a fixed label), so
+  no key serves two purposes. Rotating the webhook secret still invalidates in-progress connections in that case.
 
 Merge the values into the existing secret without putting them in shell history or on disk longer than needed:
 
@@ -151,7 +152,9 @@ rm -rf "$WORK"; unset CLIENT_SECRET
 Then delete the downloaded `.pem` (GitHub keeps only the public part; generate a new key if you ever need one).
 
 Lambdas cache the secret for **5 minutes** per execution environment, so changes take up to 5 minutes to apply. A
-failed Secrets Manager read is also cached for 5 minutes (treated as "not configured").
+failed Secrets Manager read is treated as "not configured" and retried after about 30 seconds. A `private_key` that
+does not parse is reported as unusable: `GET /v1/github` returns `configured: false` with a `setup_hint` naming
+`private_key`, and connect links are not offered.
 
 ## 4. Verify
 

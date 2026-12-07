@@ -22,10 +22,13 @@ ACCT#<a>#REPO#<repo_id>                    PR#<number:010d>                     
 ACCT#<a>#REPO#<repo_id>                    ISSUE#<number:010d>                   GitHubIssue
 ACCT#<a>#REPO#<repo_id>                    WORKFLOW#<id>                         GitHub Actions workflow
 ACCT#<a>#REPO#<repo_id>                    RUN#<id:020d>                         GitHubWorkflowRun
-ACCT#<a>#REPO#<repo_id>                    CHECK#<id:020d> / SUITE#<id:020d>     GitHubCheck (run / suite)
+ACCT#<a>#REPO#<repo_id>                    CHECK#<sha>#<id:020d>                 GitHubCheck run (by head SHA)
+ACCT#<a>#REPO#<repo_id>                    SUITE#<sha>#<id:020d>                 GitHubCheck suite (by head SHA)
+ACCT#<a>#REPO#<repo_id>                    REVIEW#<pr:010d>#<login>              latest review per reviewer
 ACCT#<a>#REPO#<repo_id>                    RELEASE#<id:020d> / TAG#<name>        GitHubRelease / tag
 ACCT#<a>#REPO#<repo_id>                    CONTRIB#<login>                       contributor
 ACCT#<a>#ACTIVITY                          EVT#<ulid>                            ActivityEvent
+ACCT#<a>#ACTIVITY                          DEDUPE#<hash>                         activity de-duplication guard (TTL)
 ACCT#<a>#AUDIT                             EVT#<ulid>                            AuditEvent
 GHINST#<installation_id>                   OWNER                                 installation -> account (unique)
 GHDELIVERY#<delivery_id>                   DELIVERY                              processed webhook delivery (TTL)

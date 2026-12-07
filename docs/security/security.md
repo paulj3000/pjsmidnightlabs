@@ -51,8 +51,8 @@ rate limits/quotas, deletion protection/PITR in prod, alarms on errors and DLQ.
 | Local fake config (`GITHUB_APP_CONFIG`) | Honoured only when `PML_ENVIRONMENT` is `local`/`test`; non-HTTPS GitHub URLs are refused outside local |
 
 ### Connect flow
-* The `state` in the install/authorize URL is HMAC-SHA-256 signed (`state_secret`, falling back to the webhook
-  secret), bound to the caller's account id, carries a random nonce and expires after 30 minutes; it is checked with
+* The `state` in the install/authorize URL is HMAC-SHA-256 signed (`state_secret`, or a key derived from the
+  webhook secret with a fixed label, so the webhook key itself is never reused), bound to the caller's account id, carries a random nonce and expires after 30 minutes; it is checked with
   a constant-time compare and rejected for any other account (`403 invalid_state`).
 * An installation is claimed only if GitHub lists it for the authorizing user (`GET /user/installations`) and it
   belongs to this App, so guessing an installation id does not help.

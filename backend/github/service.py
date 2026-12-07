@@ -1,6 +1,6 @@
 """GitHub Manager (dashboard side): installations, repository selection, refresh and read models.
 
-Connecting an installation (ADR-0012):
+Connecting an installation (ADR-0011):
 
 1. The dashboard asks ``GET /v1/github`` for an install/authorize URL. It
    carries a ``state`` value HMAC-signed with a server secret and bound to the
@@ -170,6 +170,13 @@ def github_status(account_id: str) -> dict[str, Any]:
         )
         result["authorize_url"] = f"{settings.github_web_url}/login/oauth/authorize?" + urllib.parse.urlencode(
             {"client_id": config.client_id, "state": state}
+        )
+    elif config.invalid:
+        result["setup_hint"] = (
+            "The GitHub App credentials are stored but not usable ("
+            + ", ".join(config.invalid)
+            + "). The platform owner must store a valid PEM private key for the App "
+            "(see docs/github/github-app-setup.md)."
         )
     else:
         result["setup_hint"] = (

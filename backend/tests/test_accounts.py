@@ -98,3 +98,18 @@ def test_update_account_rejects_privileged_or_invalid_fields(aws, payload):
     with pytest.raises(ApiError) as exc:
         update_account(acct["account_id"], payload)
     assert exc.value.status == 422
+
+
+def test_heartbeat_offline_threshold_must_not_be_below_warning(aws):
+    acct = provision_account("sub-hb")
+    aid = acct["account_id"]
+    both = {"heartbeat_warning_minutes": 20, "heartbeat_offline_minutes": 10}
+    with pytest.raises(ApiError) as exc:
+        update_account(aid, {"preferences": both})
+    assert exc.value.status == 422
+    # Only one value given: checked against the stored (default 15) offline threshold.
+    with pytest.raises(ApiError):
+        update_account(aid, {"preferences": {"heartbeat_warning_minutes": 30}})
+    ok = update_account(aid, {"preferences": {"heartbeat_warning_minutes": 10, "heartbeat_offline_minutes": 40}})
+    assert public_account(ok)["preferences"]["heartbeat_offline_minutes"] == 40
+    update_account(aid, {"preferences": {"heartbeat_warning_minutes": 30}})

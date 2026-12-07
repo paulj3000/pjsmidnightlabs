@@ -163,6 +163,22 @@ def public_account(account: dict[str, Any], email_fallback: str | None = None) -
     }
 
 
+def _check_heartbeat_order(account_id: str, prefs: dict[str, Any], issues: list[dict[str, str]]) -> None:
+    """The offline threshold must not be below the delayed threshold (same rule as project settings)."""
+    keys = ("heartbeat_warning_minutes", "heartbeat_offline_minutes")
+    if not any(k in prefs for k in keys) or any(i["field"] in {f"preferences.{k}" for k in keys} for i in issues):
+        return
+    current: dict[str, Any] = {}
+    if not all(k in prefs for k in keys):
+        item = db.accounts_table().get_item(Key={"pk": account_pk(account_id)}).get("Item") or {}
+        current = item.get("preferences") or {}
+    merged = {k: int(prefs.get(k, current.get(k, DEFAULT_PREFERENCES[k]))) for k in keys}
+    if merged["heartbeat_offline_minutes"] < merged["heartbeat_warning_minutes"]:
+        issues.append(
+            {"field": "preferences.heartbeat_offline_minutes", "issue": "must be >= heartbeat_warning_minutes"}
+        )
+
+
 def update_account(account_id: str, payload: Any) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise validation_error([{"field": "body", "issue": "must be a JSON object"}])
@@ -211,6 +227,7 @@ def update_account(account_id: str, payload: Any) -> dict[str, Any]:
                 names[f"#p{idx}"] = key
                 sets.append(f"preferences.#p{idx} = :p{idx}")
                 values[f":p{idx}"] = value
+            _check_heartbeat_order(account_id, prefs, issues)
 
     if issues:
         raise validation_error(issues)

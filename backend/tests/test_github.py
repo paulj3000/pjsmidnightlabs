@@ -320,3 +320,35 @@ def test_link_tracked_repository_to_project(connected, aws):
         "PUT /v1/projects/{projectId}/repositories/{repoId}", path_params={"projectId": pid, "repoId": str(REPO + 1)}
     )
     assert status == 409
+
+
+def test_malformed_private_key_means_not_configured():
+    import json as _json
+
+    from github.config import _parse
+
+    cfg = _parse(
+        _json.dumps(
+            {
+                "app_id": "1",
+                "app_slug": "pml",
+                "client_id": "c",
+                "client_secret": "s",
+                "private_key": "-----BEGIN RSA PRIVATE KEY-----\nnot-a-key\n-----END RSA PRIVATE KEY-----",
+                "webhook_secret": "w" * 32,
+                "invalid": ["ignored"],
+            }
+        )
+    )
+    assert not cfg.configured
+    assert cfg.invalid == ("private_key",)
+    assert "private_key" in cfg.missing()
+
+
+def test_state_key_is_derived_not_reused():
+    from github.config import GitHubAppConfig
+
+    cfg = GitHubAppConfig(webhook_secret="w" * 32, client_secret="c")
+    assert cfg.signing_secret and cfg.signing_secret != cfg.webhook_secret
+    assert GitHubAppConfig(webhook_secret="w" * 32, state_secret="s" * 32).signing_secret == "s" * 32
+    assert GitHubAppConfig().signing_secret == ""

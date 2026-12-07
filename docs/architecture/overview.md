@@ -74,7 +74,8 @@ flowchart LR
 * Deployment: AWS Amplify Gen 2 — every push deploys the backend (`amplify/`) and then the website for that branch
   ([ADR-0010](adr/0010-amplify-gen2-backend.md), [deployment guide](../deployment/amplify.md)). `main` is production.
 
-Decisions are recorded in [adr/](adr/). Database design: [database.md](database.md). Module and status design:
+Decisions are recorded in [adr/](adr/). Database design: [database.md](database.md) (v0.2 entities:
+[entities.md](entities.md)). Module and status design:
 [designs.md](designs.md).
 
 ## Code map

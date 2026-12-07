@@ -88,6 +88,13 @@ class Workspace:
             base.update(project.get("settings") or {})
         return base
 
+    def settings_for_agent(self, agent: dict[str, Any]) -> dict[str, int]:
+        """Thresholds for an agent: its reported project's settings, else its first related project's."""
+        by_id = {p["project_id"]: p for p in self.projects}
+        ids = self.projects_for_agent(agent)
+        chosen = agent.get("project_id") if agent.get("project_id") in by_id else (ids[0] if ids else None)
+        return self.project_settings(by_id.get(chosen) if chosen else None)
+
     def projects_for_agent(self, agent: dict[str, Any]) -> list[str]:
         ids = {p["project_id"] for p in self.projects if agent["agent_id"] in p["agent_ids"]}
         if agent.get("project_id") in {p["project_id"] for p in self.projects}:
@@ -294,7 +301,7 @@ def correlate_agent(ws: Workspace, agent: dict[str, Any], include_runs: bool = T
                 )
             )
     if pr:
-        warnings.extend(pr_warnings(pr, repo, ws.project_settings(None), agent_id=agent["agent_id"]))
+        warnings.extend(pr_warnings(pr, repo, ws.settings_for_agent(agent), agent_id=agent["agent_id"]))
         if status == "completed" and pr["state"] == "open" and (pr.get("checks") or {}).get("state") == "failure":
             warnings.append(
                 _warning(
@@ -639,6 +646,7 @@ def project_overview(account_id: str, prefs: dict[str, Any], project: dict[str, 
 def agent_detail(account_id: str, prefs: dict[str, Any], agent: dict[str, Any]) -> dict[str, Any]:
     ws = Workspace(account_id, prefs)
     correlation = correlate_agent(ws, agent)
+    correlation["warnings"] = _dedupe([w for w in correlation["warnings"] if w["severity"] != "debug"])
     activity, _ = (
         query_activity(
             account_id, {}, 20, repo_ids=[correlation["repository"]["repo_id"]] if correlation["repository"] else None
