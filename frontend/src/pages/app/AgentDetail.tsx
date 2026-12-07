@@ -18,6 +18,7 @@ import {
   ShortSha,
   WarningList,
 } from '../../components/Platform';
+import { AgentQaSection } from '../../components/qa/AgentQaSection';
 import { RefreshBar } from '../../components/RefreshBar';
 import { EmptyState, ErrorState, Loading } from '../../components/States';
 import { useAutoRefresh } from '../../hooks/useAutoRefresh';
@@ -235,6 +236,8 @@ export default function AgentDetail() {
           </div>
         )}
       </section>
+
+      <AgentQaSection agentId={agentId} />
 
       {data.related_github_activity.length > 0 && (
         <section className="card" aria-labelledby="related-heading">

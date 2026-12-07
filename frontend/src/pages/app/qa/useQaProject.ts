@@ -41,7 +41,7 @@ export function useQaProject() {
     const saved = remembered();
     projectId = known(saved)
       ? saved
-      : (projects.find((p) => p.status !== 'archived') ?? projects[0])?.project_id ?? '';
+      : ((projects.find((p) => p.status !== 'archived') ?? projects[0])?.project_id ?? '');
   }
 
   useEffect(() => {

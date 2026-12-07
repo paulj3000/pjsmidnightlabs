@@ -37,12 +37,7 @@ export type DefectStatus =
   | 'deferred'
   | 'duplicate';
 export type ReadinessStatus =
-  | 'not_assessed'
-  | 'in_progress'
-  | 'blocked'
-  | 'ready_for_approval'
-  | 'approved'
-  | 'rejected';
+  'not_assessed' | 'in_progress' | 'blocked' | 'ready_for_approval' | 'approved' | 'rejected';
 export type GateType =
   | 'manual_plans'
   | 'automated_suites'
@@ -341,7 +336,13 @@ export interface TestRunDetail extends TestRun {
 }
 
 export interface ExecutionSaveInput {
-  steps?: Array<{ index: number; result?: TestResult; actual_result?: string; notes?: string; evidence_ids?: string[] }>;
+  steps?: Array<{
+    index: number;
+    result?: TestResult;
+    actual_result?: string;
+    notes?: string;
+    evidence_ids?: string[];
+  }>;
   /** Overall result; defaults to derived from steps when omitted on finalize. */
   result?: TestResult;
   notes?: string;
@@ -568,7 +569,13 @@ export interface AutomatedSummaryEntry {
   branch?: string;
   latest: AutomatedReport;
   /** Up to 20 most recent outcomes, newest first. */
-  trend: Array<{ report_id: string; outcome: ReportOutcome; pass_rate: number | null; received_at: string; commit_sha?: string }>;
+  trend: Array<{
+    report_id: string;
+    outcome: ReportOutcome;
+    pass_rate: number | null;
+    received_at: string;
+    commit_sha?: string;
+  }>;
 }
 
 // ------------------------------------------------------------------ regression
@@ -764,12 +771,26 @@ export interface QaOverview {
   };
   automated: {
     reports_recent: number;
-    latest_outcomes: Array<{ project_id: string; suite: string; branch?: string; outcome: ReportOutcome; pass_rate: number | null; received_at: string; report_id: string }>;
+    latest_outcomes: Array<{
+      project_id: string;
+      suite: string;
+      branch?: string;
+      outcome: ReportOutcome;
+      pass_rate: number | null;
+      received_at: string;
+      report_id: string;
+    }>;
     trend: Array<{ date: string; passed: number; failed: number; reports: number }>;
   };
   manual_trend: Array<{ date: string; passed: number; failed: number; blocked: number; executions: number }>;
   regression: { proposed: number; recent: RegressionRecommendation[] };
-  readiness: Array<{ project_id: string; rc_id: string; name: string; status: ReadinessStatus; updated_at: string }>;
+  readiness: Array<{
+    project_id: string;
+    rc_id: string;
+    name: string;
+    status: ReadinessStatus;
+    updated_at: string;
+  }>;
   /** Projects included (bounded); `partial` true when limits were hit. */
   projects_included: number;
   partial: boolean;
@@ -778,7 +799,12 @@ export interface QaOverview {
 export interface ProjectQaSummary {
   project_id: string;
   plans: TestPlan[];
-  coverage: { cases: number; cases_in_plans: number; automated_linked: number; by_type: Partial<Record<TestType, number>> };
+  coverage: {
+    cases: number;
+    cases_in_plans: number;
+    automated_linked: number;
+    by_type: Partial<Record<TestType, number>>;
+  };
   recent_runs: TestRun[];
   open_defects: Defect[];
   latest_automated: AutomatedReport[];

@@ -53,7 +53,10 @@ export interface QaApi {
   getAgentSummary(agentId: string, signal?: AbortSignal): Promise<AgentQaSummary>;
 
   getSettings(projectId: string, signal?: AbortSignal): Promise<QaSettings>;
-  updateSettings(projectId: string, patch: Partial<QaSettings> & { expected_version?: number }): Promise<QaSettings>;
+  updateSettings(
+    projectId: string,
+    patch: Partial<QaSettings> & { expected_version?: number },
+  ): Promise<QaSettings>;
 
   listPlans(projectId: string, query: Query, signal?: AbortSignal): Page<TestPlan>;
   createPlan(projectId: string, input: TestPlanInput): Promise<TestPlan>;
@@ -73,8 +76,16 @@ export interface QaApi {
   updateCase(projectId: string, caseId: string, patch: TestCaseInput): Promise<TestCase>;
   archiveCase(projectId: string, caseId: string): Promise<TestCase>;
   listCaseVersions(projectId: string, caseId: string, signal?: AbortSignal): Promise<TestCaseVersion[]>;
-  getCaseVersion(projectId: string, caseId: string, version: number, signal?: AbortSignal): Promise<TestCaseVersion>;
-  importCases(projectId: string, input: { format: 'json' | 'csv'; content: string }): Promise<CaseImportResult>;
+  getCaseVersion(
+    projectId: string,
+    caseId: string,
+    version: number,
+    signal?: AbortSignal,
+  ): Promise<TestCaseVersion>;
+  importCases(
+    projectId: string,
+    input: { format: 'json' | 'csv'; content: string },
+  ): Promise<CaseImportResult>;
   exportCases(projectId: string, format: 'json' | 'csv', signal?: AbortSignal): Promise<CaseExport>;
 
   listRuns(projectId: string, query: Query, signal?: AbortSignal): Page<TestRun>;
@@ -86,9 +97,24 @@ export interface QaApi {
     patch: { notes?: string; status?: 'aborted'; expected_version?: number },
   ): Promise<TestRun>;
   completeRun(projectId: string, runId: string): Promise<TestRunDetail>;
-  getExecution(projectId: string, runId: string, caseId: string, signal?: AbortSignal): Promise<TestExecution>;
-  saveExecution(projectId: string, runId: string, caseId: string, input: ExecutionSaveInput): Promise<TestExecution>;
-  finalizeExecution(projectId: string, runId: string, caseId: string, input: ExecutionSaveInput): Promise<TestExecution>;
+  getExecution(
+    projectId: string,
+    runId: string,
+    caseId: string,
+    signal?: AbortSignal,
+  ): Promise<TestExecution>;
+  saveExecution(
+    projectId: string,
+    runId: string,
+    caseId: string,
+    input: ExecutionSaveInput,
+  ): Promise<TestExecution>;
+  finalizeExecution(
+    projectId: string,
+    runId: string,
+    caseId: string,
+    input: ExecutionSaveInput,
+  ): Promise<TestExecution>;
   correctExecution(
     projectId: string,
     runId: string,
@@ -105,7 +131,11 @@ export interface QaApi {
     defectId: string,
     input: { run_id: string; case_id: string; note?: string },
   ): Promise<DefectDetail>;
-  getDefectGitHub(projectId: string, defectId: string, signal?: AbortSignal): Promise<DefectGitHubCorrelation>;
+  getDefectGitHub(
+    projectId: string,
+    defectId: string,
+    signal?: AbortSignal,
+  ): Promise<DefectGitHubCorrelation>;
   getIssueDraft(projectId: string, defectId: string, signal?: AbortSignal): Promise<IssueDraft>;
 
   listEvidence(projectId: string, query: Query, signal?: AbortSignal): Page<EvidenceAttachment>;
@@ -115,17 +145,38 @@ export interface QaApi {
   deleteEvidence(projectId: string, evidenceId: string): Promise<{ deleted: boolean }>;
 
   listAutomatedReports(projectId: string, query: Query, signal?: AbortSignal): Page<AutomatedReport>;
-  getAutomatedReport(projectId: string, reportId: string, signal?: AbortSignal): Promise<AutomatedReportDetail>;
-  listAutomatedResults(projectId: string, reportId: string, query: Query, signal?: AbortSignal): Page<AutomatedResult>;
-  getAutomatedSummary(projectId: string, query: Query, signal?: AbortSignal): Promise<AutomatedSummaryEntry[]>;
+  getAutomatedReport(
+    projectId: string,
+    reportId: string,
+    signal?: AbortSignal,
+  ): Promise<AutomatedReportDetail>;
+  listAutomatedResults(
+    projectId: string,
+    reportId: string,
+    query: Query,
+    signal?: AbortSignal,
+  ): Page<AutomatedResult>;
+  getAutomatedSummary(
+    projectId: string,
+    query: Query,
+    signal?: AbortSignal,
+  ): Promise<AutomatedSummaryEntry[]>;
 
   listRegressionRules(projectId: string, signal?: AbortSignal): Promise<RegressionRule[]>;
   createRegressionRule(projectId: string, input: RegressionRuleInput): Promise<RegressionRule>;
-  updateRegressionRule(projectId: string, ruleId: string, patch: RegressionRuleInput): Promise<RegressionRule>;
+  updateRegressionRule(
+    projectId: string,
+    ruleId: string,
+    patch: RegressionRuleInput,
+  ): Promise<RegressionRule>;
   deleteRegressionRule(projectId: string, ruleId: string): Promise<{ deleted: boolean }>;
   listRecommendations(projectId: string, query: Query, signal?: AbortSignal): Page<RegressionRecommendation>;
   createRecommendation(projectId: string, input: RegressionRequest): Promise<RegressionRecommendation>;
-  getRecommendation(projectId: string, recId: string, signal?: AbortSignal): Promise<RegressionRecommendation>;
+  getRecommendation(
+    projectId: string,
+    recId: string,
+    signal?: AbortSignal,
+  ): Promise<RegressionRecommendation>;
   decideRecommendation(
     projectId: string,
     recId: string,
@@ -171,7 +222,8 @@ export function createQaApi(client: ApiClient): QaApi {
     archivePlan: (projectId, planId) => send('POST', `${p(projectId)}/plans/${enc(planId)}/archive`),
     duplicatePlan: (projectId, planId, name) =>
       send('POST', `${p(projectId)}/plans/${enc(planId)}/duplicate`, name ? { name } : {}),
-    setPlanCases: (projectId, planId, input) => send('PUT', `${p(projectId)}/plans/${enc(planId)}/cases`, input),
+    setPlanCases: (projectId, planId, input) =>
+      send('PUT', `${p(projectId)}/plans/${enc(planId)}/cases`, input),
 
     listCases: (projectId, query, signal) => client.request(`${p(projectId)}/cases`, { query, signal }),
     createCase: (projectId, input) => send('POST', `${p(projectId)}/cases`, input),
@@ -202,10 +254,12 @@ export function createQaApi(client: ApiClient): QaApi {
     listDefects: (projectId, query, signal) => client.request(`${p(projectId)}/defects`, { query, signal }),
     createDefect: (projectId, input) => send('POST', `${p(projectId)}/defects`, input),
     getDefect: (projectId, defectId, signal) => get(`${p(projectId)}/defects/${enc(defectId)}`, signal),
-    updateDefect: (projectId, defectId, patch) => send('PATCH', `${p(projectId)}/defects/${enc(defectId)}`, patch),
+    updateDefect: (projectId, defectId, patch) =>
+      send('PATCH', `${p(projectId)}/defects/${enc(defectId)}`, patch),
     recordRetest: (projectId, defectId, input) =>
       send('POST', `${p(projectId)}/defects/${enc(defectId)}/retest`, input),
-    getDefectGitHub: (projectId, defectId, signal) => get(`${p(projectId)}/defects/${enc(defectId)}/github`, signal),
+    getDefectGitHub: (projectId, defectId, signal) =>
+      get(`${p(projectId)}/defects/${enc(defectId)}/github`, signal),
     getIssueDraft: (projectId, defectId, signal) =>
       get(`${p(projectId)}/defects/${enc(defectId)}/issue-draft`, signal),
 
@@ -224,17 +278,23 @@ export function createQaApi(client: ApiClient): QaApi {
     listAutomatedResults: (projectId, reportId, query, signal) =>
       client.request(`${p(projectId)}/automated/reports/${enc(reportId)}/results`, { query, signal }),
     getAutomatedSummary: async (projectId, query, signal) =>
-      (await client.request<{ items: AutomatedSummaryEntry[] }>(`${p(projectId)}/automated/summary`, { query, signal }))
-        .data.items,
+      (
+        await client.request<{ items: AutomatedSummaryEntry[] }>(`${p(projectId)}/automated/summary`, {
+          query,
+          signal,
+        })
+      ).data.items,
 
     listRegressionRules: (projectId, signal) => items(`${p(projectId)}/regression/rules`, signal),
     createRegressionRule: (projectId, input) => send('POST', `${p(projectId)}/regression/rules`, input),
     updateRegressionRule: (projectId, ruleId, patch) =>
       send('PATCH', `${p(projectId)}/regression/rules/${enc(ruleId)}`, patch),
-    deleteRegressionRule: (projectId, ruleId) => send('DELETE', `${p(projectId)}/regression/rules/${enc(ruleId)}`),
+    deleteRegressionRule: (projectId, ruleId) =>
+      send('DELETE', `${p(projectId)}/regression/rules/${enc(ruleId)}`),
     listRecommendations: (projectId, query, signal) =>
       client.request(`${p(projectId)}/regression/recommendations`, { query, signal }),
-    createRecommendation: (projectId, input) => send('POST', `${p(projectId)}/regression/recommendations`, input),
+    createRecommendation: (projectId, input) =>
+      send('POST', `${p(projectId)}/regression/recommendations`, input),
     getRecommendation: (projectId, recId, signal) =>
       get(`${p(projectId)}/regression/recommendations/${enc(recId)}`, signal),
     decideRecommendation: (projectId, recId, input) =>
@@ -245,7 +305,9 @@ export function createQaApi(client: ApiClient): QaApi {
     getRelease: (projectId, rcId, signal) => get(`${p(projectId)}/releases/${enc(rcId)}`, signal),
     updateRelease: (projectId, rcId, patch) => send('PATCH', `${p(projectId)}/releases/${enc(rcId)}`, patch),
     assessRelease: (projectId, rcId) => send('POST', `${p(projectId)}/releases/${enc(rcId)}/assess`),
-    listAssessments: (projectId, rcId, signal) => items(`${p(projectId)}/releases/${enc(rcId)}/assessments`, signal),
-    decideRelease: (projectId, rcId, input) => send('POST', `${p(projectId)}/releases/${enc(rcId)}/decision`, input),
+    listAssessments: (projectId, rcId, signal) =>
+      items(`${p(projectId)}/releases/${enc(rcId)}/assessments`, signal),
+    decideRelease: (projectId, rcId, input) =>
+      send('POST', `${p(projectId)}/releases/${enc(rcId)}/decision`, input),
   };
 }
