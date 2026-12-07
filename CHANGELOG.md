@@ -2,6 +2,120 @@
 
 All notable changes to this project are documented here. Versions follow the product release names.
 
+## v0.5.1 — Security, Reliability and Production Readiness
+
+### Owner decisions ([ADR-0029](docs/architecture/adr/0029-v051-owner-decisions.md))
+- **No root execution.** The Orchestrator never executes agent jobs as root, simulated jobs included, and there is no
+  bypass. `--allow-root-simulated` is removed from `scripts/simulate_host.py`, which now refuses to start as root.
+  Root-only sandboxes and demos use the dedicated non-root user `pmlsim` (`scripts/setup_sim_user.sh`,
+  `scripts/run_tests_unprivileged.sh`). The container image runs as `pml`. CI runs unprivileged with
+  `PML_TESTS_REQUIRE_NON_ROOT=1`.
+- **Simulated prompt logging** is allowed only for synthetic test data. Controlled fixtures verify plain-text markup
+  rendering and redaction, and simulated execution is labelled unmistakably.
+- **Integration secrets** live under the Secrets Manager namespace `pjsmidnightlabs/<env>/integrations/*`, with
+  strict environment isolation and least-privilege IAM. Documented in the security and architecture docs.
+
+### Added
+- **Budgets and cost enforcement**: per-job, per-agent-profile, per-project (daily/monthly) and per-account
+  (daily/monthly) limits; time and token limits; warning and exhaustion notifications. Atomic budget reservations in
+  the claim transaction mean simultaneous jobs cannot exceed a shared budget. A job is cancelled on lease renewal when
+  a provider-reported limit is reached. Cost kinds (*provider reported*, *estimated*, *subscription*, *unknown*) are
+  shown separately, and estimates are never presented as exact. An optional hard-cost-limit policy has an audited
+  exception. Provider limitations for Claude Code, Codex, Copilot CLI and custom providers are documented separately
+  ([budgets](docs/orchestrator/budgets.md)). Infrastructure → **Budgets** page and a job budget panel.
+- **Real concurrency tests**: the real dashboard and Orchestrator API handlers race from threads and separate processes
+  against DynamoDB Local. Covered races: simultaneous claims, competing hosts, simultaneous renewals, expired leases,
+  stale workers, duplicate completions, cancel vs complete, retries, credential revocation during execution, approval
+  races, and account and project limits. A CI job runs the suite. An opt-in procedure against isolated non-production
+  AWS exists but **has not been run** ([concurrency](docs/orchestrator/concurrency.md)).
+- **Disconnected-host safety**: a per-job local watchdog, a configurable connectivity timeout, a maximum offline
+  duration (default 300 s, max 3600 s) with automatic local cancellation, local enforcement of job expiry and maximum
+  duration, detection of lost leases, and safe termination of the managed process tree (process group, recorded
+  descendants, job marker, systemd scope). Interrupted jobs become **Recovery Required** and are reconciled after
+  reconnect; they are never retried automatically. Processes the Orchestrator did not start are never terminated
+  ([runtime safety](docs/orchestrator/runtime-safety.md)).
+- **Local resource limits**: maximum concurrent jobs, CPU, memory, process count, minimum free disk, maximum duration,
+  log and artifact size, enforced through a systemd user scope (cgroup v2) or rlimits, without root. Each limit is
+  reported as *enforced*, *unavailable*, *unsupported* or *not configured* on the host detail page. Required limits
+  that cannot be enforced block execution.
+- **Reliable workflow rules**: a transactional outbox, durable execution records (pending, processing, completed,
+  failed, dead letter), idempotency keys, retries with backoff, recovery of interrupted executions, reconciliation, a
+  `rule.failed` notification, user retry, and an atomic maximum rule count. Exactly-once delivery to external systems
+  is not claimed.
+- **Work-in-progress limits** for Kanban stages, projects, agents, agent profiles, capability groups and hosts. They
+  are enforced on status changes, assignment, task creation and dispatch, cannot be bypassed by concurrent requests,
+  return clear `wip_limit_reached` messages, and allow overrides only by project policy, with audit
+  ([WIP limits](docs/work/wip-limits.md)).
+- **Task-branch associations**: repository, base branch, development branch, worktree, jobs, commits and pull requests
+  per task (up to 20), shown in the Task Manager, GitHub Manager, Project Manager and Orchestrator. Advisory warnings
+  cover shared branches, shared worktrees, missing branches, uncommitted changes and configuration conflicts. Existing
+  tasks read as `[]` ([task branches](docs/work/branches.md)).
+- **Provider authentication and capabilities**: an explicit `pml-orchestrator doctor --check-auth`. Authentication
+  stays *unknown* unless it is verified and is never inferred from a credential file. Codex and Claude Code structured
+  event parsing distinguishes progress, warnings, errors, completion and usage. Copilot CLI stays disabled by default.
+  Each provider reports installation, version, authentication, execution availability, cost enforcement, usage
+  reporting, cancellation and resource isolation support.
+- **Python SDK 2.1.0**: optional structured context (host, agent, project, task, job, attempt, session, repository,
+  branch, commit, pull request, provider, model, duration, resource usage, provider-reported cost). The original
+  lightweight contract (API key, agent, message, optional status and data) is unchanged, and older servers fall back
+  automatically ([SDK](docs/sdk/python.md)).
+- **Optional email notifications (Amazon SES)**: **off by default** and `not_configured` until the owner configures a
+  verified SES identity. Per-account and per-project preferences, severity thresholds, immediate or daily summary,
+  duplicate suppression, rate limits, delivery history, and a recipient that is always the owner's own verified
+  address ([email](docs/notifications/email.md)).
+- **Production readiness page** (`/readiness`, `GET /v1/readiness`): configuration, GitHub App, Trello, Orchestrator
+  API, email, hosts, providers, budgets, remote execution, rules, queues and required owner QA, with honest statuses.
+  An unverified component is never shown as healthy, and no secrets or infrastructure identifiers are shown
+  ([readiness](docs/operations/readiness.md)).
+- **Installation**: a user-level installer and uninstaller (`orchestrator/install/`, never `sudo`, refuses root),
+  monitoring, hybrid and managed configuration templates, `config validate`, `doctor` with a version compatibility
+  check, `migrate` for existing Python-based Orchestrators, and platform notes for Linux Mint, Ubuntu, Debian, WSL 2
+  and EC2 ([platforms](docs/orchestrator/install-platforms.md),
+  [upgrade and uninstall](docs/orchestrator/upgrade-and-uninstall.md)). Managed execution is never enabled
+  automatically.
+- **Deployment verification report** ([verification v0.5.1](docs/deployment/verification-v0.5.1.md)) with read-only
+  scripts (`scripts/verify_deployment.sh`, `scripts/verify_deployment.mjs`). Findings: the site is reachable over
+  valid TLS; the deployed frontend is `fac6f82` by inference; sampled API routes and CORS behave correctly. **Gaps:**
+  no security headers are sent, SPA deep links answer HTTP 404, and hashed assets are not cached. Fixes are proposed,
+  not applied. AWS-side checks (Amplify build, outputs, route count, Lambdas, DynamoDB, queues, alarms, secrets) were
+  **not possible** with the available credentials; owner commands are provided.
+- **Pilots**: a 22-step [Orchestrator pilot](docs/orchestrator/pilot-v0.5.1.md) (one noncritical computer, one
+  disposable repository, never Learning Adventure Island, PJSStocks or another important repository, non-root user,
+  manual approval, conservative limits, rollback) and a read-only [Trello pilot](docs/integrations/trello-pilot-v0.5.1.md)
+  on a disposable board with writes disabled.
+- **Consolidated owner QA** for v0.1–v0.5.1: QA-01 … QA-20 in [docs/qa/v0.5.1-owner-qa.md](docs/qa/v0.5.1-owner-qa.md),
+  with 60 importable QA Manager test cases (`docs/qa/v0.5.1-owner-qa-plans.json`, validated with the platform's own
+  importer). Every item is **Not run**; nothing is marked as passed automatically.
+- **Architecture and technical-debt review** ([review v0.5.1](docs/architecture/review-v0.5.1.md)): route inventory
+  (243 HTTP routes registered for v0.5, 271 after v0.5.1 registration), module, cross-cutting and debt assessment.
+  The highest items are the CloudFormation stack resource count and the HTTP API route quota.
+- **v0.6 preparation**: a read-only, tenant-scoped context service for the future AI subsystem, with no routes and no
+  model calls ([AI context interfaces](docs/architecture/ai-context-interfaces.md)).
+
+### Changed
+- The notifications inbox icon sits to the **left of the account avatar** in the header.
+- Pages **update live** (WebSocket hints, with polling as the fallback). The manual **Refresh now** button and the
+  *Updated* time label are removed.
+- The docs center adds the v0.5.1 guides (pilots, owner QA, readiness, deployment verification, email, architecture
+  review, AI context interfaces, owner decisions).
+
+### Safety defaults (unchanged or stricter)
+- Remote execution, automatic dispatch and external writes stay **off by default**; nothing enables them globally.
+  Email is off by default. Budgets and WIP limits only add restrictions.
+- No execution as root and no bypass; no permission-bypass provider flags; no remote shell; no destructive Git
+  operations; no termination of processes the Orchestrator did not start.
+
+### Not verified
+- **No real AWS verification**: concurrency was verified against DynamoDB Local and moto only. Infrastructure is
+  verified by CDK synth tests, not in a live account.
+- **No real provider verification**: Claude Code, Codex and Copilot CLI behaviour, authentication detection and cost
+  reporting are tested with recorded or fake output only.
+- **No real remote-host verification**: no host was enrolled against a deployed environment. The systemd-scope
+  (cgroup) resource mode was designed for but not run on a real systemd host.
+- **No real SES or Trello**: SES was tested against moto; Trello against an offline fake.
+- **Amplify deployment unverified**: the AWS-side checks of the deployment verification could not be performed.
+- **Owner QA not performed**: all QA-01 … QA-20 items are *Not run*.
+
 ## v0.5.0 — Development Operations and Remote Orchestration
 
 ### Added

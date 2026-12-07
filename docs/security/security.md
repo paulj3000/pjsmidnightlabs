@@ -282,7 +282,59 @@ history and approvals are immutable records.
 ### Residual risks
 Local AI coding agents are not sandboxed by the Orchestrator; prompt injection is mitigated, not prevented; a
 compromised dashboard account can approve malicious prompts for hosts that enabled execution; `max_cost_usd` is not
-enforced. See the [threat model](../orchestrator/threat-model.md#residual-risks--summary).
+enforced (v0.5.0; v0.5.1 enforces it where the provider reports cost, see below). See the
+[threat model](../orchestrator/threat-model.md#residual-risks--summary).
+
+## v0.5.1: owner security decisions and production hardening
+
+The owner's three decisions are recorded verbatim in
+[ADR-0029](../architecture/adr/0029-v051-owner-decisions.md). Summary of what they require:
+
+### No execution as root (no bypass)
+* The Orchestrator never executes agent jobs as root, simulated jobs included. There is no override: the former
+  `--allow-root-simulated` option of `scripts/simulate_host.py` is removed and the script refuses to start as root.
+* Demonstrations, containers and CI use a dedicated non-root user. Root-only sandboxes use the system user `pmlsim`
+  (`scripts/setup_sim_user.sh`, `scripts/run_tests_unprivileged.sh`). The container image runs as `pml` (uid 10001).
+  CI runs unprivileged with `PML_TESTS_REQUIRE_NON_ROOT=1`, so skipped job-execution tests fail the build.
+* Resource limits (systemd user scope or rlimits) never need root.
+
+### Simulated prompt logging: synthetic data only
+* The simulated provider may echo the first prompt line (at most 200 characters) **only for synthetic test data**.
+  Controlled fixtures verify that markup renders as plain text and that secret redaction works (host, ingestion and
+  read).
+* Real development prompts are not logged unnecessarily. Real providers do not echo prompts. Output is redacted and
+  size-capped.
+* Simulated execution is unmistakable: provider `simulated` ("Simulated (testing only)" in the dashboard),
+  `simulated_*` templates, `"simulated": true` in its init event, cost `0.0`, and commits by `PML Simulated Agent`.
+
+### Integration secrets: `pjsmidnightlabs/<env>/integrations/*`
+* Trello (and future integration) credentials are stored as
+  `pjsmidnightlabs/<env>/integrations/<account_id>/<connection_id>` (`INTEGRATION_SECRET_PREFIX` =
+  `pjsmidnightlabs/<env>`, set by `amplify/pml/settings.ts`).
+* **Strict environment isolation:** each environment's IAM grants name only its own prefix. A branch deployment cannot
+  reach `pjsmidnightlabs/prod/…` (asserted by `amplify/pml/resources.test.ts`).
+* **Least privilege:** the dashboard Lambda may create, put, get, delete, describe and tag secrets under the prefix.
+  The integration webhook and processor Lambdas may only `GetSecretValue`. No other function has access.
+* Verification never reads secret values: list names with
+  `aws secretsmanager list-secrets --filters Key=name,Values=pjsmidnightlabs/<env>/integrations/` only.
+
+### Other v0.5.1 security-relevant changes
+* **Disconnected hosts:** a local watchdog stops a managed job's process tree once it has gone `max_offline_seconds`
+  (default 300 s, max 3600 s) without a lease renewal. On `401`/`403` (credential revoked) the host stops every
+  managed job. Interrupted jobs become Recovery Required and are never retried automatically. Immediate remote
+  cancellation of a disconnected or compromised host **cannot be guaranteed**
+  ([runtime safety](../orchestrator/runtime-safety.md)).
+* **Budgets:** atomic reservations block new claims once a budget is committed. Hard monetary limits exist only for
+  providers that report cost; everything else is labelled estimated, subscription or unknown
+  ([budgets](../orchestrator/budgets.md)).
+* **Workflow rules:** a transactional outbox, idempotency keys, retries and dead letters prevent lost or duplicated
+  rule actions. Exactly-once delivery to external systems is not claimed.
+* **Email (SES):** off by default. The recipient is always the owner's own verified address, never one a client
+  supplies. IAM is `ses:SendEmail` on the configured identity only ([email](../notifications/email.md)).
+* **Readiness page:** reports status only. It never shows secret values, ARNs, queue URLs or account ids
+  ([readiness](../operations/readiness.md)).
+* **Deployment findings:** the production site sends no security headers, and SPA deep links answer HTTP 404. Both
+  are documented with fixes that were proposed but not applied ([deployment verification](../deployment/verification-v0.5.1.md)).
 
 ## Known limitations / recommendations
 * Configure SES for Cognito; consider MFA (TOTP) and advanced security features for production.

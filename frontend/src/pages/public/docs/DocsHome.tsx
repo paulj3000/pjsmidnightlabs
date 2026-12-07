@@ -1,7 +1,13 @@
 import { Link } from 'react-router';
 import { useDocumentTitle } from '../../../hooks/useDocumentTitle';
 import { QA_DOCS } from './qaDocs';
-import { INTEGRATION_DOCS, ORCHESTRATOR_DOCS, TASK_DOCS, type MarkdownHelpDoc } from './workDocs';
+import {
+  INTEGRATION_DOCS,
+  ORCHESTRATOR_DOCS,
+  PLATFORM_DOCS,
+  TASK_DOCS,
+  type MarkdownHelpDoc,
+} from './workDocs';
 
 const GUIDES = [
   {
@@ -76,6 +82,12 @@ export default function DocsHome() {
         heading="Remote orchestration"
         intro="Run approved development jobs with AI coding agents on your own Linux, WSL or EC2 hosts through the outbound-only Orchestrator. Everything is off by default."
         docs={ORCHESTRATOR_DOCS}
+      />
+      <DocSection
+        id="docs-operations-heading"
+        heading="Operations and releases"
+        intro="Production readiness, deployment verification, optional email notifications, the consolidated owner QA checklist, owner decisions and the architecture review."
+        docs={PLATFORM_DOCS}
       />
     </article>
   );

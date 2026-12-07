@@ -13,6 +13,8 @@ import {
   INTEGRATION_DOC_LINKS,
   ORCHESTRATOR_DOCS,
   ORCHESTRATOR_DOC_LINKS,
+  PLATFORM_DOCS,
+  PLATFORM_DOC_LINKS,
   TASK_DOCS,
   TASK_DOC_LINKS,
 } from '../public/docs/workDocs';
@@ -292,10 +294,62 @@ describe('Remote orchestration documentation', () => {
     expect(ORCHESTRATOR_DOC_LINKS['../work/owner-qa-plans.md']).toBe('/docs/tasks/owner-qa-plans');
     expect(ORCHESTRATOR_DOC_LINKS['../qa-manager/regression.md']).toBe('/docs/qa/regression');
     expect(TASK_DOC_LINKS['../orchestrator/overview.md']).toBe('/docs/orchestrator');
-    const docs = [...QA_DOCS, ...TASK_DOCS, ...INTEGRATION_DOCS, ...ORCHESTRATOR_DOCS];
+    const docs = [...QA_DOCS, ...TASK_DOCS, ...INTEGRATION_DOCS, ...ORCHESTRATOR_DOCS, ...PLATFORM_DOCS];
     const paths = docs.map((d) => d.path);
     expect(new Set(paths).size).toBe(paths.length);
     const labels = docs.map((d) => d.label);
     expect(new Set(labels).size).toBe(labels.length);
+  });
+});
+
+describe('Operations and releases documentation (v0.5.1)', () => {
+  it.each(PLATFORM_DOCS.map((d) => [`/docs/${d.path}`, d.title]))('renders %s', async (path, title) => {
+    renderApp(path, { auth: createMockAuth() });
+    expect(await screen.findByRole('heading', { level: 1, name: title })).toBeInTheDocument();
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(screen.getAllByRole('heading', { level: 2 }).length).toBeGreaterThan(1);
+  });
+
+  it('lists the operations guides on the docs home and in the side navigation', async () => {
+    const user = userEvent.setup();
+    renderApp('/docs', { auth: createMockAuth() });
+    const section = await screen.findByRole('region', { name: 'Operations and releases' });
+    expect(within(section).getAllByRole('link')).toHaveLength(PLATFORM_DOCS.length);
+    const nav = screen.getByRole('navigation', { name: 'Documentation' });
+    await user.click(within(nav).getByRole('link', { name: 'Owner QA (v0.1–v0.5.1)' }));
+    expect(
+      await screen.findByRole('heading', {
+        level: 1,
+        name: 'Consolidated owner QA checklist — v0.1 to v0.5.1',
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/docs\/operations\/owner-qa-v0\.5\.1$/);
+    expect(screen.getByRole('heading', { level: 2, name: 'QA-12 Execution security' })).toBeInTheDocument();
+  });
+
+  it('registers the v0.5.1 pilots in their sections', async () => {
+    renderApp('/docs/orchestrator/pilot', { auth: createMockAuth() });
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Real-world Orchestrator pilot (v0.5.1)' }),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText(/Learning Adventure Island/).length).toBeGreaterThan(0);
+    expect(
+      screen.getByRole('heading', { level: 2, name: 'Rollback and emergency shutdown' }),
+    ).toBeInTheDocument();
+  });
+
+  it('maps links between the v0.5.1 pages and the other guides', () => {
+    expect(PLATFORM_DOC_LINKS['../qa/v0.5.1-owner-qa.md']).toBe('/docs/operations/owner-qa-v0.5.1');
+    expect(PLATFORM_DOC_LINKS['../../orchestrator/pilot-v0.5.1.md']).toBe('/docs/orchestrator/pilot');
+    expect(PLATFORM_DOC_LINKS['../integrations/trello-pilot-v0.5.1.md']).toBe(
+      '/docs/integrations/trello-pilot',
+    );
+    expect(PLATFORM_DOC_LINKS['ai-context-interfaces.md']).toBe('/docs/architecture/ai-context');
+    expect(PLATFORM_DOC_LINKS['adr/0029-v051-owner-decisions.md']).toBe('/docs/architecture/owner-decisions');
+    expect(ORCHESTRATOR_DOC_LINKS['../qa/v0.5.1-owner-qa.md']).toBe('/docs/operations/owner-qa-v0.5.1');
+    expect(INTEGRATION_DOC_LINKS['../architecture/adr/0029-v051-owner-decisions.md']).toBe(
+      '/docs/architecture/owner-decisions',
+    );
+    expect(TASK_DOC_LINKS['../notifications/email.md']).toBe('/docs/operations/email');
   });
 });
