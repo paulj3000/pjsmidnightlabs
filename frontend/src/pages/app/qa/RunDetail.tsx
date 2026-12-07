@@ -33,7 +33,8 @@ export default function RunDetail() {
 
 function executionAction(run: { status: string }, ex: ExecutionSummary): 'Execute' | 'Resume' | 'View' {
   if (ex.finalized || run.status !== 'in_progress') return 'View';
-  return ex.updated_at || ex.result !== 'not_run' ? 'Resume' : 'Execute';
+  // updated_at is set when the run creates the execution; executed_by only once progress is saved.
+  return ex.executed_by || ex.result !== 'not_run' ? 'Resume' : 'Execute';
 }
 
 function RunBody({ runId }: { runId: string }) {
