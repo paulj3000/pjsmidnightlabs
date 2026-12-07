@@ -56,6 +56,25 @@ OutputSink = Callable[[str, str], None]  # (stream, redacted text)
 class CommandSpec:
     argv: list[str]
     prompt_via: str = "stdin"  # "stdin" or "file"
+    # Complete agent environment built by the adapter (OpenCode lockdown). ``None``: the runner's generic
+    # minimal environment (:func:`build_env`). Never logged or reported; only the variable names are shown.
+    env: dict[str, str] | None = field(default=None, repr=False)
+    # Literal values (credentials handed to the agent) that are masked in every output line, on top of the
+    # pattern-based redaction. Never logged or reported.
+    redact_values: tuple[str, ...] = field(default=(), repr=False)
+    # Explanations reported as job events before the agent starts (lockdown, ignored repository files, ...).
+    notices: list[str] = field(default_factory=list)
+
+
+MIN_LITERAL_SECRET = 8
+
+
+def redact_literals(text: str, values: tuple[str, ...]) -> str:
+    """Mask exact occurrences of known secret values (longest first)."""
+    for value in values:
+        if value and len(value) >= MIN_LITERAL_SECRET and value in text:
+            text = text.replace(value, "[REDACTED]")
+    return text
 
 
 @dataclass
@@ -117,6 +136,7 @@ class Execution:
         scope_unit: str | None = None,
     ) -> None:
         check_argv_safe(spec.argv)
+        self._literals = tuple(sorted({v for v in spec.redact_values if v}, key=len, reverse=True))
         self.spec = spec
         self.cwd = cwd
         self.env = env
@@ -214,7 +234,8 @@ class Execution:
                 pipe.close()
 
     def _handle_line(self, stream: str, raw: bytes) -> None:
-        text = redact_text(raw.decode("utf-8", errors="replace").rstrip("\r\n"))
+        text = raw.decode("utf-8", errors="replace").rstrip("\r\n")
+        text = redact_text(redact_literals(text, self._literals) if self._literals else text)
         with self._lock:
             if stream == "stdout":
                 self._tail.append(text)

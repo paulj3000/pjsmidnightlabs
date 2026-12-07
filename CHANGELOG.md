@@ -2,6 +2,24 @@
 
 All notable changes to this project are documented here. Versions follow the product release names.
 
+## v0.6 (unreleased) — OpenCode runtime
+
+### Added
+- **OpenCode runtime** (`opencode`, template `opencode_run`; [docs](docs/orchestrator/opencode.md)), **disabled by
+  default**: runs only when enabled in the host's Orchestrator config and selected in an agent profile. OpenCode 2.x
+  2.2.6 to below 3.0.0 (verified 2.4.5, `--standalone` private server, full lockdown); 1.x only with `allow_v1`
+  (1.19.6+, reduced lockdown). Every job runs in a private HOME/XDG/TMPDIR with a generated deny-by-default
+  configuration; repository configuration, AGENTS.md/CLAUDE.md, plugins, MCP, skills, sharing, auto-update and the
+  hosted free models are disabled; `--auto` is never used; credentials come only from the host's environment for the
+  selected model provider. Tokens and an estimated cost (models.dev pricing) are reported per step and budgets are
+  enforced by the Orchestrator; unsupported controls are reported, never ignored.
+- **Runtime vs model provider:** agent profiles and jobs expose `runtime` and `model_provider` (anthropic, openai,
+  google, bedrock, openrouter, ollama, other; configured or derived) next to `model`. Backward compatible: `provider`
+  is unchanged. Hosts report OpenCode version, compatibility, lockdown level and unsupported controls.
+
+> **Verification level.** Automated tests with fake OpenCode 1.x/2.x binaries only. **No real OpenCode run against
+> a real model was performed**; the OpenCode owner QA items are *Not run*.
+
 ## v0.5.2 — Modular Infrastructure and Scalability
 
 Infrastructure only. Every existing resource, URL, webhook, output key and API contract is preserved.

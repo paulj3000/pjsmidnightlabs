@@ -5,11 +5,12 @@ from __future__ import annotations
 import os
 import re
 
-PROVIDERS = ("claude_code", "codex", "copilot_cli", "custom", "simulated")
+PROVIDERS = ("claude_code", "codex", "copilot_cli", "opencode", "custom", "simulated")
 COMMAND_TEMPLATES: dict[str, tuple[str, ...]] = {
     "claude_code": ("claude_code_print",),
     "codex": ("codex_exec",),
     "copilot_cli": ("copilot_prompt",),
+    "opencode": ("opencode_run",),
     "custom": ("custom_local",),
     "simulated": ("simulated_success", "simulated_failure", "simulated_slow", "simulated_crash"),
 }
@@ -43,6 +44,9 @@ FORBIDDEN_ARG_FRAGMENTS = (
     "--allow-all-tools",
     "--allow-all-paths",
 )
+# Whole-token permission-bypass options (``--flag`` or ``--flag=value``); matched exactly because shorter
+# fragments would also hit unrelated options. ``--auto`` is OpenCode's "approve everything not denied".
+FORBIDDEN_ARGS_EXACT = ("--auto",)
 JOB_ID_RE = re.compile(r"^job_[0-9a-z]{26}$")
 AGENT_PROFILE_ID_RE = re.compile(r"^agp_[0-9a-z]{26}$")
 MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,99}$")
@@ -74,4 +78,7 @@ def check_argv_safe(argv: list[str]) -> None:
             raise SafetyError("command contains a NUL byte")
         for fragment in FORBIDDEN_ARG_FRAGMENTS:
             if fragment in low:
+                raise SafetyError("command contains a permission-bypass option, which is never allowed")
+        for flag in FORBIDDEN_ARGS_EXACT:
+            if low == flag or low.startswith(flag + "="):
                 raise SafetyError("command contains a permission-bypass option, which is never allowed")

@@ -22,7 +22,9 @@ from pml_orchestrator.executor import CommandSpec
 from pml_orchestrator.redact import redact_text
 from pml_orchestrator.safety import COMMAND_TEMPLATES, MODEL_RE, SafetyError, check_argv_safe
 
-PARAMETER_KEYS = frozenset({"model", "max_turns", "sandbox", "allowed_tools"})
+PARAMETER_KEYS = frozenset(
+    {"model", "max_turns", "sandbox", "allowed_tools", "agent", "shell_commands", "web_fetch", "web_search", "edit"}
+)
 # The server accepts a provider version only as a short token (``[A-Za-z0-9][A-Za-z0-9._:-]{0,127}``).
 _VERSION_TOKEN_RE = re.compile(r"\d+(?:\.\d+)+(?:-[0-9A-Za-z.]+)?")
 
@@ -84,6 +86,9 @@ class ProviderStatus:
     auth_status: str = "unknown"
     auth_detail: str | None = None
     capabilities: dict[str, Any] = field(default_factory=dict)
+    # Whether the status is sent to the website. Runtimes added after v0.5 (OpenCode) are reported only once the
+    # owner enabled them locally, so an Orchestrator upgrade never breaks heartbeats to an older server.
+    reportable: bool = True
 
     def to_fact(self) -> dict[str, Any]:
         fact: dict[str, Any] = {
@@ -104,6 +109,14 @@ class CommandContext:
     # From the job assignment's ``limits.max_cost_usd`` (optional). Adapters whose CLI enforces a spending cap
     # itself pass it on (Claude Code: ``--max-budget-usd``); others ignore it.
     max_cost_usd: float | None = None
+    # Private per-job directory (0700, outside the worktree, removed after the job) for adapters that need
+    # their own HOME/config (OpenCode lockdown). ``None`` for dry runs: nothing may be written then.
+    job_dir: str | None = None
+    # From ``limits.max_tokens`` (optional).
+    max_tokens: int | None = None
+    # The runner's generic minimal environment (base names + job ∩ local allowlist). Adapters that build their
+    # own environment (OpenCode) take allowlisted names from here; never logged.
+    base_env: dict[str, str] | None = field(default=None, repr=False)
 
 
 def _short(text: Any, limit: int = _MAX_EVENT_TEXT) -> str:
@@ -139,6 +152,11 @@ class ProviderAdapter:
     cost_enforcement = "unknown"
     cancellation = "process_group"  # the Orchestrator stops the agent's whole process group
     resource_isolation = "none"  # provider-native sandbox; host-level isolation is reported separately
+    # Completion ``usage.cost_kind`` when the website did not send ``limits.cost_enforcement`` (None: the runner
+    # decides from what was reported).
+    reported_cost_kind: str | None = None
+    # An error event in the output fails the run even when the CLI exits 0 (parse_output's ``provider_error``).
+    error_event_fails_run = False
 
     def __init__(self, config: ProviderConfig | None = None) -> None:
         self.config = config or ProviderConfig(name=self.name)

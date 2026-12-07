@@ -162,7 +162,25 @@ CAPABILITY_ENUMS: dict[str, tuple[str, ...]] = {
     "cancellation": ("process_group", "none"),
     "resource_isolation": ("provider_sandbox", "none"),
 }
-CAPABILITY_BOOLS = ("installed", "enabled", "verified", "execution_available", "live_usage")
+CAPABILITY_BOOLS = (
+    "installed",
+    "enabled",
+    "verified",
+    "execution_available",
+    "live_usage",
+    # v0.6 (OpenCode): runtime version is supported, and whether the runtime caps spending natively.
+    "compatible",
+    "native_budget",
+)
+CAPABILITY_ENUMS.update(
+    {
+        "runtime_flavor": ("v1", "v2", "unknown"),
+        "lockdown": ("full", "reduced", "unavailable"),
+        "budget_enforcement": ("native", "orchestrator", "none"),
+        "cost_source": ("provider_reported", "catalog_estimate", "none", "unknown"),
+    }
+)
+MAX_UNSUPPORTED_CONTROLS = 20
 
 
 def _capabilities(value: Any) -> dict[str, Any] | None:
@@ -178,6 +196,11 @@ def _capabilities(value: Any) -> dict[str, Any] | None:
     version = _provider_version(value.get("version"))
     if isinstance(version, str):
         out["version"] = version
+    controls = value.get("unsupported_controls")
+    if isinstance(controls, list):
+        out["unsupported_controls"] = [
+            c for c in controls[:MAX_UNSUPPORTED_CONTROLS] if isinstance(c, str) and SAFE_TOKEN_RE.match(c)
+        ]
     return out or None
 
 

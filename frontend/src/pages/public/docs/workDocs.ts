@@ -245,6 +245,15 @@ export const ORCHESTRATOR_DOCS: MarkdownHelpDoc[] = [
     load: () => import('../../../../../docs/orchestrator/codex.md?raw'),
   },
   {
+    path: 'orchestrator/opencode',
+    file: 'opencode.md',
+    label: 'OpenCode',
+    title: 'OpenCode runtime (v0.6)',
+    description:
+      'Disabled-by-default OpenCode runtime: versions, local provider credentials, lockdown and unsupported controls.',
+    load: () => import('../../../../../docs/orchestrator/opencode.md?raw'),
+  },
+  {
     path: 'orchestrator/jobs',
     file: 'jobs-and-approvals.md',
     label: 'Jobs and approvals',

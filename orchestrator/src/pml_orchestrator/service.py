@@ -197,7 +197,7 @@ class Orchestrator:
         payload.update(self.sampler.sample())
         payload.update(
             {
-                "providers": [s.to_fact() for s in self.providers()],
+                "providers": [s.to_fact() for s in self.providers() if getattr(s, "reportable", True)],
                 "operation_mode": self.config.operation_mode,
                 "local_execution_enabled": enabled,
                 "max_concurrent": self.config.max_concurrent,

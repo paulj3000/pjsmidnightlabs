@@ -7,7 +7,7 @@ import { EmptyState, ErrorState, Loading } from '../../../components/States';
 import { useDocumentTitle } from '../../../hooks/useDocumentTitle';
 import { useApi } from '../../../services/ApiContext';
 import { errorMessage } from '../../../services/apiClient';
-import { providerLabel, roleLabel } from '../../../utils/orchestratorLabels';
+import { modelProviderLabel, providerLabel, roleLabel } from '../../../utils/orchestratorLabels';
 import { STACKED_TABLE, useLoader } from '../qa/pageKit';
 
 export default function AgentProfiles() {
@@ -71,7 +71,8 @@ export default function AgentProfiles() {
                   <tr>
                     <th>Name</th>
                     <th>Role</th>
-                    <th>Provider</th>
+                    <th>Runtime</th>
+                    <th>Model provider</th>
                     <th>Host</th>
                     <th>Approval</th>
                     <th>Status</th>
@@ -93,6 +94,14 @@ export default function AgentProfiles() {
                       </td>
                       <td>{roleLabel(p.role)}</td>
                       <td>{providerLabel(p.provider)}</td>
+                      <td>
+                        {modelProviderLabel(p.model_provider)}
+                        {p.model && (
+                          <div className="text-[0.8rem] text-muted wrap-anywhere">
+                            <code>{p.model}</code>
+                          </div>
+                        )}
+                      </td>
                       <td>
                         {p.host_id ? (
                           <Link to={hostLink(p.host_id)}>

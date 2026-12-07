@@ -2935,6 +2935,8 @@ paths:
                   - 'null'
                 provider:
                   $ref: '#/components/schemas/ProviderId'
+                runtime:
+                  $ref: '#/components/schemas/RuntimeId'
                 execution_profile_id:
                   type:
                   - string
@@ -2943,6 +2945,11 @@ paths:
                   type:
                   - string
                   - 'null'
+                model_provider:
+                  description: Optional; derived from the runtime and model when null. Must match an OpenCode model's provider prefix.
+                  oneOf:
+                  - $ref: '#/components/schemas/ModelProvider'
+                  - type: 'null'
                 role:
                   type: string
                 capabilities:
@@ -3068,6 +3075,22 @@ paths:
                       type: array
                       items:
                         type: string
+                    agent:
+                      type: string
+                      description: opencode_run only (built-in agent, e.g. build or plan).
+                    shell_commands:
+                      type: array
+                      maxItems: 50
+                      description: opencode_run only. Shell command patterns; no shell metacharacters.
+                      items:
+                        type: string
+                        pattern: ^[A-Za-z0-9][A-Za-z0-9 ._:/=@*+,-]{0,199}$
+                    web_fetch:
+                      type: boolean
+                    web_search:
+                      type: boolean
+                    edit:
+                      type: boolean
                 env_allowlist:
                   type: array
                   items:
@@ -6247,14 +6270,37 @@ components:
       - claude_code
       - codex
       - copilot_cli
+      - opencode
       - custom
       - simulated
+    RuntimeId:
+      type: string
+      description: Public name of the coding agent runtime (v0.6). Derived from `provider` (`copilot_cli` is reported as `copilot`).
+      enum:
+      - claude_code
+      - codex
+      - copilot
+      - opencode
+      - custom
+      - simulated
+    ModelProvider:
+      type: string
+      description: The AI model provider (v0.6), separate from the runtime and the model.
+      enum:
+      - anthropic
+      - openai
+      - google
+      - bedrock
+      - openrouter
+      - ollama
+      - other
     CommandTemplate:
       type: string
       enum:
       - claude_code_print
       - codex_exec
       - copilot_prompt
+      - opencode_run
       - custom_local
       - simulated_success
       - simulated_failure
@@ -6568,6 +6614,16 @@ components:
           - 'null'
         provider:
           $ref: '#/components/schemas/ProviderId'
+        runtime:
+          $ref: '#/components/schemas/RuntimeId'
+        model:
+          type:
+          - string
+          - 'null'
+        model_provider:
+          oneOf:
+          - $ref: '#/components/schemas/ModelProvider'
+          - type: 'null'
         execution_profile_id:
           type:
           - string

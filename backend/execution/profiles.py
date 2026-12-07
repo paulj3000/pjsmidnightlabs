@@ -9,6 +9,11 @@ Safety rules enforced here:
   (``PARAMETER_SCHEMAS``); unknown keys anywhere are rejected (422). Permission-bypass options do not exist in
   the schema, and no parameter value may start with ``-`` (no flag injection).
 * ``copilot_cli`` is unverified and needs ``acknowledge_unverified: true``.
+* ``opencode`` (``opencode_run``) takes ``provider/model`` models (never the hosted ``opencode/*`` models), a
+  built-in agent name, shell command patterns and web/edit switches; the host's local configuration still
+  bounds every one of them (docs/orchestrator/opencode.md).
+* The coding agent *runtime* (``provider`` / ``runtime``) is separate from the AI *model provider*
+  (``model_provider``) and the ``model``; profiles without ``model_provider`` get a derived value.
 * Environment variables are referenced by *name* only (``ENV_NAME_RE``), never values; ``ENV_DENYLIST`` names
   are refused.
 * Repositories are ``owner/repo`` full names.
@@ -52,11 +57,16 @@ from .common import (
     ENV_DENYLIST,
     ENV_NAME_RE,
     MAX_LOG_BYTES_PER_ATTEMPT,
+    MODEL_PROVIDERS,
     PROVIDERS,
+    RUNTIME_PROVIDER,
+    RUNTIMES,
     UNVERIFIED_PROVIDERS,
     check_id,
+    derived_model_provider,
     is_id,
     new_id,
+    runtime_for,
 )
 
 MAX_PROFILES = 200
@@ -68,12 +78,16 @@ SANDBOX_MODES = ("read-only", "workspace-write")  # never danger-full-access
 MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,99}$")
 TOOL_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,63}(?:\([A-Za-z0-9 _.:*/=@-]{1,120}\))?$")
 CAPABILITY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.+# -]{0,63}$")
+OPENCODE_AGENT_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
+# Shell command patterns for OpenCode permissions: no shell metacharacters (; | & $ ` < > quotes, newlines).
+SHELL_PATTERN_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._:/=@*+,-]{0,199}$")
 
 # Template → allowed parameter names. Nothing else can ever reach a command line.
 PARAMETER_SCHEMAS: dict[str, frozenset[str]] = {
     "claude_code_print": frozenset({"model", "max_turns", "allowed_tools"}),
     "codex_exec": frozenset({"model", "sandbox"}),
     "copilot_prompt": frozenset({"model"}),
+    "opencode_run": frozenset({"model", "agent", "shell_commands", "web_fetch", "web_search", "edit"}),
     "custom_local": frozenset(),
     "simulated_success": frozenset(),
     "simulated_failure": frozenset(),
@@ -101,6 +115,8 @@ AGENT_FIELDS = {
     "project_ids",
     "host_id",
     "provider",
+    "runtime",
+    "model_provider",
     "execution_profile_id",
     "model",
     "role",
@@ -181,6 +197,17 @@ def _model(value: Any, name: str, issues: Issues) -> str | None:
     return value.strip()
 
 
+def _opencode_model(model: str, name: str, issues: Issues) -> bool:
+    """OpenCode models are ``provider/model``; the hosted ``opencode/*`` models (code leaves the host) are refused."""
+    if "/" not in model:
+        issues.add(name, "OpenCode models must be given as provider/model (for example anthropic/claude-sonnet-5-5)")
+        return False
+    if model.split("/", 1)[0] == "opencode":
+        issues.add(name, "hosted opencode/* models are not allowed")
+        return False
+    return True
+
+
 def validate_parameters(template: str | None, value: Any, issues: Issues) -> dict[str, Any]:
     """Validate parameters against the fixed schema of ``template``. Unknown keys → 422."""
     if value is None:
@@ -196,8 +223,33 @@ def validate_parameters(template: str | None, value: Any, issues: Issues) -> dic
             continue
         if key == "model":
             model = _model(raw, "parameters.model", issues)
+            if model and template == "opencode_run" and not _opencode_model(model, "parameters.model", issues):
+                continue
             if model:
                 out["model"] = model
+        elif key == "agent":
+            if not isinstance(raw, str) or not OPENCODE_AGENT_RE.match(raw):
+                issues.add("parameters.agent", "must be an agent name such as build or plan")
+            else:
+                out["agent"] = raw
+        elif key == "shell_commands":
+            if not isinstance(raw, list) or len(raw) > 50:
+                issues.add("parameters.shell_commands", "must be a list of at most 50 command patterns")
+                continue
+            commands: list[str] = []
+            for idx, command in enumerate(raw):
+                if not isinstance(command, str) or not SHELL_PATTERN_RE.match(command):
+                    issues.add(f"parameters.shell_commands[{idx}]", "must be a command pattern such as 'git status *'")
+                    break
+                if command not in commands:
+                    commands.append(command)
+            else:
+                out["shell_commands"] = commands
+        elif key in ("web_fetch", "web_search", "edit"):
+            if not isinstance(raw, bool):
+                issues.add(f"parameters.{key}", "must be true or false")
+            else:
+                out[key] = raw
         elif key == "max_turns":
             if isinstance(raw, bool) or not isinstance(raw, int) or not 1 <= raw <= 500:
                 issues.add("parameters.max_turns", "must be an integer between 1 and 500")
@@ -232,6 +284,7 @@ def public_execution_profile(item: dict[str, Any]) -> dict[str, Any]:
         "execution_profile_id": item["execution_profile_id"],
         "name": item.get("name"),
         "provider": item.get("provider"),
+        "runtime": runtime_for(item.get("provider")),
         "command_template": item.get("command_template"),
         "parameters": plain(dict(item.get("parameters") or {})),
         "env_allowlist": list(item.get("env_allowlist") or []),
@@ -399,6 +452,9 @@ def public_agent_profile(item: dict[str, Any]) -> dict[str, Any]:
         "project_ids": list(item.get("project_ids") or []),
         "host_id": item.get("host_id"),
         "provider": item.get("provider"),
+        "runtime": runtime_for(item.get("provider")),
+        "model_provider": item.get("model_provider") or derived_model_provider(item.get("provider"), item.get("model")),
+        "model_provider_source": "configured" if item.get("model_provider") else "derived",
         "execution_profile_id": item.get("execution_profile_id"),
         "model": item.get("model"),
         "role": item.get("role", "general_purpose"),
@@ -460,9 +516,19 @@ def validate_agent_profile(account_id: str, payload: Any, current: dict[str, Any
         else:
             out["host_id"] = host_id
     provider = (current or {}).get("provider")
-    if creating or "provider" in payload:
+    runtime = payload.get("runtime")
+    if runtime is not None and runtime not in RUNTIMES:
+        issues.add("runtime", "must be one of: " + ", ".join(RUNTIMES))
+        runtime = None
+    if runtime is not None and "provider" not in payload:
+        # ``runtime`` is the public name of the stored ``provider`` (coding agent runtime).
+        provider = RUNTIME_PROVIDER[runtime]
+        out["provider"] = provider
+    elif creating or "provider" in payload:
         provider = choice(payload, "provider", PROVIDERS, issues, required=True)
         out["provider"] = provider
+        if runtime is not None and provider and RUNTIME_PROVIDER[runtime] != provider:
+            issues.add("runtime", "does not match provider (the coding agent runtime)")
     exec_id = (current or {}).get("execution_profile_id")
     if creating or "execution_profile_id" in payload:
         exec_id = payload.get("execution_profile_id")
@@ -484,6 +550,22 @@ def validate_agent_profile(account_id: str, payload: Any, current: dict[str, Any
                 issues.add("execution_profile_id", "execution profile uses a different provider")
     if "model" in payload:
         out["model"] = _model(payload.get("model"), "model", issues)
+        if out["model"] and provider == "opencode" and not _opencode_model(out["model"], "model", issues):
+            out["model"] = None
+    if "model_provider" in payload:
+        value = payload.get("model_provider")
+        if value in (None, ""):
+            out["model_provider"] = None
+        elif value not in MODEL_PROVIDERS:
+            issues.add("model_provider", "must be one of: " + ", ".join(MODEL_PROVIDERS))
+        else:
+            out["model_provider"] = value
+    if provider == "opencode":
+        model = out.get("model") if "model" in out else (current or {}).get("model")
+        chosen = out.get("model_provider") if "model_provider" in out else (current or {}).get("model_provider")
+        implied = derived_model_provider(provider, model)
+        if chosen and implied and chosen != implied:
+            issues.add("model_provider", f"does not match the model's provider ({implied})")
     if creating or "role" in payload:
         out["role"] = choice(payload, "role", AGENT_ROLES, issues, default="general_purpose")
     for name in ("capabilities", "languages"):
@@ -619,7 +701,10 @@ def list_agent_profiles_route(ctx):
     if project_id:
         items = [i for i in items if project_id in i["project_ids"]]
     if provider:
-        items = [i for i in items if i["provider"] == provider]
+        items = [i for i in items if provider in (i["provider"], i["runtime"])]
+    model_provider = (ctx.params.get("model_provider") or "").strip()
+    if model_provider:
+        items = [i for i in items if i["model_provider"] == model_provider]
     if ctx.params.get("enabled") in ("true", "false"):
         items = [i for i in items if i["enabled"] == (ctx.params["enabled"] == "true")]
     items.sort(key=lambda i: ((i["name"] or "").lower(), i["agent_profile_id"]))

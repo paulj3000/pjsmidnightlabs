@@ -30,6 +30,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import threading
 import time
 import uuid
@@ -133,20 +134,39 @@ def validate_assignment(job: dict[str, Any], config: Config) -> dict[str, Any]:
     }
 
 
-def _command_context(worktree: str, prompt_path: str, max_cost_usd: float | None) -> CommandContext:
-    """``CommandContext`` with the job's cost cap (used by providers that have a native budget flag)."""
-    return CommandContext(worktree=worktree, prompt_path=prompt_path, max_cost_usd=max_cost_usd)
+def _command_context(
+    worktree: str,
+    prompt_path: str,
+    max_cost_usd: float | None,
+    *,
+    job_dir: str | None = None,
+    max_tokens: int | None = None,
+    base_env: dict[str, str] | None = None,
+) -> CommandContext:
+    """``CommandContext`` with the job's cost cap (used by providers that have a native budget flag), its private
+    job directory and the generic environment (for adapters that build their own, such as OpenCode)."""
+    return CommandContext(
+        worktree=worktree,
+        prompt_path=prompt_path,
+        max_cost_usd=max_cost_usd,
+        job_dir=job_dir,
+        max_tokens=max_tokens,
+        base_env=base_env,
+    )
 
 
 COST_KINDS = ("provider_reported", "estimated", "subscription", "unknown")
 
 
-def _cost_kind(usage: dict[str, Any], limits: Any) -> str | None:
-    """Completion ``usage.cost_kind``: the assignment's ``limits.cost_enforcement`` when the website sent one,
-    else ``provider_reported`` when the provider reported a cost. The website decides how it settles either way."""
+def _cost_kind(usage: dict[str, Any], limits: Any, adapter_kind: str | None = None) -> str | None:
+    """Completion ``usage.cost_kind``: the assignment's ``limits.cost_enforcement`` when the website sent one, else
+    the adapter's own kind (OpenCode: ``estimated``), else ``provider_reported`` when the provider reported a cost.
+    The website decides how it settles either way."""
     kind = limits.get("cost_enforcement") if isinstance(limits, dict) else None
     if kind in COST_KINDS:
         return str(kind)
+    if adapter_kind in COST_KINDS:
+        return str(adapter_kind)
     reported = usage.get("provider_reported")
     cost = reported.get("cost_usd") if isinstance(reported, dict) else None
     if not isinstance(cost, bool) and isinstance(cost, int | float) and cost >= 0:
@@ -648,6 +668,7 @@ class JobRunner(threading.Thread):
         renewer = threading.Thread(target=self._renew_loop, name=f"lease-{self.job_id}", daemon=True)
         watchdog = threading.Thread(target=self._watchdog_loop, name=f"watchdog-{self.job_id}", daemon=True)
         prompt_path: str | None = None
+        job_dir = os.path.join(self.config.state_dir, "jobs", f"{self.job_id}-{self.attempt}")
         try:
             self.events.start()
             try:
@@ -675,12 +696,23 @@ class JobRunner(threading.Thread):
                 self._worktree = worktree
                 self.state.update_job(self.job_id, self.attempt, worktree=worktree, branch=plan.branch)
                 prompt_path = write_prompt_file(os.path.join(self.config.state_dir, "prompts"), self.job["prompt"])
+                base_env = build_env(self.job.get("env_allowlist"), self.config.env_allowlist)
                 spec = adapter.build_command(
                     self.job["command_template"],
                     self.job.get("parameters") or {},
-                    _command_context(worktree, prompt_path, limits.get("max_cost_usd")),
+                    _command_context(
+                        worktree,
+                        prompt_path,
+                        limits.get("max_cost_usd"),
+                        job_dir=job_dir,
+                        max_tokens=limits.get("max_tokens"),
+                        base_env=base_env,
+                    ),
                 )
-                env = build_env(self.job.get("env_allowlist"), self.config.env_allowlist)
+                env = spec.env if spec.env is not None else base_env
+                for notice in spec.notices:
+                    level = "warning" if notice.startswith("WARNING") else "info"
+                    self.events.add("event", notice, level=level, stage="agent")
             except (SafetyError, GitError, OSError) as exc:
                 self._finish("failed", summary=f"preparation failed: {redact_text(str(exc))[:500]}", side_effects=False)
                 return
@@ -730,6 +762,10 @@ class JobRunner(threading.Thread):
                 return
             parsed = adapter.parse_output(result.stdout_tail)
             reason = result.reason
+            outcome = result.outcome
+            if outcome == "completed" and adapter.error_event_fails_run and parsed.get("provider_error"):
+                # Exit 0 but the agent reported an error event (OpenCode's success contract: exit 0 and no error).
+                outcome, reason = "failed", "the agent reported an error"
             if result.outcome == "interrupted" and self._stop_kind in STOP_SUMMARIES:
                 reason = self._stop_detail or STOP_SUMMARIES[self._stop_kind]
             elif result.outcome == "cancelled" and self._cancel_reason:
@@ -745,7 +781,7 @@ class JobRunner(threading.Thread):
                 usage.update(parsed["usage"])
             elif (report := self.usage_report()) is not None:
                 usage["provider_reported"] = report["provider_reported"]
-            if (kind := _cost_kind(usage, self.job.get("limits"))) is not None:
+            if (kind := _cost_kind(usage, self.job.get("limits"), adapter.reported_cost_kind)) is not None:
                 usage["cost_kind"] = kind
             extra["usage"] = usage
             with contextlib.suppress(GitError, OSError):
@@ -761,7 +797,7 @@ class JobRunner(threading.Thread):
                 extra["commits"] = self.worktrees.commits_since(worktree, plan.start_point)
             if result.truncated:
                 self.events.add("event", "output was truncated at the local size limit", level="warning")
-            self._finish(result.outcome, summary=summary, side_effects=True, **extra)
+            self._finish(outcome, summary=summary, side_effects=True, **extra)
         except Exception as exc:
             log.exception("job runner failed", extra={"fields": {"job_id": self.job_id}})
             ran = self._execution is not None
@@ -775,6 +811,8 @@ class JobRunner(threading.Thread):
             if prompt_path:
                 with contextlib.suppress(OSError):
                     os.unlink(prompt_path)
+            # Per-job agent state (OpenCode HOME, sessions, snapshots, credentials copies) never outlives the job.
+            shutil.rmtree(job_dir, ignore_errors=True)
             if self.on_done:
                 self.on_done(self)
 

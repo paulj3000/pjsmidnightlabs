@@ -7,7 +7,21 @@ import type { ProviderCapabilities } from './providerCapabilities';
 
 export type HostStatus = 'online' | 'delayed' | 'offline' | 'busy' | 'maintenance' | 'disabled' | 'unknown';
 export type OperationMode = 'monitoring' | 'managed' | 'hybrid';
-export type ProviderId = 'claude_code' | 'codex' | 'copilot_cli' | 'custom' | 'simulated';
+/** Stored id of the coding agent runtime (``provider`` in the API, kept for backward compatibility). */
+export type ProviderId = 'claude_code' | 'codex' | 'copilot_cli' | 'opencode' | 'custom' | 'simulated';
+/** Public name of the coding agent runtime (v0.6); ``copilot_cli`` is reported as ``copilot``. */
+export type RuntimeId = 'claude_code' | 'codex' | 'copilot' | 'opencode' | 'custom' | 'simulated';
+/** The AI model provider, separate from the runtime and from the model (v0.6). */
+export const MODEL_PROVIDERS = [
+  'anthropic',
+  'openai',
+  'google',
+  'bedrock',
+  'openrouter',
+  'ollama',
+  'other',
+] as const;
+export type ModelProvider = (typeof MODEL_PROVIDERS)[number];
 
 export const AGENT_ROLES = [
   'software_developer',
@@ -32,6 +46,7 @@ export const COMMAND_TEMPLATES: Record<ProviderId, string[]> = {
   claude_code: ['claude_code_print'],
   codex: ['codex_exec'],
   copilot_cli: ['copilot_prompt'],
+  opencode: ['opencode_run'],
   custom: ['custom_local'],
   simulated: ['simulated_success', 'simulated_failure', 'simulated_slow', 'simulated_crash'],
 };
@@ -225,8 +240,13 @@ export interface AgentProfile {
   project_ids: string[];
   host_id?: string | null;
   provider: ProviderId;
+  /** v0.6: derived from ``provider``; also accepted as input. */
+  runtime?: RuntimeId;
   execution_profile_id?: string | null;
   model?: string | null;
+  /** v0.6: the AI model provider; derived from the runtime/model when not configured. */
+  model_provider?: ModelProvider | null;
+  model_provider_source?: 'configured' | 'derived';
   role: AgentRole;
   capabilities: string[];
   languages: string[];
@@ -245,19 +265,29 @@ export interface AgentProfile {
 }
 
 export type AgentProfileInput = Partial<
-  Omit<AgentProfile, 'agent_profile_id' | 'version' | 'created_at' | 'updated_at'>
+  Omit<
+    AgentProfile,
+    'agent_profile_id' | 'version' | 'created_at' | 'updated_at' | 'runtime' | 'model_provider_source'
+  >
 > & { expected_version?: number };
 
 export interface ExecutionProfile {
   execution_profile_id: string;
   name: string;
   provider: ProviderId;
+  runtime?: RuntimeId;
   command_template: string;
   parameters: {
     model?: string;
     max_turns?: number;
     sandbox?: 'read-only' | 'workspace-write';
     allowed_tools?: string[];
+    /** opencode_run (v0.6). */
+    agent?: 'build' | 'plan';
+    shell_commands?: string[];
+    web_fetch?: boolean;
+    web_search?: boolean;
+    edit?: boolean;
   };
   env_allowlist: string[];
   max_duration_seconds: number;
@@ -270,7 +300,9 @@ export interface ExecutionProfile {
   version: number;
 }
 
-export type ExecutionProfileInput = Partial<Omit<ExecutionProfile, 'execution_profile_id' | 'version'>> & {
+export type ExecutionProfileInput = Partial<
+  Omit<ExecutionProfile, 'execution_profile_id' | 'version' | 'runtime'>
+> & {
   expected_version?: number;
 };
 
@@ -311,6 +343,10 @@ export interface ExecutionJob {
   agent_profile_id: string;
   host_id?: string | null;
   provider: ProviderId;
+  /** v0.6 additive fields. */
+  runtime?: RuntimeId;
+  model?: string | null;
+  model_provider?: ModelProvider | null;
   execution_profile_id?: string | null;
   repository: string;
   base_branch?: string | null;

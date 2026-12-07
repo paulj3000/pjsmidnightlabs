@@ -8,6 +8,7 @@ from pml_orchestrator.providers.claude_code import ClaudeCodeAdapter
 from pml_orchestrator.providers.codex import CodexAdapter
 from pml_orchestrator.providers.copilot import CopilotAdapter
 from pml_orchestrator.providers.custom import CustomAdapter
+from pml_orchestrator.providers.opencode import OpenCodeAdapter
 from pml_orchestrator.providers.simulated import SimulatedAdapter
 from pml_orchestrator.safety import SafetyError
 
@@ -24,6 +25,7 @@ _BUILTIN = {
     "claude_code": ClaudeCodeAdapter,
     "codex": CodexAdapter,
     "copilot_cli": CopilotAdapter,
+    "opencode": OpenCodeAdapter,
     "simulated": SimulatedAdapter,
 }
 PROVIDER_NAMES = (*_BUILTIN, "custom")

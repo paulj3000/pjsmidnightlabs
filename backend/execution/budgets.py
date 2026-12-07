@@ -102,6 +102,15 @@ PROVIDER_COST: dict[str, dict[str, Any]] = {
         "hard_cost_limit": False,
         "note": "Billed through a subscription; no per-job cost exists. Only time and output limits apply.",
     },
+    "opencode": {
+        "cost_kind": "estimated",
+        "reports_cost": "estimated",
+        "reports_tokens": True,
+        "hard_cost_limit": False,
+        "note": "OpenCode reports tokens and an estimated cost per model step (models.dev price catalog; zero for "
+        "subscription logins, local and unpriced models). It has no native spending cap: the host stops the job "
+        "when the summed estimate reaches the job's cost limit (one step may overshoot).",
+    },
     "custom": {
         "cost_kind": "unknown",
         "reports_cost": "configured",

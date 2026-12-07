@@ -1,0 +1,3 @@
+[90m┌[0m  Credentials [90m~/.local/share/opencode/auth.json[0m
+[90m│[0m
+[90m└[0m  0 credentials

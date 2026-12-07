@@ -15,6 +15,14 @@ export interface ProviderCapabilities {
   live_usage?: boolean;
   cancellation?: 'process_group' | 'none';
   resource_isolation?: 'provider_sandbox' | 'none';
+  /** v0.6 (OpenCode): version compatibility and lockdown facts. */
+  compatible?: boolean;
+  runtime_flavor?: string;
+  lockdown?: string;
+  budget_enforcement?: string;
+  cost_source?: string;
+  native_budget?: boolean;
+  unsupported_controls?: string[];
 }
 
 export const COST_ENFORCEMENT_LABELS: Record<CostEnforcement, string> = {

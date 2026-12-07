@@ -159,7 +159,7 @@ describe('Execution profiles', () => {
     const form = await screen.findByTestId('execution-profile-form');
     expect(within(form).getByText(/not available by design/)).toBeInTheDocument();
     // Simulated is the default and clearly labelled.
-    expect(within(form).getByLabelText('Provider')).toHaveValue('simulated');
+    expect(within(form).getByLabelText('Runtime (coding agent)')).toHaveValue('simulated');
     expect(within(form).getByText('Simulated (testing only).')).toBeInTheDocument();
     expect(within(form).queryByRole('group', { name: 'Template parameters' })).not.toBeInTheDocument();
     const templates = Array.from(
@@ -173,13 +173,13 @@ describe('Execution profiles', () => {
       'simulated_crash',
     ]);
 
-    await user.selectOptions(within(form).getByLabelText('Provider'), 'codex');
+    await user.selectOptions(within(form).getByLabelText('Runtime (coding agent)'), 'codex');
     expect(within(form).getByLabelText('Command template')).toHaveValue('codex_exec');
     const sandbox = within(form).getByLabelText('Sandbox') as HTMLSelectElement;
     expect(Array.from(sandbox.options, (o) => o.value)).toEqual(['read-only', 'workspace-write']);
     expect(within(form).queryByLabelText(/Allowed tools/)).not.toBeInTheDocument();
 
-    await user.selectOptions(within(form).getByLabelText('Provider'), 'claude_code');
+    await user.selectOptions(within(form).getByLabelText('Runtime (coding agent)'), 'claude_code');
     expect(within(form).queryByLabelText('Sandbox')).not.toBeInTheDocument();
     await user.type(within(form).getByLabelText('Name'), 'Claude print');
     await user.type(within(form).getByLabelText('Maximum turns'), '25');
@@ -213,7 +213,7 @@ describe('Execution profiles', () => {
     renderApp('/agents/execution-profiles?new=1', { auth: await signedInMockAuth(), api });
     const form = await screen.findByTestId('execution-profile-form');
     await user.type(within(form).getByLabelText('Name'), 'Copilot');
-    await user.selectOptions(within(form).getByLabelText('Provider'), 'copilot_cli');
+    await user.selectOptions(within(form).getByLabelText('Runtime (coding agent)'), 'copilot_cli');
     expect(within(form).getByText('Unverified provider.')).toBeInTheDocument();
     const submit = within(form).getByRole('button', { name: 'Create execution profile' });
     expect(submit).toBeDisabled();

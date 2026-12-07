@@ -289,6 +289,26 @@ describe('Remote orchestration documentation', () => {
     expect(screen.queryByText(/register --token pmle_/)).toBeNull();
   });
 
+  it('registers the OpenCode runtime guide with its lockdown table and verification status', async () => {
+    renderApp('/docs/orchestrator/opencode', { auth: createMockAuth() });
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'OpenCode runtime (v0.6)' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { level: 2, name: 'Security restrictions (lockdown)' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', {
+        level: 3,
+        name: 'Not supported by OpenCode (reported, never silently ignored)',
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getAllByText(/No real OpenCode run against a real model was performed/).length,
+    ).toBeGreaterThan(0);
+    expect(ORCHESTRATOR_DOC_LINKS['opencode.md']).toBe('/docs/orchestrator/opencode');
+  });
+
   it('maps orchestration document links to help routes with unique paths and labels', () => {
     expect(ORCHESTRATOR_DOC_LINKS['jobs-and-approvals.md']).toBe('/docs/orchestrator/jobs');
     expect(ORCHESTRATOR_DOC_LINKS['../work/owner-qa-plans.md']).toBe('/docs/tasks/owner-qa-plans');

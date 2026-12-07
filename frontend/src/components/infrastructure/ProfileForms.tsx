@@ -8,11 +8,13 @@ import { useApi } from '../../services/ApiContext';
 import {
   AGENT_ROLES,
   COMMAND_TEMPLATES,
+  MODEL_PROVIDERS,
   type AgentProfile,
   type AgentProfileInput,
   type ExecutionProfile,
   type ExecutionProfileInput,
   type Host,
+  type ModelProvider,
   type ProviderId,
 } from '../../types/orchestrator';
 import type { Project } from '../../types/platform';
@@ -20,6 +22,7 @@ import {
   APPROVAL_POLICY_LABELS,
   BRANCH_STRATEGY_LABELS,
   COMMAND_TEMPLATE_LABELS,
+  MODEL_PROVIDER_LABELS,
   PROVIDERS,
   PROVIDER_LABELS,
   ROLE_LABELS,
@@ -37,6 +40,8 @@ const ENV_DENYLIST = new Set([
   'PML_HOST_CREDENTIAL',
 ]);
 const REPO_RE = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
+/** OpenCode shell command patterns (mirrors backend SHELL_PATTERN_RE: no shell metacharacters). */
+const SHELL_PATTERN_RE = /^[A-Za-z0-9][A-Za-z0-9 ._:/=@*+,-]{0,199}$/;
 const TOOL_RE = /^[A-Za-z][A-Za-z0-9_]{0,63}(?:\([A-Za-z0-9 _.:*/=@-]{1,120}\))?$/;
 
 // eslint-disable-next-line react-refresh/only-export-components
@@ -127,6 +132,8 @@ interface AgentDraft {
   host_id: string;
   execution_profile_id: string;
   model: string;
+  /** '' = derive from the runtime and model. */
+  model_provider: '' | ModelProvider;
   project_ids: string[];
   repositories: string;
   languages: string;
@@ -150,6 +157,7 @@ function agentDraft(p?: AgentProfile): AgentDraft {
     host_id: p?.host_id ?? '',
     execution_profile_id: p?.execution_profile_id ?? '',
     model: p?.model ?? '',
+    model_provider: p?.model_provider_source === 'configured' && p.model_provider ? p.model_provider : '',
     project_ids: p?.project_ids ?? [],
     repositories: (p?.repositories ?? []).join('\n'),
     languages: (p?.languages ?? []).join(', '),
@@ -195,6 +203,10 @@ export function AgentProfileForm({
     const issues: string[] = [];
     if (!d.name.trim()) issues.push('Name is required.');
     issues.push(...envErrors);
+    if (d.provider === 'opencode' && d.model.trim() && !d.model.includes('/'))
+      issues.push(
+        'OpenCode models must be given as provider/model, for example anthropic/claude-sonnet-5-5.',
+      );
     const repos = lines(d.repositories);
     for (const r of repos) if (!REPO_RE.test(r)) issues.push(`“${r}” is not an owner/name repository.`);
     const duration = Number(d.max_duration_seconds);
@@ -232,6 +244,9 @@ export function AgentProfileForm({
       reporting_agent_id: d.reporting_agent_id.trim() || null,
       enabled: d.enabled,
     };
+    // Sent only when chosen (or cleared after being configured), so older payloads stay unchanged.
+    if (d.model_provider || profile?.model_provider_source === 'configured')
+      input.model_provider = d.model_provider || null;
     if (profile) input.expected_version = profile.version;
     setBusy(true);
     setError(null);
@@ -271,7 +286,7 @@ export function AgentProfileForm({
           options={AGENT_ROLES.map((r) => ({ value: r, label: ROLE_LABELS[r] }))}
         />
         <SelectField
-          label="Provider"
+          label="Runtime (coding agent)"
           value={d.provider}
           onChange={(e) => {
             set('provider', e.target.value as ProviderId);
@@ -283,7 +298,7 @@ export function AgentProfileForm({
           label="Execution profile"
           value={d.execution_profile_id}
           onChange={(e) => set('execution_profile_id', e.target.value)}
-          hint="Only profiles for the selected provider are listed."
+          hint="Only profiles for the selected runtime are listed."
           options={[
             { value: '', label: 'None' },
             ...matchingExec.map((x) => ({ value: x.execution_profile_id, label: x.name })),
@@ -309,10 +324,31 @@ export function AgentProfileForm({
           label="Model (optional)"
           value={d.model}
           maxLength={100}
-          hint="Overrides the execution profile's model."
+          hint={
+            d.provider === 'opencode'
+              ? 'provider/model, for example anthropic/claude-sonnet-5-5. Overrides the execution profile.'
+              : "Overrides the execution profile's model."
+          }
           onChange={(e) => set('model', e.target.value)}
         />
+        <SelectField
+          label="Model provider"
+          value={d.model_provider}
+          onChange={(e) => set('model_provider', e.target.value as AgentDraft['model_provider'])}
+          hint="The AI model provider, separate from the runtime. Derived from the runtime and model when not set."
+          options={[
+            {
+              value: '',
+              label:
+                profile?.model_provider_source === 'derived' && profile.model_provider
+                  ? `Derived (${MODEL_PROVIDER_LABELS[profile.model_provider]})`
+                  : 'Derived',
+            },
+            ...MODEL_PROVIDERS.map((m) => ({ value: m, label: MODEL_PROVIDER_LABELS[m] })),
+          ]}
+        />
       </div>
+      {d.provider === 'opencode' && <OpenCodeNotice />}
       <TextAreaField
         label="Description"
         value={d.description}
@@ -421,6 +457,12 @@ interface ExecDraft {
   max_turns: string;
   sandbox: 'read-only' | 'workspace-write';
   allowed_tools: string;
+  /** opencode_run */
+  agent: 'build' | 'plan';
+  shell_commands: string;
+  web_fetch: boolean;
+  web_search: boolean;
+  edit: boolean;
   env_allowlist: string;
   max_duration_seconds: string;
   max_output_bytes: string;
@@ -432,10 +474,21 @@ interface ExecDraft {
 }
 
 /** Parameters accepted by each command template (mirrors the backend schema). */
-const TEMPLATE_PARAMS: Record<string, Array<'model' | 'max_turns' | 'sandbox' | 'allowed_tools'>> = {
+type TemplateParam =
+  | 'model'
+  | 'max_turns'
+  | 'sandbox'
+  | 'allowed_tools'
+  | 'agent'
+  | 'shell_commands'
+  | 'web_fetch'
+  | 'web_search'
+  | 'edit';
+const TEMPLATE_PARAMS: Record<string, TemplateParam[]> = {
   claude_code_print: ['model', 'max_turns', 'allowed_tools'],
   codex_exec: ['model', 'sandbox'],
   copilot_prompt: ['model'],
+  opencode_run: ['model', 'agent', 'shell_commands', 'web_fetch', 'web_search', 'edit'],
 };
 
 function execDraft(p?: ExecutionProfile): ExecDraft {
@@ -448,6 +501,11 @@ function execDraft(p?: ExecutionProfile): ExecDraft {
     max_turns: p?.parameters.max_turns != null ? String(p.parameters.max_turns) : '',
     sandbox: p?.parameters.sandbox ?? 'read-only',
     allowed_tools: (p?.parameters.allowed_tools ?? []).join('\n'),
+    agent: p?.parameters.agent ?? 'build',
+    shell_commands: (p?.parameters.shell_commands ?? []).join('\n'),
+    web_fetch: p?.parameters.web_fetch ?? false,
+    web_search: p?.parameters.web_search ?? false,
+    edit: p?.parameters.edit ?? true,
     env_allowlist: (p?.env_allowlist ?? []).join('\n'),
     max_duration_seconds: String(p?.max_duration_seconds ?? 3600),
     max_output_bytes: String(p?.max_output_bytes ?? 5_000_000),
@@ -502,6 +560,22 @@ export function ExecutionProfileForm({
         if (!TOOL_RE.test(t)) issues.push(`“${t}” is not a tool name such as Read or Bash(git:*).`);
       if (tools.length) parameters.allowed_tools = tools;
     }
+    if (params.includes('model') && d.provider === 'opencode' && d.model.trim() && !d.model.includes('/'))
+      issues.push(
+        'OpenCode models must be given as provider/model, for example anthropic/claude-sonnet-5-5.',
+      );
+    if (params.includes('agent')) parameters.agent = d.agent;
+    if (params.includes('shell_commands')) {
+      const commands = lines(d.shell_commands);
+      if (commands.length > 50) issues.push('At most 50 shell command patterns are allowed.');
+      for (const c of commands)
+        if (!SHELL_PATTERN_RE.test(c))
+          issues.push(`“${c}” is not a command pattern such as git status * (no shell metacharacters).`);
+      if (commands.length) parameters.shell_commands = commands;
+    }
+    if (params.includes('web_fetch')) parameters.web_fetch = d.web_fetch;
+    if (params.includes('web_search')) parameters.web_search = d.web_search;
+    if (params.includes('edit')) parameters.edit = d.edit;
     const duration = Number(d.max_duration_seconds);
     if (!Number.isInteger(duration) || duration < 60)
       issues.push('Maximum duration must be at least 60 seconds.');
@@ -575,7 +649,7 @@ export function ExecutionProfileForm({
           onChange={(e) => set('name', e.target.value)}
         />
         <SelectField
-          label="Provider"
+          label="Runtime (coding agent)"
           value={d.provider}
           onChange={(e) => {
             const provider = e.target.value as ProviderId;
@@ -604,6 +678,7 @@ export function ExecutionProfileForm({
           output for demonstrations and automated tests.
         </Notice>
       )}
+      {d.provider === 'opencode' && <OpenCodeNotice />}
       {d.provider === 'custom' && (
         <Notice kind="info">
           The custom adapter runs only the command configured locally in the host&apos;s Orchestrator config;
@@ -660,6 +735,56 @@ export function ExecutionProfileForm({
                   { value: 'workspace-write', label: 'Workspace write' },
                 ]}
               />
+            )}
+            {params.includes('agent') && (
+              <SelectField
+                label="OpenCode agent"
+                value={d.agent}
+                onChange={(e) => set('agent', e.target.value as ExecDraft['agent'])}
+                hint="Built-in agents only; the host's configuration limits which are allowed."
+                options={[
+                  { value: 'build', label: 'build (can edit)' },
+                  { value: 'plan', label: 'plan (read-only)' },
+                ]}
+              />
+            )}
+            {params.includes('shell_commands') && (
+              <TextAreaField
+                label="Allowed shell commands (one pattern per line)"
+                hint="Every other shell command is denied. The host's allow-list must also include each pattern."
+                value={d.shell_commands}
+                onChange={(e) => set('shell_commands', e.target.value)}
+              />
+            )}
+            {(params.includes('edit') || params.includes('web_fetch') || params.includes('web_search')) && (
+              <div className="flex flex-col gap-1">
+                {params.includes('edit') && (
+                  <label className="inline-flex items-center gap-2">
+                    <input type="checkbox" checked={d.edit} onChange={(e) => set('edit', e.target.checked)} />
+                    Allow file edits inside the job worktree
+                  </label>
+                )}
+                {params.includes('web_fetch') && (
+                  <label className="inline-flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={d.web_fetch}
+                      onChange={(e) => set('web_fetch', e.target.checked)}
+                    />
+                    Allow web fetch (also needs host opt-in)
+                  </label>
+                )}
+                {params.includes('web_search') && (
+                  <label className="inline-flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={d.web_search}
+                      onChange={(e) => set('web_search', e.target.checked)}
+                    />
+                    Allow web search (also needs host opt-in)
+                  </label>
+                )}
+              </div>
             )}
             {params.includes('allowed_tools') && (
               <TextAreaField
@@ -736,5 +861,18 @@ export function ExecutionProfileForm({
         )}
       </div>
     </form>
+  );
+}
+
+/** Shown wherever OpenCode is selected: what runs, what is locked down, and what is not verified. */
+function OpenCodeNotice() {
+  return (
+    <Notice kind="info">
+      <strong>OpenCode runs locked down.</strong> It is disabled on every host until the owner enables it in
+      the host&apos;s local Orchestrator config. Each job gets an isolated home and a generated
+      deny-by-default configuration; repository configuration, plugins, MCP servers and sharing are disabled.
+      Cost is estimated from models.dev pricing and budgets are enforced by the Orchestrator, not by OpenCode.
+      Real OpenCode runs against a real model have not been verified.
+    </Notice>
   );
 }

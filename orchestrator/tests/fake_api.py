@@ -71,7 +71,7 @@ HEARTBEAT_FIELDS = FACT_FIELDS | {
     "errors",
 }
 PROVIDER_FIELDS = {"provider", "available", "version", "authenticated", "capabilities"}
-PROVIDERS = ("claude_code", "codex", "copilot_cli", "custom", "simulated")
+PROVIDERS = ("claude_code", "codex", "copilot_cli", "opencode", "custom", "simulated")
 OPERATING_SYSTEMS = ("linux", "wsl", "windows", "macos")
 ARCHITECTURES = ("x86_64", "arm64", "other")
 OPERATION_MODES = ("monitoring", "managed", "hybrid")

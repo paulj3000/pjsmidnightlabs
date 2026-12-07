@@ -2,7 +2,14 @@
  * Human-readable labels and badge tones for Remote Orchestrator (v0.5) enums. Shared by the
  * infrastructure, agent-profile and orchestrator/job pages; kept free of components so any module can import it.
  */
-import type { AgentRole, HostStatus, JobStatus, OperationMode, ProviderId } from '../types/orchestrator';
+import type {
+  AgentRole,
+  HostStatus,
+  JobStatus,
+  ModelProvider,
+  OperationMode,
+  ProviderId,
+} from '../types/orchestrator';
 
 export type OrchestratorTone = 'good' | 'info' | 'warn' | 'bad' | 'neutral';
 
@@ -66,6 +73,7 @@ export const PROVIDER_LABELS: Record<ProviderId, string> = {
   claude_code: 'Claude Code',
   codex: 'Codex CLI',
   copilot_cli: 'GitHub Copilot CLI (unverified)',
+  opencode: 'OpenCode',
   custom: 'Custom local',
   simulated: 'Simulated (testing only)',
 };
@@ -75,6 +83,7 @@ export const COMMAND_TEMPLATE_LABELS: Record<string, string> = {
   claude_code_print: 'Claude Code — non-interactive print',
   codex_exec: 'Codex — exec',
   copilot_prompt: 'Copilot CLI — prompt',
+  opencode_run: 'OpenCode — run (locked down)',
   custom_local: 'Custom local (configured on the host)',
   simulated_success: 'Simulated — success',
   simulated_failure: 'Simulated — failure',
@@ -125,6 +134,21 @@ const label = <K extends string>(map: Record<K, string>, value: string | null | 
 
 export const jobStatusLabel = (status: string | null | undefined) => label(JOB_STATUS_LABELS, status);
 export const hostStatusLabel = (status: string | null | undefined) => label(HOST_STATUS_LABELS, status);
+export const MODEL_PROVIDER_LABELS: Record<ModelProvider, string> = {
+  anthropic: 'Anthropic',
+  openai: 'OpenAI',
+  google: 'Google',
+  bedrock: 'Amazon Bedrock',
+  openrouter: 'OpenRouter',
+  ollama: 'Ollama (local)',
+  other: 'Other',
+};
+
+/** Runtime ids as reported by the API (``copilot`` is the public name of ``copilot_cli``). */
+const RUNTIME_LABELS: Record<string, string> = { ...PROVIDER_LABELS, copilot: PROVIDER_LABELS.copilot_cli };
+
+export const runtimeLabel = (runtime: string | null | undefined) => label(RUNTIME_LABELS, runtime);
+export const modelProviderLabel = (value: string | null | undefined) => label(MODEL_PROVIDER_LABELS, value);
 export const providerLabel = (provider: string | null | undefined) => label(PROVIDER_LABELS, provider);
 export const roleLabel = (role: string | null | undefined) => label(ROLE_LABELS, role);
 

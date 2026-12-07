@@ -46,7 +46,9 @@ from .common import (
     RECONCILE_RESOLUTIONS,
     RETRYABLE_STATUSES,
     TERMINAL_STATUSES,
+    derived_model_provider,
     new_id,
+    runtime_for,
 )
 from .eligibility import requires_approval
 from .jobstore import SLOT_HOST, Update
@@ -101,6 +103,9 @@ def public_job(item: dict[str, Any]) -> dict[str, Any]:
         "agent_profile_id": item.get("agent_profile_id"),
         "host_id": item.get("host_id"),
         "provider": item.get("provider"),
+        "runtime": runtime_for(item.get("provider")),
+        "model": (item.get("parameters") or {}).get("model"),
+        "model_provider": derived_model_provider(item.get("provider"), (item.get("parameters") or {}).get("model")),
         "simulated": item.get("provider") == "simulated",
         "execution_profile_id": item.get("execution_profile_id"),
         "command_template": item.get("command_template"),

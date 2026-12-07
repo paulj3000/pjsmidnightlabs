@@ -98,6 +98,18 @@ class ProviderConfig:
     # authentication is then reported as "unknown". ``pml-orchestrator doctor --check-auth`` checks on demand.
     check_auth: bool = False  # claude_code, codex
     pass_budget_limit: bool = True  # claude_code only: pass a job's max_cost_usd as --max-budget-usd
+    # ---- opencode only (docs/orchestrator/opencode.md). Everything defaults to the most restrictive value.
+    allowed_agents: list[str] = field(default_factory=lambda: ["build"])
+    allowed_shell_commands: list[str] = field(default_factory=list)  # command patterns a job may allow
+    allow_web_fetch: bool = False
+    allow_web_search: bool = False
+    allow_v1: bool = False  # legacy OpenCode 1.x (reduced controls: no hard-deny policies)
+    min_version: str = "2.2.6"  # OpenCode 2.x lower bound (policies incl. websearch.use need >= 2.2.6)
+    max_version: str = "3.0.0"  # exclusive upper bound
+    credential_env: dict[str, list[str]] = field(default_factory=dict)  # OpenCode provider id -> variable names
+    ollama_base_url: str | None = None
+    trust_managed_config: bool = False  # run even though /etc/opencode (machine-wide, highest layer) exists
+    on_unsupported_control: str = "refuse"  # "refuse" | "warn" when a requested control cannot be enforced
 
 
 @dataclass
@@ -402,8 +414,94 @@ _PROVIDER_KEYS = {
     },
     "codex": {"enabled", "binary", "allowed_models", "allowed_sandboxes", "max_turns_limit", "check_auth"},
     "copilot_cli": {"enabled", "acknowledged_unverified", "argv", "prompt_via", "allowed_models"},
+    "opencode": {
+        "enabled",
+        "binary",
+        "allowed_models",
+        "allowed_agents",
+        "allowed_shell_commands",
+        "allow_web_fetch",
+        "allow_web_search",
+        "allow_v1",
+        "min_version",
+        "max_version",
+        "credential_env",
+        "ollama_base_url",
+        "trust_managed_config",
+        "on_unsupported_control",
+        "check_auth",
+    },
     "simulated": {"enabled", "write_commit", "slow_seconds"},
 }
+# OpenCode built-in primary agents a job may select. Repository-defined agents are never loaded (project
+# configuration is disabled), so only these names exist inside a managed job.
+OPENCODE_AGENTS = ("build", "plan")
+OPENCODE_MIN_V2 = (2, 2, 6)
+OPENCODE_SHELL_PATTERN_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._:/=@*+,-]{0,199}$")
+OPENCODE_PROVIDER_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
+_SEMVER_RE = re.compile(r"^(\d{1,4})\.(\d{1,4})\.(\d{1,4})$")
+
+
+def semver(value: str) -> tuple[int, int, int] | None:
+    m = _SEMVER_RE.match(value) if isinstance(value, str) else None
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3))) if m else None
+
+
+def _check_opencode(v: _V, p: dict[str, Any], pc: ProviderConfig, where: str) -> None:
+    pc.allowed_agents = v.str_list(p, "allowed_agents", where) if "allowed_agents" in p else ["build"]
+    for agent in pc.allowed_agents:
+        if agent not in OPENCODE_AGENTS:
+            v.err(f"{where}.allowed_agents: only the built-in agents {', '.join(OPENCODE_AGENTS)} can be allowed")
+    pc.allowed_shell_commands = v.str_list(p, "allowed_shell_commands", where, OPENCODE_SHELL_PATTERN_RE, 100)
+    pc.allow_web_fetch = v.boolean(p, "allow_web_fetch", where, False)
+    pc.allow_web_search = v.boolean(p, "allow_web_search", where, False)
+    pc.allow_v1 = v.boolean(p, "allow_v1", where, False)
+    pc.trust_managed_config = v.boolean(p, "trust_managed_config", where, False)
+    for key, default in (("min_version", "2.2.6"), ("max_version", "3.0.0")):
+        value = p.get(key, default)
+        if semver(value) is None:
+            v.err(f"{where}.{key}: must be a version such as {default}")
+            value = default
+        setattr(pc, key, value)
+    low, high = semver(pc.min_version), semver(pc.max_version)
+    if low is not None and low < OPENCODE_MIN_V2:
+        v.err(f"{where}.min_version: OpenCode 2.x below 2.2.6 lacks the policies the lockdown needs")
+    if low is not None and high is not None and high <= low:
+        v.err(f"{where}.max_version: must be greater than min_version")
+    mode = p.get("on_unsupported_control", "refuse")
+    if mode not in ("refuse", "warn"):
+        v.err(f"{where}.on_unsupported_control: must be 'refuse' or 'warn'")
+    else:
+        pc.on_unsupported_control = mode
+    url = p.get("ollama_base_url")
+    if url is not None:
+        parsed = urlparse(url) if isinstance(url, str) else None
+        if (
+            parsed is None
+            or not parsed.hostname
+            or parsed.username
+            or parsed.password
+            or parsed.query
+            or not (parsed.scheme == "https" or (parsed.scheme == "http" and parsed.hostname in LOOPBACK_HOSTS))
+        ):
+            v.err(f"{where}.ollama_base_url: must be an https:// URL (http only for localhost), without credentials")
+        else:
+            pc.ollama_base_url = url.rstrip("/")
+    creds = p.get("credential_env", {})
+    if not isinstance(creds, dict):
+        v.err(f"{where}.credential_env: must be a table of provider id -> list of variable names")
+        creds = {}
+    for provider_id in creds:
+        if not OPENCODE_PROVIDER_ID_RE.match(provider_id) or provider_id == "opencode":
+            v.err(f"{where}.credential_env: invalid provider id '{provider_id[:40]}'")
+            continue
+        clean = v.str_list(creds, provider_id, f"{where}.credential_env", ENV_NAME_RE, 10)
+        for name in clean:
+            if name in ENV_DENYLIST or name.startswith(("OPENCODE_", "OTEL_", "XDG_", "PML_")):
+                v.err(f"{where}.credential_env.{provider_id}: '{name}' can never be forwarded")
+        pc.credential_env[provider_id] = clean
+
+
 # GitHub Copilot CLI options that approve tools, paths or URLs wholesale (or are their shorthand). Refused in a
 # local copilot_cli argv template in addition to the generic permission-bypass list in safety.py.
 COPILOT_FORBIDDEN_ARGS = ("--allow-all", "--yolo", "--allow-all-tools", "--allow-all-paths", "--allow-all-urls")
@@ -526,6 +624,8 @@ def parse_config(data: dict[str, Any], *, source: str | None = None) -> Config:
         pc.slow_seconds = v.number(p, "slow_seconds", where, 30, 0, 3600)
         pc.check_auth = v.boolean(p, "check_auth", where, False)
         pc.pass_budget_limit = v.boolean(p, "pass_budget_limit", where, True)
+        if name == "opencode":
+            _check_opencode(v, p, pc, where)
         if name == "copilot_cli":
             for arg in pc.argv:
                 if any(arg.lower().startswith(f) for f in COPILOT_FORBIDDEN_ARGS):

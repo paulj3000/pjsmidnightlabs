@@ -100,6 +100,24 @@ acknowledged_unverified = false
 # argv = ["/usr/local/bin/copilot", "--prompt-file", "{prompt_file}"]
 prompt_via = "file"
 
+# OpenCode runtime (v0.6): disabled by default. Every job runs locked down (private HOME/XDG/TMPDIR, generated
+# deny-by-default config, repository config/plugins/MCP/sharing/auto-update off). Credentials come only from this
+# service's environment (e.g. ANTHROPIC_API_KEY), for the selected model provider. See docs/orchestrator/opencode.md.
+[providers.opencode]
+enabled = false
+binary = "opencode"                 # prefer an absolute path
+allowed_models = []                 # exact provider/model names, e.g. "anthropic/claude-sonnet-5-5"
+allowed_agents = ["build"]          # built-in agents: "build", "plan"
+allowed_shell_commands = []         # command patterns a job may allow, e.g. "npm test", "git status *"
+allow_web_fetch = false
+allow_web_search = false
+allow_v1 = false                    # accept legacy OpenCode 1.x (reduced lockdown)
+min_version = "2.2.6"               # never below 2.2.6
+max_version = "3.0.0"               # exclusive
+on_unsupported_control = "refuse"   # or "warn"
+trust_managed_config = false        # allow jobs despite /etc/opencode
+# ollama_base_url = "https://ollama.internal.example"
+
 # Simulated provider for demonstrations and tests (no AI, no credentials).
 [providers.simulated]
 enabled = true

@@ -21,13 +21,26 @@ export function ProviderCapabilities({ capabilities }: { capabilities?: Caps | n
   }
   if (capabilities.cancellation === 'process_group') items.push('Cancellable');
   if (capabilities.resource_isolation === 'provider_sandbox') items.push('Provider sandbox');
+  if (capabilities.runtime_flavor) items.push(`Flavor ${capabilities.runtime_flavor}`);
+  if (capabilities.lockdown) items.push(`Lockdown: ${capabilities.lockdown}`);
+  if (capabilities.budget_enforcement === 'orchestrator') items.push('Budget enforced by the Orchestrator');
+  if (capabilities.native_budget === false) items.push('No native budget cap');
+  if (capabilities.cost_source === 'catalog_estimate') items.push('Cost estimated (models.dev pricing)');
+  const unsupported = capabilities.unsupported_controls ?? [];
   return (
     <span
       className="flex flex-wrap items-center gap-1 text-[0.82rem] text-muted"
       data-testid="provider-capabilities"
     >
       {capabilities.verified === false && <span className="badge badge-warn">Unverified adapter</span>}
+      {capabilities.compatible === false && <span className="badge badge-bad">Incompatible version</span>}
       {items.join(' · ')}
+      {unsupported.length > 0 && (
+        <span data-testid="provider-unsupported-controls">
+          {' '}
+          · Not enforceable: {unsupported.map((c) => c.replace(/_/g, ' ')).join(', ')}
+        </span>
+      )}
     </span>
   );
 }

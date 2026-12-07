@@ -8,7 +8,7 @@ import { useDocumentTitle } from '../../../hooks/useDocumentTitle';
 import { useApi } from '../../../services/ApiContext';
 import { errorMessage } from '../../../services/apiClient';
 import { formatDateTime } from '../../../utils/format';
-import { providerLabel, roleLabel } from '../../../utils/orchestratorLabels';
+import { modelProviderLabel, providerLabel, roleLabel } from '../../../utils/orchestratorLabels';
 import { useLoader } from '../qa/pageKit';
 
 export default function AgentProfileDetail() {
@@ -37,7 +37,11 @@ export default function AgentProfileDetail() {
       <PageHeader
         breadcrumb={<Link to="/agents/profiles">Agent profiles</Link>}
         title={profile.name}
-        description={`${roleLabel(profile.role)} · ${providerLabel(profile.provider)} · version ${profile.version}, updated ${formatDateTime(profile.updated_at)}`}
+        description={`${roleLabel(profile.role)} · ${providerLabel(profile.provider)}${
+          profile.model_provider
+            ? ` · ${modelProviderLabel(profile.model_provider)}${profile.model_provider_source === 'derived' ? ' (derived)' : ''}`
+            : ''
+        }${profile.model ? ` · ${profile.model}` : ''} · version ${profile.version}, updated ${formatDateTime(profile.updated_at)}`}
         actions={
           <Link
             to={`/orchestrator?agent_profile_id=${encodeURIComponent(profile.agent_profile_id)}`}

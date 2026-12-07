@@ -26,7 +26,7 @@ import { useApi } from '../../../services/ApiContext';
 import { ApiError, errorMessage } from '../../../services/apiClient';
 import type { DispatchCandidate, ExecutionJob, JobResult } from '../../../types/orchestrator';
 import { formatDateTime, labelize, localInputToIso } from '../../../utils/format';
-import { providerLabel } from '../../../utils/orchestratorLabels';
+import { modelProviderLabel, providerLabel } from '../../../utils/orchestratorLabels';
 import { TextBlock, useLoader } from '../qa/pageKit';
 
 type DialogKind =
@@ -92,7 +92,7 @@ export default function JobDetail() {
           <Summary job={job} />
           <LinkedTask job={job} />
           <JobTaskBranch job={job} />
-          <UsageSection result={job.result} />
+          <UsageSection result={job.result} provider={job.provider} />
           <JobBudgetPanel jobId={job.job_id} refreshKey={`${job.status}:${job.attempt}`} />
         </div>
       </div>
@@ -125,7 +125,9 @@ function Summary({ job }: { job: ExecutionJob }) {
     <section className="card" aria-labelledby="job-summary">
       <h2 id="job-summary">Summary</h2>
       <dl className={DL}>
-        <Row label="Provider">{providerLabel(job.provider)}</Row>
+        <Row label="Runtime">{providerLabel(job.provider)}</Row>
+        <Row label="Model provider">{modelProviderLabel(job.model_provider)}</Row>
+        <Row label="Model">{job.model ? <code>{job.model}</code> : 'Runtime default'}</Row>
         <Row label="Agent profile">
           <Link to={`/agents/profiles/${encodeURIComponent(job.agent_profile_id)}`}>
             {job.agent_profile_id}
@@ -312,7 +314,13 @@ function UsageList({ values }: { values: Record<string, number> | null | undefin
   );
 }
 
-function UsageSection({ result }: { result: JobResult | null | undefined }) {
+function UsageSection({
+  result,
+  provider,
+}: {
+  result: JobResult | null | undefined;
+  provider?: ExecutionJob['provider'];
+}) {
   return (
     <section className="card" aria-labelledby="job-usage">
       <h2 id="job-usage">Usage</h2>
@@ -327,6 +335,12 @@ function UsageSection({ result }: { result: JobResult | null | undefined }) {
       <p className="mt-2 text-[0.8rem] text-muted">
         Estimates are calculated by PJS Midnight Labs and may differ from what the provider bills.
       </p>
+      {provider === 'opencode' && (
+        <p className="mt-1 text-[0.8rem] text-muted" data-testid="usage-opencode-note">
+          OpenCode reports cost estimated from models.dev pricing, not the amount billed; budgets are enforced
+          by the Orchestrator from that estimate and the reported tokens.
+        </p>
+      )}
     </section>
   );
 }

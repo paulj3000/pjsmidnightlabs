@@ -64,18 +64,48 @@ The documentation site was blocked. The vendor repository's changelog mentions `
 * authentication is always **unknown** (no non-interactive status command could be verified); usage and cost are not
   parsed; only event types containing `warning`/`error` are classified.
 
+## OpenCode (`opencode`) — documentation, help and source verified; not executed
+
+Added in v0.6 ([OpenCode runtime](opencode.md)). Sources (2026-12-07): official docs `https://opencode.ai/docs/`
+(2.x) and `https://opencode.ai/v1/docs/` (1.x) — read; `--help` of `opencode-ai@1.19.6` and `@opencode/cli@2.4.5`
+captured as a non-root user with an isolated HOME (fixtures in `orchestrator/tests/fixtures/opencode/`); the 2.4.5
+source (tag `v2.4.5`, MIT) and strings of the 1.19.6 binary — read. **No real OpenCode run against a real model was
+performed**; tests use fake 1.x/2.x binaries (`orchestrator/tests/fake_opencode.py`).
+
+| Fact | Source | Used for |
+| --- | --- | --- |
+| `--version` prints `1.19.6` (1.x) or `opencode v2.4.5` (2.x) | help captures | version and flavour detection |
+| `run --format json --model provider/model --agent <a>`; 2.x `--standalone` (private server), `--archived`; 1.x `--pure` | help captures, docs | job command; required flags checked in `run --help` |
+| a piped stdin is read to EOF as the message | 1.x binary, 2.x `run.rs` | prompt via stdin, then closed |
+| `--auto` approves every permission not denied | docs, help | never used; refused by the argv check |
+| JSON events: `step_start`, `text`, `tool_use`, `step_finish {part.tokens, part.cost}`, `error` (2.x `error.message`, 1.x `error.data.message` / `error.name`) | 2.x source, 1.x binary | events, usage, failure |
+| `cost` is an estimate from the models.dev catalog; 0 for subscription logins, local and unknown models | docs (providers) | cost kind `estimated` |
+| no native cost/token cap | docs, source | Orchestrator-side budget |
+| `OPENCODE_DISABLE_PROJECT_CONFIG`, `_CLAUDE_CODE`, `_AUTOUPDATE`, `_MODELS_FETCH`, `_FREE_MODELS`, `OPENCODE_CONFIG_DIR`; 1.x `OPENCODE_PURE`, `_DISABLE_EXTERNAL_SKILLS`, `OPENCODE_PERMISSION` | docs, binaries | lockdown |
+| 2.x ordered `permissions` and hard-deny `policies` (2.2.3+, `websearch.use` 2.2.6+) | docs, source | deny-by-default config; version floor 2.2.6 |
+| `/etc/opencode` managed configuration is the highest layer | docs | job refused unless trusted |
+| 2.x tears a run down within 10 s | source | `cancel_grace_seconds` ≥ 12 advice |
+| 1.x `auth list` with no credentials prints `0 credentials` | help capture (reconstructed) | auth readiness |
+
+Not executed: 2.x `auth list` and `models` (server-backed). Unverified: see [OpenCode — Unverified](opencode.md#unverified).
+
 ## Capability facts
 
 Each provider reports (register + heartbeat, additive `capabilities`; shown on the host page):
 
-| | Claude Code | Codex | Copilot CLI | Simulated | Custom |
-| --- | --- | --- | --- | --- | --- |
-| auth status | `claude auth status` (opt-in) | `codex login status` (opt-in) | unknown | unknown | unknown |
-| cost_enforcement | `provider_reported` (estimate; `subscription` when logged in with a claude.ai/OAuth-token login) | `unknown` (`subscription` with a ChatGPT login) | `unknown` | `provider_reported` (always 0, simulated) | `unknown` |
-| usage_reporting | `tokens_and_cost` | `tokens` | `none` | `tokens_and_cost` | `none` |
-| live_usage | yes (tokens; cost only with the result) | no (end of turn) | no | no | no |
-| cancellation | `process_group` | `process_group` | `process_group` | `process_group` | `process_group` |
-| resource_isolation | `none` | `provider_sandbox` | `none` | `none` | `none` |
+| | Claude Code | Codex | Copilot CLI | OpenCode (v0.6) | Simulated | Custom |
+| --- | --- | --- | --- | --- | --- | --- |
+| auth status | `claude auth status` (opt-in) | `codex login status` (opt-in) | unknown | 1.x `opencode auth list` (opt-in); 2.x unverified | unknown | unknown |
+| cost_enforcement | `provider_reported` (estimate; `subscription` when logged in with a claude.ai/OAuth-token login) | `unknown` (`subscription` with a ChatGPT login) | `unknown` | `estimated` (models.dev pricing; budget enforced by the Orchestrator) | `provider_reported` (always 0, simulated) | `unknown` |
+| usage_reporting | `tokens_and_cost` | `tokens` | `none` | `tokens_and_cost` | `tokens_and_cost` | `none` |
+| live_usage | yes (tokens; cost only with the result) | no (end of turn) | no | yes (per step) | no | no |
+| cancellation | `process_group` | `process_group` | `process_group` | `process_group` (includes the private server) | `process_group` | `process_group` |
+| resource_isolation | `none` | `provider_sandbox` | `none` | `none` (permissions, no sandbox) | `none` | `none` |
+| version compatibility | — | — | — | 2.x 2.2.6 to < 3.0.0 (verified 2.4.5); 1.x 1.19.6 to < 2.0 opt-in | — | — |
+
+OpenCode also reports `compatible`, `runtime_flavor` (`v1`/`v2`), `lockdown` (`full`/`reduced`/`unavailable`),
+`budget_enforcement = orchestrator`, `native_budget = false`, `cost_source = catalog_estimate` and
+`unsupported_controls`. It is reported only when enabled in the host's configuration.
 
 `execution_available` = installed, enabled locally, and (Copilot) acknowledged with an argv template. Host-level
 isolation (systemd scope / rlimits) is reported separately as `resource_enforcement`.

@@ -10,6 +10,7 @@ import json
 import os
 import signal
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
@@ -40,6 +41,7 @@ from pml_orchestrator.migration import describe_mode, detect_conflicts, migratio
 from pml_orchestrator.providers import PROVIDER_NAMES, CommandContext, adapter_for_job, provider_statuses
 from pml_orchestrator.providers.base import version_tuple
 from pml_orchestrator.providers.claude_code import MAX_BUDGET_MIN_VERSION
+from pml_orchestrator.providers.opencode import OpenCodeAdapter
 from pml_orchestrator.redact import redact_text
 from pml_orchestrator.resources import detect_enforcement, host_facts, is_wsl
 from pml_orchestrator.runner import JobRejected, validate_assignment
@@ -127,7 +129,7 @@ def _registration_facts(cfg: Config) -> dict[str, Any]:
     facts = host_facts(disk_path=cfg.state_dir, hostname=cfg.hostname, display_name=cfg.display_name)
     facts.update(
         {
-            "providers": [s.to_fact() for s in provider_statuses(cfg)],
+            "providers": [s.to_fact() for s in provider_statuses(cfg) if s.reportable],
             "operation_mode": cfg.operation_mode,
             "local_execution_enabled": enabled,
             "max_concurrent": cfg.max_concurrent,
@@ -448,12 +450,56 @@ def provider_checks(cfg: Config, *, only: str | None = None, check_auth: bool = 
                     f"isolation: {caps.get('resource_isolation')}",
                 )
             )
+        if s.provider == "opencode" and s.enabled:
+            checks += _opencode_checks(cfg, s)
         if s.provider == "claude_code" and s.available:
             found = version_tuple(s.version)
             if found is not None and found < MAX_BUDGET_MIN_VERSION:
                 checks.append(_check(f"{name} budget cap", "warn", "this version predates --max-budget-usd; upgrade"))
     if only and not checks:
         checks.append(_check(f"provider {only}", "info", "not configured on this host"))
+    return checks
+
+
+def _opencode_checks(cfg: Config, s: Any) -> list[dict[str, str]]:
+    """OpenCode status lines: installed, version, compatible, controls enforceable, auth readiness."""
+    caps = s.capabilities or {}
+    name = "provider opencode"
+    if not caps.get("installed"):
+        detail = "the opencode program was not found (PATH or providers.opencode.binary)"
+        return [_check(f"{name} installed", "fail", detail)]
+    compatible = bool(caps.get("compatible"))
+    checks = [
+        _check(
+            f"{name} compatible",
+            "ok" if compatible else "fail",
+            f"{s.detail or 'unknown'} (runtime {caps.get('runtime_flavor')})",
+        ),
+        _check(
+            f"{name} controls",
+            "ok" if caps.get("lockdown") == "full" else "warn" if caps.get("lockdown") == "reduced" else "fail",
+            f"lockdown {caps.get('lockdown')}; enforced by the Orchestrator: budget (cost/token limits from "
+            f"step estimates), timeout, process-group cancellation, per-job HOME/config; not provided by OpenCode: "
+            f"{', '.join(caps.get('unsupported_controls') or []) or 'none'}",
+        ),
+    ]
+    auth = s.auth_status
+    readiness = {"authenticated": "ok", "unauthenticated": "NOT ready"}.get(auth, "unverified")
+    checks.append(
+        _check(
+            f"{name} auth readiness",
+            "ok" if auth == "authenticated" else "warn" if auth == "unauthenticated" else "info",
+            f"{readiness} ({s.auth_detail or 'run doctor --check-auth'})",
+        )
+    )
+    if cfg.cancel_grace_seconds < 12:
+        checks.append(
+            _check(
+                f"{name} cancellation",
+                "warn",
+                "execution.cancel_grace_seconds is below 12 s; OpenCode 2.x needs up to 10 s to tear down a run",
+            )
+        )
     return checks
 
 
@@ -497,6 +543,16 @@ def cmd_validate(args: argparse.Namespace) -> int:
 
 def cmd_providers(args: argparse.Namespace) -> int:
     cfg = _config(args)
+    if getattr(args, "models", False):
+        adapter = OpenCodeAdapter(cfg.provider("opencode"))
+        if not adapter.config.enabled or not adapter.binary_path():
+            raise CliError("OpenCode is not enabled or not installed on this host")
+        models, detail = adapter.list_models(allow_private_server=args.allow_private_server)
+        allowed = set(adapter.config.allowed_models)
+        rows = [{"model": m, "allowed": m in allowed} for m in models or []]
+        text = "\n".join([detail, *[f"{r['model']}{'  (allowed)' if r['allowed'] else ''}" for r in rows]])
+        _out(args, {"detail": detail, "models": rows}, text)
+        return 0 if models is not None else 1
     statuses = provider_statuses(cfg, check_auth=True if args.check_auth else None, fresh_auth=args.check_auth)
     rows = [
         {"provider": s.provider, "detail": s.detail, "auth_detail": s.auth_detail, **s.capabilities} for s in statuses
@@ -659,17 +715,32 @@ def dry_run_plan(cfg: Config, job: dict[str, Any], state: StateStore) -> dict[st
     except (SafetyError, GitError) as exc:
         report["refusals"].append(f"worktree: {exc}")
     prompt_path = os.path.join(cfg.state_dir, "prompts", "prompt-XXXXXXXX.txt")
-    try:
-        adapter = adapter_for_job(cfg, str(job.get("provider")), job.get("agent_profile_id"))
-        spec = adapter.build_command(
-            str(job.get("command_template")), job.get("parameters") or {}, CommandContext(worktree_path, prompt_path)
-        )
-        report["argv"] = spec.argv
-        report["prompt_delivery"] = "stdin" if spec.prompt_via == "stdin" else f"file {prompt_path} (mode 0600)"
-    except SafetyError as exc:
-        report["refusals"].append(f"command: {exc}")
     env = build_env(job.get("env_allowlist"), cfg.env_allowlist)
     report["environment_names"] = sorted(env)
+    try:
+        adapter = adapter_for_job(cfg, str(job.get("provider")), job.get("agent_profile_id"))
+        with tempfile.TemporaryDirectory(prefix="pml-dry-run-") as tmp:
+            # Adapters with their own environment (OpenCode) write it into a throw-away job directory here.
+            job_dir = os.path.join(tmp, "job") if isinstance(adapter, OpenCodeAdapter) else None
+            limits = report.get("limits") or {}
+            ctx = CommandContext(
+                worktree_path,
+                prompt_path,
+                max_cost_usd=limits.get("max_cost_usd"),
+                job_dir=job_dir if os.path.isdir(worktree_path) else None,
+                base_env=env,
+            )
+            spec = adapter.build_command(str(job.get("command_template")), job.get("parameters") or {}, ctx)
+            if spec.env is not None and ctx.job_dir:
+                report["environment_names"] = sorted(spec.env)
+                config_file = Path(spec.env["OPENCODE_CONFIG_DIR"]) / "opencode.json"
+                report["generated_config"] = json.loads(config_file.read_text(encoding="utf-8"))
+        report["argv"] = spec.argv
+        report["prompt_delivery"] = "stdin" if spec.prompt_via == "stdin" else f"file {prompt_path} (mode 0600)"
+        if spec.notices:
+            report["notes"] += spec.notices
+    except SafetyError as exc:
+        report["refusals"].append(f"command: {exc}")
     report["cwd"] = worktree_path
     report["prompt_characters"] = len(job.get("prompt") or "")
     report["would_execute"] = not report["refusals"]
@@ -700,6 +771,9 @@ def cmd_dry_run(args: argparse.Namespace) -> int:
         lines += [f"  {c}" for c in report["worktree"]["git_commands"]]
     if report.get("limits"):
         lines.append(f"limits: {report['limits']}")
+    lines += [f"note: {n}" for n in report["notes"]]
+    if report.get("generated_config"):
+        lines.append("generated OpenCode configuration: " + json.dumps(report["generated_config"]))
     lines += [f"REFUSED: {r}" for r in report["refusals"]]
     lines.append("result: " + ("would execute" if report["would_execute"] else "would be refused"))
     _out(args, report, "\n".join(lines))
@@ -837,6 +911,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
     s = sub.add_parser("providers", help="provider capabilities (installed, version, auth, cost/usage support)")
     s.add_argument("--check-auth", action="store_true", help="run the official auth status commands")
+    s.add_argument(
+        "--models", action="store_true", help="list OpenCode models from its bundled catalog (never refreshed)"
+    )
+    s.add_argument(
+        "--allow-private-server",
+        action="store_true",
+        help="OpenCode 2.x only: allow a private (--standalone) server for --models; it is stopped afterwards",
+    )
     s.set_defaults(func=cmd_providers)
     sub.add_parser("agents", help="list locally registered agents and providers").set_defaults(func=cmd_agents)
     sub.add_parser(

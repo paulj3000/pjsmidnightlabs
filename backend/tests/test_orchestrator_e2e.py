@@ -705,3 +705,87 @@ def test_credential_revocation_mid_run_stops_the_job_on_the_host(aws, host, cloc
     clock.advance(301)
     maintenance.evaluate_leases()
     assert server_job(job["job_id"])["status"] == "recovery_required"
+
+
+# ---------------------------------------------------------------- v0.6: OpenCode runtime (fake binary)
+
+OPENCODE_MODEL = "anthropic/claude-sonnet-5-5"
+OPENCODE_SECRET = "zzE2eOpenCodeSecretValue0123456789"
+
+
+@pytest.mark.usefixtures("requires_non_root")
+def test_opencode_runtime_full_lifecycle_with_a_fake_binary(aws, tmp_path, transport, git_repo, monkeypatch):
+    """A fake ``opencode`` (2.x CLI shape, real captured --version/--help) runs a whole job: enrolment, facts,
+    profile with runtime + model provider, approval, claim, locked-down run, events, usage, completion. Real
+    OpenCode against a real model is NOT exercised here."""
+    from fake_opencode import write_fake_opencode
+
+    from pml_orchestrator.providers import opencode as oc
+
+    monkeypatch.setattr(oc, "MANAGED_CONFIG_DIRS", ())
+    monkeypatch.setenv("ANTHROPIC_API_KEY", OPENCODE_SECRET)
+    binary, record_path = write_fake_opencode(tmp_path / "bin", "v2")
+    settings = {"enabled": True, "binary": str(binary), "allowed_models": [OPENCODE_MODEL]}
+    host = Host(tmp_path, transport, git_repo, monkeypatch, providers={"opencode": settings})
+    try:
+        account_id = account_id_for(SUB)
+        project_id = create_project(SUB)
+        host.register(create_enrollment_token(SUB, project_ids=[project_id])["token"])
+        facts = host.transport.responses("/register")[-1]["body"]
+        reported = next(p for p in facts["providers"] if p["provider"] == "opencode")
+        assert reported["version"] == "2.4.5" and reported["capabilities"]["compatible"] is True
+        assert reported["capabilities"]["lockdown"] == "full"
+        enable_execution(SUB)
+        enable_project(project_id, SUB, providers=("opencode",))
+        status, data = dash(
+            "PATCH /v1/hosts/{hostId}",
+            SUB,
+            path_params={"hostId": host.host_id},
+            body={"execution_enabled": True, "confirm": CONFIRM},
+        )
+        assert status == 200, data
+        execution = create_execution_profile(
+            SUB,
+            name="OpenCode",
+            provider="opencode",
+            command_template="opencode_run",
+            parameters={"model": OPENCODE_MODEL, "agent": "build"},
+        )
+        agent = create_agent_profile(
+            SUB, project_id, execution["execution_profile_id"], provider="opencode", model_provider="anthropic"
+        )
+        assert agent["runtime"] == "opencode" and agent["model_provider"] == "anthropic"
+        task = make_task(account_id, project_id)
+        orch = host.orchestrator()
+        assert orch.heartbeat() is not None
+        status, data = dash("GET /v1/hosts/{hostId}", SUB, path_params={"hostId": host.host_id})
+        stored = next(p for p in data["data"]["providers"] if p["provider"] == "opencode")
+        assert stored["capabilities"]["budget_enforcement"] == "orchestrator"
+        assert stored["capabilities"]["cost_source"] == "catalog_estimate"
+
+        job = queued_job({"project_id": project_id, "agent": agent, "task": task}, host.host_id)
+        assert job["runtime"] == "opencode" and job["model"] == OPENCODE_MODEL and job["model_provider"] == "anthropic"
+        orch.run(once=True, once_timeout=90)
+
+        done = server_job(job["job_id"])
+        assert done["status"] == "completed", done
+        result = done["result"]
+        assert result["outcome"] == "completed" and result["exit_code"] == 0
+        assert "OpenCode session ses_fake123" in result["summary"]
+        claim = host.transport.responses("/jobs/claim")[0]["response"]["data"]["jobs"][0]
+        assert claim["provider"] == "opencode" and claim["command_template"] == "opencode_run"
+        assert claim["limits"].get("cost_enforcement") in (None, "estimated")
+        complete = host.transport.responses("/complete")[-1]["body"]
+        assert complete["usage"]["cost_kind"] == "estimated"
+        assert complete["usage"]["provider_reported"]["cost_usd"] > 0
+        run = json.loads(record_path.read_text())
+        assert "--standalone" in run["argv"] and "--auto" not in run["argv"]
+        assert run["env"]["OPENCODE_DISABLE_PROJECT_CONFIG"] == "1"
+        assert run["cwd"].startswith(git_repo["worktree_root"])
+        status, data = job_call("GET", "/events", job["job_id"], SUB)
+        messages = "\n".join(e["message"] for e in data["data"]["items"])
+        assert "lockdown full" in messages
+        # The provider credential never left the host.
+        assert OPENCODE_SECRET not in json.dumps(host.transport.calls)
+    finally:
+        host.close()

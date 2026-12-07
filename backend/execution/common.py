@@ -72,7 +72,7 @@ AGENT_ROLES = (
     "general_purpose",
 )
 # Provider ids. ``simulated`` exists for tests and demonstrations and is clearly labelled as such.
-PROVIDERS = ("claude_code", "codex", "copilot_cli", "custom", "simulated")
+PROVIDERS = ("claude_code", "codex", "copilot_cli", "opencode", "custom", "simulated")
 UNVERIFIED_PROVIDERS = frozenset({"copilot_cli"})  # official docs not verified; requires explicit opt-in
 # Fixed command templates the Orchestrator knows. The website can choose a template and
 # validated parameters; it can never send a command string.
@@ -80,10 +80,53 @@ COMMAND_TEMPLATES = {
     "claude_code": ("claude_code_print",),
     "codex": ("codex_exec",),
     "copilot_cli": ("copilot_prompt",),
+    "opencode": ("opencode_run",),
     "custom": ("custom_local",),  # resolved to a command defined only in the host's local config
     "simulated": ("simulated_success", "simulated_failure", "simulated_slow", "simulated_crash"),
 }
 BRANCH_STRATEGIES = ("task_branch", "existing_branch", "no_branch")
+
+# The coding agent *runtime* (the program the host runs) is kept separate from the *AI model provider* (whose
+# model it calls) and the model. ``provider`` (above) is the stored runtime id and stays the source of truth for
+# compatibility; ``runtime`` is its public name. OpenCode can call many model providers.
+RUNTIMES = ("claude_code", "codex", "copilot", "opencode", "custom", "simulated")
+PROVIDER_RUNTIME = {
+    "claude_code": "claude_code",
+    "codex": "codex",
+    "copilot_cli": "copilot",
+    "opencode": "opencode",
+    "custom": "custom",
+    "simulated": "simulated",
+}
+RUNTIME_PROVIDER = {runtime: provider for provider, runtime in PROVIDER_RUNTIME.items()}
+MODEL_PROVIDERS = ("anthropic", "openai", "google", "bedrock", "openrouter", "ollama", "other")
+# Default model provider when a profile does not say (existing profiles keep working unchanged).
+RUNTIME_DEFAULT_MODEL_PROVIDER = {"claude_code": "anthropic", "codex": "openai"}
+# OpenCode model ids are "<opencode provider id>/<model>"; the prefix decides the model provider.
+OPENCODE_MODEL_PROVIDERS = {
+    "anthropic": "anthropic",
+    "openai": "openai",
+    "google": "google",
+    "google-vertex": "google",
+    "amazon-bedrock": "bedrock",
+    "openrouter": "openrouter",
+    "ollama": "ollama",
+}
+
+
+def runtime_for(provider: Any) -> str | None:
+    return PROVIDER_RUNTIME.get(provider) if isinstance(provider, str) else None
+
+
+def derived_model_provider(provider: Any, model: Any) -> str | None:
+    """Model provider implied by the runtime and model (``None`` when it cannot be known)."""
+    if provider == "opencode":
+        if isinstance(model, str) and "/" in model:
+            return OPENCODE_MODEL_PROVIDERS.get(model.split("/", 1)[0], "other")
+        return None
+    return RUNTIME_DEFAULT_MODEL_PROVIDER.get(provider) if isinstance(provider, str) else None
+
+
 ENV_NAME_RE = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
 # Variables never forwarded to agent processes, whatever an allowlist says.
 ENV_DENYLIST = frozenset({"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "PML_HOST_CREDENTIAL"})
