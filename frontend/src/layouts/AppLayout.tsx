@@ -44,8 +44,8 @@ export function AppLayout() {
         </button>
         <Brand to="/dashboard" />
         <div className="ml-auto flex min-w-0 items-center gap-3">
-          {user && <UserMenu user={user} onSignOut={() => void handleSignOut()} />}
           <NotificationsInbox />
+          {user && <UserMenu user={user} onSignOut={() => void handleSignOut()} />}
         </div>
       </header>
       <nav
