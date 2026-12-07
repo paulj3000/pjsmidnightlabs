@@ -1,0 +1,103 @@
+import { RetentionDays } from 'aws-cdk-lib/aws-logs';
+
+/**
+ * Deployment settings, read from the build environment when Amplify synthesizes the backend.
+ * Every value has a safe default; override them in Amplify Console > Hosting > Environment variables.
+ * None of these are secrets.
+ */
+export interface PmlSettings {
+  /** True for the production branch: fixed resource names, deletion protection, PITR, retained data. */
+  isProduction: boolean;
+  /** Short environment label used in alarm names and Lambda logs ("prod", a branch name, or "sandbox"). */
+  environment: string;
+  allowedOrigins: string[];
+  alarmEmail?: string;
+  logRetention: RetentionDays;
+  messageRetentionDays: number;
+  maxAgentNameLength: number;
+  maxMessageLength: number;
+  maxRequestBytes: number;
+  maxDataDepth: number;
+  defaultRateLimitPerMinute: number;
+  defaultDailyMessageQuota: number;
+  defaultMaxAgents: number;
+  defaultMaxApiKeys: number;
+  apiThrottleRateLimit: number;
+  apiThrottleBurstLimit: number;
+  processorMaxConcurrency: number;
+}
+
+type Env = Record<string, string | undefined>;
+
+function int(env: Env, name: string, fallback: number, min: number, max: number): number {
+  const raw = env[name]?.trim();
+  if (!raw) return fallback;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < min || value > max) {
+    throw new Error(`${name} must be an integer between ${min} and ${max} (got "${raw}").`);
+  }
+  return value;
+}
+
+const RETENTION: Record<number, RetentionDays> = {
+  7: RetentionDays.ONE_WEEK,
+  14: RetentionDays.TWO_WEEKS,
+  30: RetentionDays.ONE_MONTH,
+  60: RetentionDays.TWO_MONTHS,
+  90: RetentionDays.THREE_MONTHS,
+  180: RetentionDays.SIX_MONTHS,
+  365: RetentionDays.ONE_YEAR,
+};
+
+/** Amplify turns a branch like "feature/x" into the subdomain "feature-x". */
+export function branchSubdomain(branch: string): string {
+  return branch.replace(/[^A-Za-z0-9-]/g, '-');
+}
+
+export function loadSettings(env: Env = process.env): PmlSettings {
+  const branch = env.AWS_BRANCH?.trim();
+  const appId = env.AWS_APP_ID?.trim();
+  const productionBranch = env.PML_PRODUCTION_BRANCH?.trim() || 'main';
+  const isProduction = !!branch && branch === productionBranch;
+
+  const origins = new Set<string>();
+  if (branch && appId) origins.add(`https://${branchSubdomain(branch)}.${appId}.amplifyapp.com`);
+  if (!isProduction) origins.add('http://localhost:5173');
+  for (const origin of (env.PML_ALLOWED_ORIGINS ?? '').split(',')) {
+    const trimmed = origin.trim().replace(/\/+$/, '');
+    if (!trimmed) continue;
+    if (!/^https?:\/\/[^/\s]+$/.test(trimmed)) {
+      throw new Error(`PML_ALLOWED_ORIGINS contains an invalid origin: "${trimmed}"`);
+    }
+    origins.add(trimmed);
+  }
+
+  const retentionDays = int(env, 'PML_LOG_RETENTION_DAYS', 30, 7, 365);
+  const logRetention = RETENTION[retentionDays];
+  if (!logRetention) throw new Error(`PML_LOG_RETENTION_DAYS must be one of ${Object.keys(RETENTION).join(', ')}.`);
+
+  const alarmEmail = env.PML_ALARM_EMAIL?.trim() || undefined;
+  if (alarmEmail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(alarmEmail)) {
+    throw new Error('PML_ALARM_EMAIL is not a valid e-mail address.');
+  }
+
+  return {
+    isProduction,
+    environment: isProduction ? 'prod' : branch ? branchSubdomain(branch) : 'sandbox',
+    allowedOrigins: [...origins],
+    alarmEmail,
+    logRetention,
+    messageRetentionDays: int(env, 'PML_MESSAGE_RETENTION_DAYS', 0, 0, 3650),
+    maxAgentNameLength: int(env, 'PML_MAX_AGENT_NAME_LENGTH', 128, 1, 1024),
+    maxMessageLength: int(env, 'PML_MAX_MESSAGE_LENGTH', 8192, 1, 65536),
+    maxRequestBytes: int(env, 'PML_MAX_REQUEST_BYTES', 32768, 1024, 262144),
+    maxDataDepth: int(env, 'PML_MAX_DATA_DEPTH', 10, 1, 64),
+    defaultRateLimitPerMinute: int(env, 'PML_DEFAULT_RATE_LIMIT_PER_MINUTE', 600, 1, 1_000_000),
+    defaultDailyMessageQuota: int(env, 'PML_DEFAULT_DAILY_MESSAGE_QUOTA', 100_000, 1, 100_000_000),
+    defaultMaxAgents: int(env, 'PML_DEFAULT_MAX_AGENTS', 1000, 1, 100_000),
+    defaultMaxApiKeys: int(env, 'PML_DEFAULT_MAX_API_KEYS', 25, 1, 1000),
+    apiThrottleRateLimit: int(env, 'PML_API_THROTTLE_RATE_LIMIT', 50, 1, 10_000),
+    apiThrottleBurstLimit: int(env, 'PML_API_THROTTLE_BURST_LIMIT', 100, 1, 5000),
+    processorMaxConcurrency: int(env, 'PML_PROCESSOR_MAX_CONCURRENCY', 5, 2, 1000),
+  };
+}

@@ -8,7 +8,10 @@ export function ConfigError({ problems }: { problems: string[] }) {
           <li key={p}>{p}</li>
         ))}
       </ul>
-      <p>Set the VITE_* environment variables in AWS Amplify and redeploy. See docs/deployment/amplify.md.</p>
+      <p>
+        The Amplify backend build did not produce amplify_outputs.json. Check the Backend phase of the Amplify
+        build log. See docs/deployment/amplify.md.
+      </p>
     </main>
   );
 }

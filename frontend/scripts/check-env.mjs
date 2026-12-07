@@ -1,16 +1,7 @@
 // Fails the production build early with a clear message when configuration is missing.
-// Values are read from the process environment (Amplify build settings) or frontend/.env.production.
-import { readFileSync, existsSync } from 'node:fs';
-
-const REQUIRED = {
-  VITE_API_URL:
-    'Dashboard API base URL (SAM output ApiUrl), e.g. https://abc123.execute-api.us-west-1.amazonaws.com',
-  VITE_REPORT_API_URL:
-    'Reporting endpoint (SAM output ReportUrl), e.g. https://abc123.execute-api.us-west-1.amazonaws.com/v1/report',
-  VITE_AWS_REGION: 'AWS region of the stack, e.g. us-west-1',
-  VITE_COGNITO_USER_POOL_ID: 'Cognito user pool ID (SAM output UserPoolId), e.g. us-west-1_AbCdEf123',
-  VITE_COGNITO_USER_POOL_CLIENT_ID: 'Cognito app client ID (SAM output UserPoolClientId)',
-};
+// In Amplify the backend phase writes frontend/amplify_outputs.json; locally the VITE_*
+// variables (process environment, .env, .env.production) are an alternative.
+import { existsSync, readFileSync } from 'node:fs';
 
 function fileEnv(path) {
   if (!existsSync(path)) return {};
@@ -33,22 +24,41 @@ function fileEnv(path) {
 }
 
 const env = { ...fileEnv('.env'), ...fileEnv('.env.production'), ...process.env };
+let outputs = {};
+if (existsSync('amplify_outputs.json')) {
+  try {
+    outputs = JSON.parse(readFileSync('amplify_outputs.json', 'utf8'));
+  } catch {
+    console.error('amplify_outputs.json is not valid JSON.');
+    process.exit(1);
+  }
+}
+
+const values = {
+  apiUrl: outputs.custom?.pml?.api_url || env.VITE_API_URL,
+  reportUrl: outputs.custom?.pml?.report_url || env.VITE_REPORT_API_URL,
+  region: outputs.auth?.aws_region || env.VITE_AWS_REGION,
+  userPoolId: outputs.auth?.user_pool_id || env.VITE_COGNITO_USER_POOL_ID,
+  clientId: outputs.auth?.user_pool_client_id || env.VITE_COGNITO_USER_POOL_CLIENT_ID,
+};
+const labels = {
+  apiUrl: 'API URL (custom.pml.api_url / VITE_API_URL)',
+  reportUrl: 'Reporting URL (custom.pml.report_url / VITE_REPORT_API_URL)',
+  region: 'AWS region (auth.aws_region / VITE_AWS_REGION)',
+  userPoolId: 'Cognito user pool (auth.user_pool_id / VITE_COGNITO_USER_POOL_ID)',
+  clientId: 'Cognito app client (auth.user_pool_client_id / VITE_COGNITO_USER_POOL_CLIENT_ID)',
+};
+
 const problems = [];
-for (const [name, description] of Object.entries(REQUIRED)) {
-  const value = env[name];
-  if (!value) problems.push(`  - ${name} is not set. Expected: ${description}`);
+for (const [key, label] of Object.entries(labels)) {
+  if (!values[key]) problems.push(`  - ${label} is missing.`);
 }
-for (const name of ['VITE_API_URL', 'VITE_REPORT_API_URL']) {
-  const value = env[name];
-  if (value && !/^https:\/\//.test(value))
-    problems.push(`  - ${name} must start with https:// (got "${value}")`);
+for (const key of ['apiUrl', 'reportUrl']) {
+  if (values[key] && !/^https:\/\//.test(values[key]))
+    problems.push(`  - ${labels[key]} must start with https:// (got "${values[key]}")`);
 }
-if (
-  env.VITE_COGNITO_USER_POOL_ID &&
-  env.VITE_AWS_REGION &&
-  !env.VITE_COGNITO_USER_POOL_ID.startsWith(`${env.VITE_AWS_REGION}_`)
-) {
-  problems.push('  - VITE_COGNITO_USER_POOL_ID does not belong to VITE_AWS_REGION.');
+if (values.userPoolId && values.region && !values.userPoolId.startsWith(`${values.region}_`)) {
+  problems.push('  - The Cognito user pool does not belong to the configured region.');
 }
 if (env.VITE_AUTH_MODE === 'mock')
   problems.push('  - VITE_AUTH_MODE=mock must not be used for production builds.');
@@ -61,8 +71,13 @@ for (const name of Object.keys(env)) {
 if (problems.length) {
   console.error('\nPjs Midnight Labs build configuration error:\n' + problems.join('\n'));
   console.error(
-    '\nSet these in Amplify Console > App settings > Environment variables (see docs/deployment/amplify.md).\n',
+    existsSync('amplify_outputs.json')
+      ? '\namplify_outputs.json is incomplete. Check the Backend phase of the Amplify build.\n'
+      : '\namplify_outputs.json was not generated. In Amplify, check the Backend phase of the build log\n' +
+          '(npx ampx pipeline-deploy). Locally, run `npx ampx sandbox` or set the VITE_* variables.\n',
   );
   process.exit(1);
 }
-console.log('Build configuration OK.');
+console.log(
+  `Build configuration OK (${existsSync('amplify_outputs.json') ? 'amplify_outputs.json' : 'VITE_* variables'}).`,
+);

@@ -7,7 +7,7 @@
     "frontend"
   ],
   "engines": {
-    "node": ">=20.19"
+    "node": ">=22"
   },
   "scripts": {
     "dev": "npm run dev --workspace frontend",
@@ -17,6 +17,18 @@
     "format": "npm run format --workspace frontend",
     "format:check": "npm run format:check --workspace frontend",
     "test": "npm run test --workspace frontend",
-    "test:e2e": "npm run test:e2e --workspace frontend"
+    "test:e2e": "npm run test:e2e --workspace frontend",
+    "sandbox": "ampx sandbox --outputs-out-dir frontend",
+    "sandbox:delete": "ampx sandbox delete",
+    "typecheck:infra": "tsc -p amplify/tsconfig.json",
+    "test:infra": "vitest run --root amplify"
+  },
+  "devDependencies": {
+    "@aws-amplify/backend": "^1.25.1",
+    "@aws-amplify/backend-cli": "^1.10.1",
+    "@types/node": "^24.19.4",
+    "aws-cdk-lib": "^2.278.0",
+    "constructs": "^10.8.1",
+    "typescript": "~6.0.3"
   }
 }

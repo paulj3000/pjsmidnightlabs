@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   backend:
-    name: Backend, SDK & infrastructure
+    name: Backend & SDK
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -30,19 +30,26 @@ jobs:
           ruff format --check .
       - name: Pytest (mocked AWS via moto — no live AWS calls)
         run: python -m pytest --cov=backend --cov-report=term-missing
-      - name: CloudFormation lint
-        run: cfn-lint template.yaml
       - name: Python dependency audit
         run: pip-audit -r requirements-dev.txt --progress-spinner off
-      - uses: aws-actions/setup-sam@v2
+
+  infrastructure:
+    name: Amplify backend (CDK synth tests)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          use-installer: true
-      - name: SAM validate & build
-        run: |
-          sam validate --lint --region us-west-1
-          sam build
-        env:
-          AWS_DEFAULT_REGION: us-west-1
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: npm ci
+      - name: Typecheck amplify/
+        run: npm run typecheck:infra
+      - name: Synthesize and test the backend
+        run: npm run test:infra
 
   frontend:
     name: Frontend

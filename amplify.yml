@@ -1,22 +1,30 @@
 version: 1
-# Pjs Midnight Labs V2 frontend (React 19 + TypeScript + Vite) for AWS Amplify Hosting.
-# Required environment variables (Amplify Console > App settings > Environment variables):
-#   VITE_API_URL, VITE_REPORT_API_URL, VITE_AWS_REGION,
-#   VITE_COGNITO_USER_POOL_ID, VITE_COGNITO_USER_POOL_CLIENT_ID
-# These are public configuration values, never secrets. The build fails with a clear
-# message if any are missing (frontend/scripts/check-env.mjs).
-frontend:
+# Pjs Midnight Labs - AWS Amplify Gen 2 (same model as naughtychess).
+#
+# backend:  deploys amplify/ (Cognito, HTTP API, SQS, DynamoDB, Python Lambdas, alarms) for this
+#           branch and writes frontend/amplify_outputs.json. Nothing to deploy by hand.
+# frontend: builds the React app in frontend/, which reads amplify_outputs.json at build time.
+#
+# Optional build environment variables (Amplify Console > Hosting > Environment variables):
+#   PML_ALARM_EMAIL, PML_ALLOWED_ORIGINS (e.g. a custom domain), PML_PRODUCTION_BRANCH (default main)
+#   and the limits documented in docs/deployment/amplify.md. None of them are secrets.
+backend:
   phases:
-    preBuild:
+    build:
       commands:
         - nvm install 22 >/dev/null 2>&1 || true
         - nvm use 22 >/dev/null 2>&1 || true
         - node --version
-        - npm ci
+        - npm ci --cache .npm --prefer-offline
+        - npx ampx pipeline-deploy --branch $AWS_BRANCH --app-id $AWS_APP_ID --outputs-out-dir frontend
+frontend:
+  phases:
+    preBuild:
+      commands:
+        - nvm use 22 >/dev/null 2>&1 || true
+        - npm ci --cache .npm --prefer-offline
     build:
       commands:
-        - npm run check-env --workspace frontend
-        - npm run typecheck --workspace frontend
         - npm run build --workspace frontend
   artifacts:
     baseDirectory: frontend/dist
@@ -24,5 +32,5 @@ frontend:
       - '**/*'
   cache:
     paths:
-      - node_modules/**/*
       - .npm/**/*
+      - node_modules/**/*
