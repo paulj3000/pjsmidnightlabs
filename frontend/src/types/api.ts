@@ -19,6 +19,10 @@ export interface Preferences {
   freshness_minutes: number;
   timezone: string;
   date_format: 'locale' | 'iso';
+  /** Minutes without a report or heartbeat before an agent is shown as late. */
+  heartbeat_warning_minutes: number;
+  /** Minutes without a report or heartbeat before an agent is shown as offline. */
+  heartbeat_offline_minutes: number;
 }
 
 export interface UsageLimits {
@@ -52,6 +56,18 @@ export interface Agent {
   latest_project: string | null;
   message_count: number;
   freshness?: 'recent' | 'stale';
+  // v0.2 (see types/platform.ts PlatformAgent); optional so older fixtures stay valid.
+  agent_status?: string | null;
+  effective_status?: string;
+  connectivity?: 'online' | 'late' | 'offline' | 'unknown';
+  assignment?: string | null;
+  git?: {
+    repository?: string;
+    branch?: string;
+    commit_sha?: string;
+    pull_request?: number;
+    issue?: number;
+  } | null;
 }
 
 export interface Message {
@@ -109,5 +125,5 @@ export interface CreatedApiKey extends ApiKey {
 
 export interface AgentListResponse {
   items: Agent[];
-  facets: { projects: string[]; statuses: string[] };
+  facets: { projects: string[]; statuses: string[]; effective_statuses?: string[] | null };
 }

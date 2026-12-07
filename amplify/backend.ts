@@ -46,12 +46,13 @@ const pml = new PmlResources(pmlStack, 'Pml', {
 Tags.of(pmlStack).add('Application', 'pjsmidnightlabs');
 Tags.of(pmlStack).add('Environment', settings.environment);
 
-// Public configuration for the website (bundled into the site): only the two API URLs.
+// Public configuration for the website (bundled into the site): only public API URLs, never secrets.
 backend.addOutput({
   custom: {
     pml: {
       api_url: pml.apiUrl,
       report_url: pml.reportUrl,
+      github_webhook_url: pml.githubWebhookUrl,
     },
   },
 });

@@ -10,7 +10,13 @@ const account: Account = {
   status: 'active',
   created_at: '2026-01-01T00:00:00.000Z',
   updated_at: '2026-01-01T00:00:00.000Z',
-  preferences: { freshness_minutes: 15, timezone: 'local', date_format: 'locale' },
+  preferences: {
+    freshness_minutes: 15,
+    timezone: 'local',
+    date_format: 'locale',
+    heartbeat_warning_minutes: 5,
+    heartbeat_offline_minutes: 15,
+  },
   usage_limits: {
     rate_limit_per_minute: 600,
     daily_message_quota: 100000,
@@ -36,7 +42,12 @@ describe('Account settings', () => {
     await user.click(screen.getByRole('button', { name: 'Save settings' }));
     expect(updateAccount).toHaveBeenCalledWith({
       display_name: 'Paul J',
-      preferences: { freshness_minutes: 15, date_format: 'locale' },
+      preferences: {
+        freshness_minutes: 15,
+        date_format: 'locale',
+        heartbeat_warning_minutes: 5,
+        heartbeat_offline_minutes: 15,
+      },
     });
     expect(await screen.findByText('Settings saved.')).toBeInTheDocument();
   });

@@ -19,19 +19,62 @@ curl -s -X POST http://127.0.0.1:8787/v1/report -H 'Content-Type: application/js
   -H "X-API-Key: $PML_API_KEY" -d '{"agent":"Builder Agent","message":"Hello","status":"ok","data":{"key":"value"}}'
 ```
 
+## v0.2: projects, GitHub and heartbeats locally
+
+`scripts/local_api.py` also runs the GitHub webhook receiver and the GitHub queue processor, and by default installs an
+**offline fake GitHub** (`backend/tests/fake_github.py`) in place of github.com/api.github.com. Nothing talks to the
+real GitHub.
+
+* The GitHub App is configured from a throwaway RSA key generated at start-up (`GITHUB_APP_CONFIG`; only honoured when
+  `PML_ENVIRONMENT` is `local`/`test`, like the `GITHUB_API_URL`/`GITHUB_WEB_URL` overrides).
+* *GitHub → Connect GitHub* goes to a fake install page that immediately redirects to `/github/callback` with the
+  demo installation **1001** (`demo-org`). Repositories `demo-org/web` and `demo-org/api` come with sample branches,
+  pull requests, issues and runs; `demo-org/docs` is empty. Track one and it syncs at once.
+* The local API drains both queues synchronously after every report, webhook and non-GET dashboard request, so syncs
+  and purges finish before the response. The reconcile schedule does not run locally; use *Refresh*.
+* Webhooks: `POST http://127.0.0.1:8787/v1/github/webhook` with `X-GitHub-Event`, `X-GitHub-Delivery` (hex/UUID) and
+  `X-Hub-Signature-256` = `sha256=` + HMAC-SHA256 of the raw body, keyed with the development-only constant
+  `LOCAL_WEBHOOK_SECRET` in `scripts/local_api.py`.
+* `python scripts/local_api.py --no-fake-github` leaves the App unconfigured to see the "GitHub App not configured"
+  state. Data is in memory only and is lost when the server stops.
+
+Heartbeat and context example (after creating a project and tracking `demo-org/web`):
+
+```bash
+curl -s -X POST http://127.0.0.1:8787/v1/report -H 'Content-Type: application/json' -H "X-API-Key: $PML_API_KEY" \
+  -d '{"agent":"Web-Agent-1","message":"Implementing login","status":"working",
+       "git":{"repository":"demo-org/web","branch":"feature/login"}}'
+curl -s -X POST http://127.0.0.1:8787/v1/report -H 'Content-Type: application/json' -H "X-API-Key: $PML_API_KEY" \
+  -d '{"agent":"Web-Agent-1","event":"heartbeat"}'
+```
+
+**Vite modes:** `npm run dev:mock --workspace frontend` (`make dev`/`make dev-web`) uses `frontend/.env.mock`;
+Playwright starts `npx vite --mode e2e --port 5173 --strictPort` with `frontend/.env.e2e` (currently the same mock-auth
+settings against `http://localhost:8787`). `npm run build:e2e --workspace frontend` builds that mode. Production builds
+refuse mock auth.
+
 ## Quality gates
 
 | Command | What it runs |
 | --- | --- |
 | `make lint` | Ruff lint + format check, ESLint (0 warnings), Prettier, `tsc` |
-| `make test` | pytest (backend, SDK, migration) + Vitest |
-| `make test-e2e` | Playwright (desktop + mobile) against local API + Vite in e2e mode |
+| `make test` | pytest (backend, SDK, migration) + Vitest + infrastructure (CDK synth) tests |
+| `make test-backend` | `python3 -m pytest` (moto + fake GitHub; no AWS or GitHub calls) |
+| `make test-frontend` | `npm run test --workspace frontend` (Vitest + React Testing Library) |
+| `make test-infra` | `npm run test:infra` (`vitest run --root amplify`: `amplify/pml/resources.test.ts`) |
+| `make test-e2e` | `npm run test:e2e --workspace frontend` — Playwright (desktop + Pixel 7 mobile) against `local_api.py` + Vite in e2e mode; starts both servers itself (reuses running ones outside CI) |
 | `make check` | lint + test (incl. CDK synth tests of `amplify/`) + production build with placeholder config |
 | `make infra-check` | Typecheck `amplify/` and run the CDK synth tests |
 | `make sandbox` | Optional personal Amplify cloud sandbox (real AWS, billable) |
 
-CI (`.github/workflows/ci.yml`) runs the same on every push/PR. Playwright uses the preinstalled Chromium; locally run
-`npx playwright install chromium` once if needed.
+CI (`.github/workflows/ci.yml`) runs the same on pushes to `main` and feature branches (see its `on:` block) and on pull requests
+(jobs: backend & SDK, infrastructure, frontend, e2e). Playwright uses the preinstalled Chromium; locally run
+`npx playwright install chromium` once if needed (or point `PW_CHROMIUM_PATH` at a Chromium binary; `PYTHON` selects
+the interpreter for the local API). Single files: `python3 -m pytest backend/tests/test_correlation.py`,
+`npx playwright test e2e/v02.spec.ts` (in `frontend/`).
+
+None of these tests touch live AWS or the real GitHub; live verification is a separate manual step
+([owner QA checklist](../qa/owner-qa-checklist.md)).
 
 ## Repository layout
 

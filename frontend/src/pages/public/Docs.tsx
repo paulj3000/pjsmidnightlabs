@@ -80,7 +80,7 @@ Content-Type: application/json
             <td>
               <code>message</code>
             </td>
-            <td>Yes</td>
+            <td>Yes, except for heartbeats</td>
             <td>Free text, up to 8,192 characters.</td>
           </tr>
           <tr>
@@ -90,7 +90,49 @@ Content-Type: application/json
             <td>No</td>
             <td>
               Short status string such as <code>running</code> or <code>released</code>, up to 64 characters.
-              Shown as the agent&apos;s latest status and used by the dashboard status filter.
+              Shown as the agent&apos;s latest status and used by the dashboard status filter. It is also
+              mapped to one of <code>idle</code>, <code>assigned</code>, <code>working</code>,{' '}
+              <code>testing</code>, <code>reviewing</code>, <code>blocked</code>, <code>completed</code>,{' '}
+              <code>failed</code> (or <code>unknown</code>); the original text is kept.
+            </td>
+          </tr>
+          <tr>
+            <td>
+              <code>event</code>
+            </td>
+            <td>No</td>
+            <td>
+              <code>message</code> (default) or <code>heartbeat</code>. A heartbeat proves the agent is alive
+              without adding a message to its history; <code>message</code> is optional for heartbeats.
+            </td>
+          </tr>
+          <tr>
+            <td>
+              <code>project_id</code>, <code>assignment</code>, <code>session_id</code>
+            </td>
+            <td>No</td>
+            <td>
+              The project the agent works on (a <code>prj_…</code> id), its task and its run/session.
+            </td>
+          </tr>
+          <tr>
+            <td>
+              <code>git</code>
+            </td>
+            <td>No</td>
+            <td>
+              <code>{'{ repository, branch, commit_sha, pull_request, issue }'}</code> — matched against
+              connected GitHub repositories to show the agent&apos;s pull request, checks and builds.
+            </td>
+          </tr>
+          <tr>
+            <td>
+              <code>host</code>, <code>ai</code>, <code>execution</code>, <code>metadata</code>
+            </td>
+            <td>No</td>
+            <td>
+              <code>{'{ hostname, os }'}</code>, <code>{'{ provider, model }'}</code>,{' '}
+              <code>{'{ started_at, completed_at }'}</code> and flat key/value metadata.
             </td>
           </tr>
           <tr>
@@ -148,9 +190,15 @@ Content-Type: application/json
       <h2 id="status">Reported status vs. reporting freshness</h2>
       <p>
         The dashboard never guesses whether an agent is running. <strong>Status</strong> is exactly what your
-        agent sent in <code>data.status</code>. <strong>Freshness</strong> (&quot;Reported recently&quot; /
-        &quot;No recent report&quot;) only reflects when the last report arrived, using the window set in
-        Account Settings.
+        agent sent in <code>status</code> (or <code>data.status</code>). <strong>Freshness</strong>{' '}
+        (&quot;Reported recently&quot; / &quot;No recent report&quot;) only reflects when the last report
+        arrived, using the window set in Settings.
+      </p>
+      <p>
+        <strong>Connectivity</strong> (online, delayed, offline) is observed separately from reports and
+        heartbeats using the heartbeat thresholds in Settings (projects can override them). An agent that
+        reported <code>working</code> but has gone silent is shown as offline, with its reported status still
+        visible. Send a heartbeat more often than the delayed threshold (5 minutes by default).
       </p>
 
       <h2 id="security">Security</h2>

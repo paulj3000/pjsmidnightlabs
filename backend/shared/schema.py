@@ -1,7 +1,7 @@
 """Canonical DynamoDB table definitions.
 
 Used by tests and the local development server to create tables. A test
-asserts these match ``template.yaml`` so the definitions cannot drift.
+asserts these match the CDK definitions in ``amplify/pml/resources.ts`` so the definitions cannot drift.
 """
 
 from __future__ import annotations
@@ -80,6 +80,31 @@ def table_definitions(settings: Settings) -> list[dict[str, Any]]:
                     "KeySchema": [
                         {"AttributeName": "agent_key", "KeyType": "HASH"},
                         {"AttributeName": "message_id", "KeyType": "RANGE"},
+                    ],
+                    "Projection": {"ProjectionType": "ALL"},
+                }
+            ],
+            "BillingMode": "PAY_PER_REQUEST",
+        },
+        {
+            # v0.2 single-table store for projects, GitHub data, activity and audit (see docs/architecture/database.md).
+            "TableName": settings.platform_table,
+            "KeySchema": [
+                {"AttributeName": "pk", "KeyType": "HASH"},
+                {"AttributeName": "sk", "KeyType": "RANGE"},
+            ],
+            "AttributeDefinitions": [
+                {"AttributeName": "pk", "AttributeType": "S"},
+                {"AttributeName": "sk", "AttributeType": "S"},
+                {"AttributeName": "gsi1pk", "AttributeType": "S"},
+                {"AttributeName": "gsi1sk", "AttributeType": "S"},
+            ],
+            "GlobalSecondaryIndexes": [
+                {
+                    "IndexName": "gsi1",
+                    "KeySchema": [
+                        {"AttributeName": "gsi1pk", "KeyType": "HASH"},
+                        {"AttributeName": "gsi1sk", "KeyType": "RANGE"},
                     ],
                     "Projection": {"ProjectionType": "ALL"},
                 }

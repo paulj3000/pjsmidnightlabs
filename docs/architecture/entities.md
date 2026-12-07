@@ -1,0 +1,264 @@
+# v0.2 entities
+
+Source of truth: `backend/shared/platform_keys.py` (key layout), `backend/shared/schema.py` (table definitions),
+`backend/projects/service.py`, `backend/github/store.py`, `backend/github/service.py`, `backend/activity/service.py`,
+`backend/processor/platform.py`, `backend/processor/store.py`, `backend/correlation/service.py`. API shapes:
+[../api/rest-api.md](../api/rest-api.md); examples: [../api/sample-payloads.md](../api/sample-payloads.md). The v0.1
+tables are described in [database.md](database.md).
+
+## Storage overview
+
+v0.2 adds one table, `pml-platform` (on-demand): key `pk` (S) + `sk` (S), sparse GSI `gsi1` (`gsi1pk`, `gsi1sk`,
+projection ALL), TTL attribute `expires_at`. Agents and messages stay in `pml-agents` / `pml-messages`.
+
+Every customer item lives in a partition that starts with `ACCT#<account_id>`, built from the **authenticated**
+account; every read also checks the stored `account_id` (defence in depth). The only partitions without an account
+prefix are `GHINST#<installation_id>` (installation ownership) and `GHDELIVERY#<delivery_id>` (processed webhooks).
+
+| pk | sk | Entity | TTL (`expires_at`) |
+| --- | --- | --- | --- |
+| `ACCT#<a>` | `PROJECT#<project_id>` | Project (+ ProjectSettings) | none |
+| `ACCT#<a>` | `PROJNAME#<lower(name)>` | Project-name uniqueness guard | none |
+| `ACCT#<a>` | `GHINST#<installation_id>` | Installation | none |
+| `ACCT#<a>` | `REPO#<github_repo_id>` | Repository | none |
+| `ACCT#<a>` | `HOST#<lower(hostname)>` | Host | none |
+| `ACCT#<a>#AGENT#<agent_id>` | `EXEC#<execution_key>` | Execution | `ACTIVITY_RETENTION_DAYS` after the last report |
+| `ACCT#<a>#REPO#<repo_id>` | `BRANCH#<name>` | Branch | none |
+| `ACCT#<a>#REPO#<repo_id>` | `COMMIT#<sha>` | Commit | `GITHUB_DATA_RETENTION_DAYS` |
+| `ACCT#<a>#REPO#<repo_id>` | `PR#<number:010d>` | PullRequest | none |
+| `ACCT#<a>#REPO#<repo_id>` | `REVIEW#<number:010d>#<login>` | Pull request review (latest per reviewer) | none |
+| `ACCT#<a>#REPO#<repo_id>` | `ISSUE#<number:010d>` | Issue | none |
+| `ACCT#<a>#REPO#<repo_id>` | `WORKFLOW#<id>` | Workflow | none |
+| `ACCT#<a>#REPO#<repo_id>` | `RUN#<id:020d>` | WorkflowRun | `GITHUB_DATA_RETENTION_DAYS` |
+| `ACCT#<a>#REPO#<repo_id>` | `CHECK#<head_sha>#<id:020d>` | CheckRun | `GITHUB_DATA_RETENTION_DAYS` |
+| `ACCT#<a>#REPO#<repo_id>` | `SUITE#<head_sha>#<id:020d>` | Check suite | `GITHUB_DATA_RETENTION_DAYS` |
+| `ACCT#<a>#REPO#<repo_id>` | `RELEASE#<id:020d>` | Release | none |
+| `ACCT#<a>#REPO#<repo_id>` | `TAG#<name>` | Tag | none |
+| `ACCT#<a>#REPO#<repo_id>` | `CONTRIB#<login>` | Contributor | none |
+| `ACCT#<a>#ACTIVITY` | `EVT#<ulid>` | ActivityEvent | `ACTIVITY_RETENTION_DAYS` after `occurred_at` |
+| `ACCT#<a>#ACTIVITY` | `DEDUPE#<sha256(key)[:40]>` | Activity de-duplication guard | same as its event |
+| `ACCT#<a>#AUDIT` | `EVT#<ulid>` | AuditEvent | `AUDIT_RETENTION_DAYS` |
+| `GHINST#<installation_id>` | `OWNER` | Installation → account ownership (`gsi1pk = GHINST`, `gsi1sk = <id:020d>`) | none |
+| `GHDELIVERY#<delivery_id>` | `DELIVERY` | Processed webhook delivery | 7 days |
+
+Retention settings (environment variables, defaults): `ACTIVITY_RETENTION_DAYS` 365 (1–3650), `AUDIT_RETENTION_DAYS`
+730 (30–3650), `GITHUB_DATA_RETENTION_DAYS` 180 (7–3650). DynamoDB TTL deletion is asynchronous. Everything in a
+`ACCT#<a>#REPO#<repo_id>` partition is also deleted by a `purge` job when the repository is untracked, its access is
+revoked or its installation is disconnected/uninstalled (≤ 5,000 items per job; the job re-queues itself).
+
+`gsi1` is sparse: only installation ownership records set `gsi1pk`, so the scheduled reconciliation can list
+installations without a table scan.
+
+### Write rules
+
+* GitHub entities are written with a version guard (`version`, usually GitHub's `updated_at`); an older or duplicate
+  delivery never moves an entity backwards. Every GitHub item also gets `synced_at`.
+* Agent fields use per-group ordering markers (`status_message_id`, `context_message_id`, `heartbeat_message_id`), so
+  out-of-order SQS delivery never overwrites newer state.
+* Activity producers that can run twice pass a `dedupe_key`; the event and a `DEDUPE#` guard are written in one
+  transaction.
+
+## Project
+
+`ACCT#<a>` / `PROJECT#<project_id>`; `item_type = project`. Id: `prj_` + lowercase ULID (26 chars).
+
+| Field | Notes |
+| --- | --- |
+| `project_id`, `account_id` | Read-only |
+| `name`, `name_lc` | 1–100 chars, unique per account (case-insensitive) via the `PROJNAME#` guard written in the same transaction |
+| `description` | ≤ 5000, multi-line |
+| `status` | `planning`, `active_development`, `testing`, `ready_for_release`, `production`, `on_hold`, `archived`. Set by users only, never inferred |
+| `owner` | ≤ 200; defaults to the creator |
+| `default_development_branch`, `default_production_branch` | Valid branch names |
+| `website_url`, `development_url`, `production_url` | http(s), ≤ 2048 |
+| `metadata` | ≤ 50 keys, values stored as strings (≤ 500) |
+| `settings` | ProjectSettings overrides (only the keys that were set) |
+| `repository_ids`, `agent_ids` | DynamoDB string sets, changed atomically with `ADD`/`DELETE`; max 50 repositories, 200 agents |
+| `created_at`, `updated_at`, `archived_at`, `created_by` | `archived_at` set when status becomes `archived`, removed when it leaves it |
+| `version` | Incremented on every PATCH; `expected_version` gives optimistic concurrency |
+
+Limits: `DEFAULT_MAX_PROJECTS` (200) per account, enforced with `project_count` on the account item. Agents are linked
+explicitly (dashboard) or automatically when a report carries an existing `project_id`. There is no hard delete.
+
+## ProjectSettings
+
+Embedded in the project (`settings`). Responses always contain all keys (defaults merged in).
+
+| Key | Default | Range | Used for |
+| --- | --- | --- | --- |
+| `heartbeat_warning_minutes` | 5 | 1–1440 | Connectivity `online` → `late` on the project overview |
+| `heartbeat_offline_minutes` | 15 | 1–10080, ≥ warning | Connectivity `late` → `offline` |
+| `branch_inactive_days` | 7 | 1–365 | `branch_inactive` warning |
+| `review_waiting_hours` | 24 | 1–720 | `pr_awaiting_review` severity (info after the threshold, debug before) |
+
+Account-wide equivalents for the heartbeat thresholds live in account `preferences` (same defaults).
+
+## Installation
+
+`ACCT#<a>` / `GHINST#<installation_id>`; `item_type = github_installation`. Fields: `installation_id`,
+`account_login`, `account_type`, `html_url`, `repository_selection`, `permissions` (map of strings), `status`
+(`active`, `suspended`, `disconnected`, `revoked`), `connected_at`, `connected_by`, `updated_at`, `disconnected_at`.
+
+Ownership record `GHINST#<id>` / `OWNER` (`account_id`, `installation_id`, `claimed_at`) is written with a condition so
+one installation belongs to exactly one account; it is removed on disconnect or when the App is uninstalled. The
+connect flow never stores GitHub user tokens.
+
+## Repository
+
+`ACCT#<a>` / `REPO#<github_repo_id>`; `item_type = repository`. From GitHub: `repo_id`, `full_name`, `name`, `owner`,
+`private`, `html_url`, `description` (≤ 500), `default_branch`, `archived`, `visibility`, `language`, `pushed_at`,
+`open_issues_count`. Platform fields: `installation_id`, `tracked`, `access` (`active`/`revoked`), `sync_status`
+(`never`, `queued`, `syncing`, `ok`, `error`, `rate_limited`, `revoked`), `discovered_at`, `tracked_at`,
+`untracked_at`, `sync_requested_at`, `sync_started_at`, `last_synced_at`, `last_sync_error`, `sync_retry_at`,
+`sync_counts`, `last_event_at`, `revoked_at`, `revoked_reason` (`disconnected`, `access_removed`,
+`installation_deleted`, `repository_deleted`, `not_found`).
+
+Limit: `MAX_REPOSITORIES_PER_ACCOUNT` (100) tracked repositories. A sync is bounded (100 branches, 30 commits on the
+default branch, commit dates for 25 other branches, 50 pulls with details/reviews/check runs for 20 open ones, 50
+issues, 50 workflows, 30 runs, 20 releases, 30 tags, 30 contributors).
+
+## Branch
+
+`BRANCH#<name>`: `name`, `head_sha`, `protected`, `last_commit_at`, `last_commit_message`, `last_pusher`,
+`created_at`, `deleted`, `deleted_at`. Deleted branches are marked (`deleted = true`), not removed, and are hidden
+from lists.
+
+## Commit
+
+`COMMIT#<sha>`: `sha`, `message` (first line, ≤ 500), `author_name`, `author_login`, `committed_at`, `html_url`
+(GitHub URLs only), `branch`. TTL as above.
+
+## PullRequest
+
+`PR#<number:010d>`: `number`, `title` (≤ 300), `state`, `draft`, `merged`, `merged_at`, `closed_at`, `created_at`,
+`updated_at`, `author`, `head_ref`, `head_sha`, `base_ref`, `html_url`, `mergeable`, `mergeable_state`,
+`requested_reviewers` (≤ 20), `labels` (≤ 20). Derived on read: `merge_state`, `checks` (from `CHECK#<head_sha>#…`;
+`unknown` when nothing was reported, never assumed green) and `review` (from `REVIEW#…`, latest state per reviewer).
+
+## Issue
+
+`ISSUE#<number:010d>`: `number`, `title`, `state`, `state_reason`, `author`, `labels`, `assignees`, `comments`,
+`created_at`, `updated_at`, `closed_at`, `html_url`. Pull requests returned by the Issues API are skipped.
+
+## WorkflowRun
+
+`RUN#<id:020d>`: `run_id`, `name`, `display_title`, `workflow_id`, `run_number`, `run_attempt`, `event`, `status`,
+`conclusion`, `head_branch`, `head_sha`, `html_url`, `created_at`, `updated_at`, `actor`. Version
+`<updated_at>#<run_attempt>`. Build totals use the latest completed run per (workflow, branch) in the last 30 days.
+
+## CheckRun
+
+`CHECK#<head_sha>#<id:020d>`: `check_id`, `name`, `status`, `conclusion`, `head_sha`, `started_at`, `completed_at`,
+`html_url`, `app`. Version ranks `queued` < `in_progress` < `completed`. Check suites (`SUITE#…`) store `suite_id`,
+`status`, `conclusion`, `head_branch`, `head_sha`, `updated_at`, `app`. Failed conclusions: `failure`, `timed_out`,
+`action_required`, `startup_failure`, `stale`, `cancelled`; OK: `success`, `neutral`, `skipped`.
+
+## Release, Tag, Contributor, Workflow
+
+| Entity | sk | Fields |
+| --- | --- | --- |
+| Release | `RELEASE#<id:020d>` | `release_id`, `tag_name`, `name`, `draft`, `prerelease`, `published_at`, `created_at`, `html_url`, `author`; deleted on `release.deleted` |
+| Tag | `TAG#<name>` | `name`, `sha`; deleted on tag deletion |
+| Contributor | `CONTRIB#<login>` | `login`, `contributions`, `html_url`, `type` |
+| Workflow | `WORKFLOW#<id>` | `workflow_id`, `name`, `path`, `state`, `html_url` |
+
+## Agent (v0.2 fields)
+
+Table `pml-agents` (PK `account_id`, SK `agent_id`); the v0.1 attributes are unchanged. Added attributes:
+
+| Attribute | Source |
+| --- | --- |
+| `agent_status` | Canonical status normalised from `status` (or `data.status`); `latest_status` keeps the original text |
+| `last_heartbeat_at`, `heartbeat_message_id` | `event: "heartbeat"` reports |
+| `project_id`, `assignment`, `session_id` | Report context |
+| `hostname`, `os` | `host` |
+| `ai_provider`, `ai_model` | `ai` |
+| `git_repository`, `git_branch`, `git_commit_sha`, `git_pull_request`, `git_issue` | `git` |
+| `execution_started_at`, `execution_completed_at` | `execution` |
+| `metadata_json` | `metadata` |
+| `context_message_id`, `context_updated_at`, `status_message_id` | Ordering markers |
+
+`host`, `ai`, `git` and `execution` are replaced as a unit by the newest report that includes them (a new branch never
+keeps a stale PR number). Computed on read: `connectivity` (`online`/`late`/`offline`/`unknown` from
+`max(last_heartbeat_at, last_reported_at)`), `effective_status`, `last_seen_at`. Messages (`pml-messages`) also store
+`project_id`, `session_id` and `git_repository/branch/commit_sha/pull_request`.
+
+## Execution
+
+`ACCT#<a>#AGENT#<agent_id>` / `EXEC#<execution_key>`, written when a report has `session_id` or `execution`.
+`execution_key` = `session_id`, else `start:<execution.started_at>`. Fields: `account_id`, `agent_id`, `agent_name`,
+`session_id`, `assignment`, `status` (canonical), `reported_status`, `started_at` (first report or
+`execution.started_at`), `completed_at` (reported, or set when status becomes `completed`/`failed`), `updated_at`,
+`last_message` (≤ 500; not set by heartbeats), `last_message_id`, `hostname`, `project_ids`, `git_json`, `ai_json`,
+`expires_at`. Updates are ordered by `last_message_id`.
+
+Host (`HOST#<lower(hostname)>`): `hostname`, `os`, `last_seen_at`, `agent_ids` (string set), `item_type = host`.
+Not exposed by a v0.2 endpoint.
+
+## ActivityEvent
+
+`ACCT#<a>#ACTIVITY` / `EVT#<ulid>` (ULID from `occurred_at`).
+
+| Field | Notes |
+| --- | --- |
+| `event_id`, `occurred_at`, `recorded_at` | |
+| `type` | Dotted, ≤ 100, e.g. `agent.status_changed`, `github.pull_request.merged`, `project.created` |
+| `category` | First segment of `type`: `agent`, `github`, `project`, `system`, `qa`, `deployment`, `ai`, `trello` (query filter values) |
+| `severity` | `debug`, `info`, `success`, `warning`, `error` |
+| `title` (≤ 300), `summary` (≤ 2000) | Text from GitHub is stored and rendered as inert text |
+| `project_ids` (≤ 50), `repo_id`, `repo_name`, `agent_id`, `agent_name`, `actor`, `url` (https only) | Links |
+| `details_json` | Free-form object with `schema_version` (1); > 8 KiB becomes `{"schema_version": 1, "truncated": true}` |
+| `search_lc` | Lower-cased title/summary/agent/repo/actor for `q` |
+
+Types produced in v0.2: `agent.registered`, `agent.message`, `agent.status_changed`, `agent.heartbeat` (only when an
+agent starts or resumes heartbeats after being offline; hidden by default); `project.created`, `project.updated`,
+`project.status_changed`, `project.archived`, `project.repository_linked`, `project.repository_unlinked`,
+`project.agent_linked`; `github.installation.connected|disconnected|revoked|suspend|unsuspend|created|new_permissions_accepted`,
+`github.repository.tracked|access_granted|access_revoked|renamed|archived|unarchived|deleted|transferred|privatized|publicized`,
+`github.push`, `github.pull_request.opened|reopened|ready_for_review|converted_to_draft|review_requested|merged|closed`,
+`github.pull_request.review`, `github.issue.opened|closed|reopened`, `github.issue_comment`,
+`github.workflow_run.completed`, `github.check_run.failed`, `github.release.published`, `github.branch.created|deleted`.
+
+## AuditEvent
+
+`ACCT#<a>#AUDIT` / `EVT#<ulid>`; append-only. Fields: `event_id`, `occurred_at`, `actor` (user email or id), `action`,
+`target_type`, `target_id`, `details_json`. Actions: `project.created`, `project.updated`, `project.repository_linked`,
+`project.repository_unlinked`, `project.agent_linked`, `project.agent_unlinked`, `github.installation_connected`,
+`github.installation_disconnected`, `github.repository_tracked`, `github.repository_untracked`,
+`github.repository_refresh`.
+
+## Warning
+
+Computed per request by `backend/correlation/service.py`; never stored. Fields: `code`, `severity`
+(`error`/`warning`/`info`/`debug`), `message`, optional `agent_id`, `repo_id`, `pr_number`, `branch`, `url`.
+
+| Code | Raised when |
+| --- | --- |
+| `heartbeat_lost` | Agent reports an active status (`assigned`/`working`/`testing`/`reviewing`) but connectivity is `offline` |
+| `agent_blocked` / `agent_failed` | Reported status `blocked` / `failed` |
+| `insufficient_information` | Active/completed agent without `git.repository`, or completed without branch or commit |
+| `repository_not_connected` | Reported repository is not tracked |
+| `completed_without_push` | Completed, but the reported commit/branch is not on GitHub, or the branch has no commit since `execution.started_at` |
+| `status_inconsistent` | Completed with failing PR checks, or active while the PR is closed/merged |
+| `pr_checks_failing`, `pr_merge_conflicts`, `pr_changes_requested` | Open PR state |
+| `pr_awaiting_review` | Open, non-draft PR needing review (info after `review_waiting_hours`, debug before) |
+| `branch_inactive` | Branch with an open PR or an active agent and no commit for `branch_inactive_days` |
+
+Dashboards drop `debug` warnings and keep one warning per subject.
+
+## Future extension points
+
+Documented hooks only — **none of these is implemented in v0.2**.
+
+* **Activity categories** `qa`, `deployment`, `ai`, `trello` are already accepted as `category` filter values. A new
+  producer only needs a new `type` prefix (e.g. `qa.run.completed`, `deployment.succeeded`, `trello.card.moved`)
+  and a call to `record_activity`; `details` carries its own `schema_version`.
+* **QA runs**: could live in the account or project scope (e.g. `ACCT#<a>#PROJECT#<id>` / `QARUN#<ulid>`) and be linked
+  to commits/PRs by explicit SHA or PR number, the same way agent correlation works.
+* **Deployments**: could use the project's `default_production_branch` and `production_url`, and record
+  `deployment.*` activity.
+* **Trello**: card ↔ project/agent links could be kept like `repository_ids` / `agent_ids` (string sets on the
+  project) plus `trello.*` activity.
+* **New warnings**: add a `code` in `correlation/service.py`; clients must tolerate unknown codes.
+* **Agent context**: new report fields must be optional so v0.1 reports stay valid; the server rejects unknown
+  top-level fields, so a new field needs a server release first.

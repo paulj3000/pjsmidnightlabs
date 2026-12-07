@@ -28,7 +28,11 @@ describe('settings', () => {
     const s = loadSettings(PROD);
     expect(s.isProduction).toBe(true);
     expect(s.environment).toBe('prod');
-    expect(s.allowedOrigins).toEqual(['https://main.d1963zeeaondu0.amplifyapp.com']);
+    expect(s.allowedOrigins).toEqual([
+      'https://main.d1963zeeaondu0.amplifyapp.com',
+      'https://pjsmidnightlabs.com',
+      'https://www.pjsmidnightlabs.com',
+    ]);
   });
 
   it('treats other branches and sandboxes as non-production and allows localhost', () => {
@@ -53,8 +57,8 @@ describe('settings', () => {
 describe('PmlResources (production)', () => {
   const t = synth(PROD);
 
-  it('creates the four tables with the specified names, keys and protection', () => {
-    t.resourceCountIs('AWS::DynamoDB::Table', 4);
+  it('creates the five tables with the specified names, keys and protection', () => {
+    t.resourceCountIs('AWS::DynamoDB::Table', 5);
     const common = {
       BillingMode: 'PAY_PER_REQUEST',
       DeletionProtectionEnabled: true,
@@ -91,6 +95,74 @@ describe('PmlResources (production)', () => {
       TableName: 'pml-messages',
       GlobalSecondaryIndexes: [Match.objectLike({ IndexName: 'agent-index', Projection: { ProjectionType: 'ALL' } })],
     });
+    t.hasResource('AWS::DynamoDB::Table', {
+      DeletionPolicy: 'Retain',
+      Properties: {
+        ...common,
+        TableName: 'pml-platform',
+        KeySchema: [
+          { AttributeName: 'pk', KeyType: 'HASH' },
+          { AttributeName: 'sk', KeyType: 'RANGE' },
+        ],
+        TimeToLiveSpecification: { AttributeName: 'expires_at', Enabled: true },
+        GlobalSecondaryIndexes: [
+          Match.objectLike({
+            IndexName: 'gsi1',
+            Projection: { ProjectionType: 'ALL' },
+          }),
+        ],
+      },
+    });
+  });
+
+  it('keeps GitHub App credentials in a retained Secrets Manager secret with a generated webhook secret', () => {
+    t.hasResource('AWS::SecretsManager::Secret', {
+      DeletionPolicy: 'Retain',
+      Properties: Match.objectLike({
+        Name: 'pjsmidnightlabs/prod/github-app',
+        GenerateSecretString: Match.objectLike({
+          GenerateStringKey: 'webhook_secret',
+          ExcludePunctuation: true,
+        }),
+      }),
+    });
+    // No credential values in the template: the owner fills them in after registering the App.
+    const secret = Object.values(t.findResources('AWS::SecretsManager::Secret'))[0];
+    const template = JSON.parse(secret.Properties.GenerateSecretString.SecretStringTemplate as string) as Record<
+      string,
+      string
+    >;
+    expect(Object.values(template).every((v) => v === '')).toBe(true);
+  });
+
+  it('creates the GitHub queue, dead-letter queue and reconciliation schedule', () => {
+    t.hasResourceProperties('AWS::SQS::Queue', {
+      QueueName: 'pjsmidnightlabs-github-events',
+      VisibilityTimeout: 720,
+      SqsManagedSseEnabled: true,
+      RedrivePolicy: Match.objectLike({ maxReceiveCount: 5 }),
+    });
+    t.hasResourceProperties('AWS::SQS::Queue', {
+      QueueName: 'pjsmidnightlabs-github-events-dlq',
+    });
+    t.hasResourceProperties('AWS::Events::Rule', {
+      ScheduleExpression: 'rate(6 hours)',
+    });
+    t.hasResourceProperties('AWS::Lambda::EventSourceMapping', {
+      BatchSize: 5,
+      FunctionResponseTypes: ['ReportBatchItemFailures'],
+      ScalingConfig: { MaximumConcurrency: 2 },
+    });
+  });
+
+  it('gives the webhook receiver no database access', () => {
+    const policies = Object.entries(t.findResources('AWS::IAM::Policy'));
+    const webhook = policies.find(([id]) => id.startsWith('PmlGitHubWebhookFunctionServiceRoleDefaultPolicy'));
+    expect(webhook).toBeDefined();
+    const doc = JSON.stringify(webhook![1]);
+    expect(doc).not.toContain('dynamodb:');
+    expect(doc).toContain('secretsmanager:GetSecretValue');
+    expect(doc).toContain('sqs:SendMessage');
   });
 
   it('creates the queue and dead-letter queue with TLS-only access', () => {
@@ -111,7 +183,14 @@ describe('PmlResources (production)', () => {
   });
 
   it('runs the Python handlers on python3.13 / arm64', () => {
-    for (const handler of ['ingestion.handler.handler', 'processor.handler.handler', 'dashboard.handler.handler']) {
+    for (const handler of [
+      'ingestion.handler.handler',
+      'processor.handler.handler',
+      'dashboard.handler.handler',
+      'github.webhook.handler',
+      'github.processor.handler',
+      'github.reconcile.handler',
+    ]) {
       t.hasResourceProperties('AWS::Lambda::Function', {
         Handler: handler,
         Runtime: 'python3.13',
@@ -131,16 +210,24 @@ describe('PmlResources (production)', () => {
     expect(policies).not.toContain('dynamodb:*');
   });
 
-  it('exposes /v1/report without JWT and every dashboard route behind the Cognito authorizer', () => {
+  it('exposes /v1/report and the GitHub webhook without JWT and every dashboard route behind Cognito', () => {
     const routes = Object.values(t.findResources('AWS::ApiGatewayV2::Route')).map(
       (r) => r.Properties as { RouteKey: string; AuthorizationType: string },
     );
-    expect(routes).toHaveLength(13);
+    expect(routes).toHaveLength(40);
+    const open = new Set(['POST /v1/report', 'POST /v1/github/webhook']);
     for (const route of routes) {
-      expect(route.AuthorizationType).toBe(route.RouteKey === 'POST /v1/report' ? 'NONE' : 'JWT');
+      expect(route.AuthorizationType).toBe(open.has(route.RouteKey) ? 'NONE' : 'JWT');
     }
+    expect(routes.map((r) => r.RouteKey)).toContain('PUT /v1/projects/{projectId}/repositories/{repoId}');
     t.hasResourceProperties('AWS::ApiGatewayV2::Api', {
-      CorsConfiguration: Match.objectLike({ AllowOrigins: ['https://main.d1963zeeaondu0.amplifyapp.com'] }),
+      CorsConfiguration: Match.objectLike({
+        AllowOrigins: [
+          'https://main.d1963zeeaondu0.amplifyapp.com',
+          'https://pjsmidnightlabs.com',
+          'https://www.pjsmidnightlabs.com',
+        ],
+      }),
     });
     t.hasResourceProperties('AWS::ApiGatewayV2::Stage', {
       StageName: '$default',
@@ -149,9 +236,13 @@ describe('PmlResources (production)', () => {
     });
   });
 
-  it('creates seven alarms routed to an SNS topic with the e-mail subscription', () => {
-    t.resourceCountIs('AWS::CloudWatch::Alarm', 7);
+  it('creates the alarms routed to an SNS topic with the e-mail subscription', () => {
+    t.resourceCountIs('AWS::CloudWatch::Alarm', 13);
     t.hasResourceProperties('AWS::CloudWatch::Alarm', { AlarmName: 'pjsmidnightlabs-prod-dlq-not-empty' });
+    t.hasResourceProperties('AWS::CloudWatch::Alarm', { AlarmName: 'pjsmidnightlabs-prod-github-dlq-not-empty' });
+    t.hasResourceProperties('AWS::Logs::MetricFilter', {
+      FilterPattern: Match.stringLikeRegexp('webhook signature invalid'),
+    });
     t.hasResourceProperties('AWS::SNS::Subscription', { Protocol: 'email', Endpoint: 'ops@example.com' });
   });
 });
@@ -168,7 +259,9 @@ describe('schema parity with backend/shared/schema.py (used by local dev and the
   const script =
     'import json; from shared.config import get_settings; from shared.schema import table_definitions; ' +
     'print(json.dumps(table_definitions(get_settings())))';
-  const expected = JSON.parse(execFileSync(python, ['-c', script], { cwd: BACKEND_DIR, encoding: 'utf8' })) as TableDef[];
+  const expected = JSON.parse(
+    execFileSync(python, ['-c', script], { cwd: BACKEND_DIR, encoding: 'utf8' }),
+  ) as TableDef[];
   const tables = Object.values(synth(PROD).findResources('AWS::DynamoDB::Table')).map((r) => r.Properties as TableDef);
   const sortAttrs = (a: unknown[]) => [...a].sort((x, y) => JSON.stringify(x).localeCompare(JSON.stringify(y)));
 
@@ -188,7 +281,9 @@ describe('Lambda package', () => {
     synth(PROD);
     const outdir = lastApp.synth().directory;
     const assets = readdirSync(outdir).filter((d) => d.startsWith('asset.'));
-    const code = assets.map((d) => path.join(outdir, d)).find((d) => existsSync(path.join(d, 'ingestion', 'handler.py')));
+    const code = assets
+      .map((d) => path.join(outdir, d))
+      .find((d) => existsSync(path.join(d, 'ingestion', 'handler.py')));
     expect(code).toBeDefined();
     const entries = readdirSync(code!, { recursive: true }).map(String);
     expect(entries).toContain(path.join('shared', 'config.py'));
@@ -201,12 +296,15 @@ describe('PmlResources (non-production)', () => {
 
   it('uses generated names, no deletion protection, and removes data with the branch', () => {
     const tables = Object.values(t.findResources('AWS::DynamoDB::Table'));
-    expect(tables).toHaveLength(4);
+    expect(tables).toHaveLength(5);
     for (const table of tables) {
       expect(table.Properties.TableName).toBeUndefined();
       expect(table.Properties.DeletionProtectionEnabled).toBe(false);
       expect(table.DeletionPolicy).toBe('Delete');
     }
     t.resourceCountIs('AWS::SNS::Subscription', 0);
+    const secret = Object.values(t.findResources('AWS::SecretsManager::Secret'))[0];
+    expect(secret.Properties.Name).toBeUndefined();
+    expect(secret.DeletionPolicy).toBe('Delete');
   });
 });

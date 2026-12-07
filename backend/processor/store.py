@@ -13,6 +13,9 @@ Guarantees (see ADR-0008):
   status-less message does not erase the most recently reported status.
 * **Agent discovery** – unknown agents are created automatically inside the
   same transaction, guarded by the account's ``max_agents`` limit.
+* **Agent context (v0.2)** – host, AI, assignment, git and execution fields
+  carry their own ordering marker (``context_message_id``); heartbeats update
+  ``last_heartbeat_at`` (``heartbeat_message_id``) without adding a message.
 """
 
 from __future__ import annotations
@@ -25,10 +28,11 @@ from boto3.dynamodb.types import TypeSerializer
 from botocore.exceptions import ClientError
 
 from shared import db
+from shared.agent_status import normalize_status
 from shared.config import Settings
 from shared.ids import agent_id_for
 from shared.timeutil import now_iso, parse_iso
-from shared.validation import MAX_STATUS_LENGTH, extract_scalar
+from shared.validation import EVENTS, MAX_STATUS_LENGTH, extract_scalar, validate_context
 
 _ser = TypeSerializer()
 
@@ -48,6 +52,9 @@ class StoreResult:
     duplicate: bool
     new_agent: bool
     latest_updated: bool
+    previous: dict[str, Any] | None = None  # agent attributes before this update (when it applied)
+    status_changed: bool = False
+    agent_status: str | None = None
 
 
 def _attrs(item: dict[str, Any]) -> dict[str, Any]:
@@ -92,6 +99,16 @@ def build_message_item(env: dict[str, Any], settings: Settings) -> dict[str, Any
         item["project"] = extract_scalar(data, "project")
     # A top-level status (protocol field) wins; data.status is the older convention.
     item["status"] = env.get("status") or extract_scalar(data, "status")
+    item["agent_status"] = normalize_status(item["status"])
+    ctx = env.get("context") or {}
+    if ctx.get("project_id"):
+        item["project_id"] = ctx["project_id"]
+    git = ctx.get("git") or {}
+    for key in ("repository", "branch", "commit_sha", "pull_request"):
+        if git.get(key) is not None:
+            item[f"git_{key}"] = git[key]
+    if ctx.get("session_id"):
+        item["session_id"] = ctx["session_id"]
     if env.get("legacy_s3_key"):
         item["legacy_s3_key"] = env["legacy_s3_key"]
     if settings.message_retention_days > 0:
@@ -132,6 +149,17 @@ def validate_envelope(env: Any, settings: Settings) -> dict[str, Any]:
     status = env.get("status")
     if status is not None and (not isinstance(status, str) or not status or len(status) > MAX_STATUS_LENGTH):
         raise PermanentError("invalid status")
+    if env.get("event", "message") not in EVENTS:
+        raise PermanentError("invalid event")
+    context = env.get("context")
+    if context is not None:
+        if not isinstance(context, dict):
+            raise PermanentError("invalid context")
+        issues: list[dict[str, str]] = []
+        normalized = validate_context(context, issues)
+        if issues or set(context) - set(normalized):
+            raise PermanentError("invalid context")
+        env["context"] = normalized
     return env
 
 
@@ -225,11 +253,167 @@ def store_message(env: dict[str, Any], settings: Settings, max_agents: int) -> S
     else:
         raise TransientError("could not resolve agent after retries")
 
-    latest_updated = _apply_latest(item, settings)
-    return StoreResult(message_id, agent_id, duplicate, new_agent, latest_updated)
+    latest_updated, previous = _apply_latest(item, settings)
+    status_changed = bool(
+        latest_updated
+        and item.get("agent_status")
+        and previous is not None
+        and previous.get("agent_status") != item["agent_status"]
+    )
+    _apply_context(item, env.get("context") or {})
+    return StoreResult(
+        message_id, agent_id, duplicate, new_agent, latest_updated, previous, status_changed, item.get("agent_status")
+    )
 
 
-def _apply_latest(item: dict[str, Any], settings: Settings) -> bool:
+def _new_agent_transaction(item: dict[str, Any], settings: Settings, max_agents: int) -> bool:
+    """Register an agent first seen through a heartbeat. Returns True when it was created."""
+    account_id, agent_id = item["account_id"], item["agent_id"]
+    try:
+        _transact(
+            [
+                {
+                    "Update": {
+                        "TableName": settings.agents_table,
+                        "Key": {"account_id": {"S": account_id}, "agent_id": {"S": agent_id}},
+                        "UpdateExpression": "SET agent_name = :name, created_at = :now, updated_at = :now, "
+                        "message_count = :zero",
+                        "ConditionExpression": "attribute_not_exists(agent_id)",
+                        "ExpressionAttributeValues": _values(
+                            {":name": item["agent_name"], ":now": item["processed_at"], ":zero": 0}
+                        ),
+                    }
+                },
+                {
+                    "Update": {
+                        "TableName": settings.accounts_table,
+                        "Key": {"pk": {"S": f"ACCOUNT#{account_id}"}},
+                        "UpdateExpression": "ADD agent_count :one",
+                        "ConditionExpression": "attribute_exists(pk) AND "
+                        "(attribute_not_exists(agent_count) OR agent_count < :max)",
+                        "ExpressionAttributeValues": _values({":one": 1, ":max": max_agents}),
+                    }
+                },
+            ]
+        )
+        return True
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") != "TransactionCanceledException":
+            raise TransientError(exc.response.get("Error", {}).get("Code", "ClientError")) from exc
+        codes = _cancellation_codes(exc)
+        if codes and codes[0] == "ConditionalCheckFailed":
+            return False  # already exists
+        if len(codes) > 1 and codes[1] == "ConditionalCheckFailed":
+            raise PermanentError("agent limit reached for account or account missing") from exc
+        raise TransientError("transaction conflict") from exc
+
+
+def store_heartbeat(env: dict[str, Any], settings: Settings, max_agents: int) -> StoreResult:
+    """A heartbeat updates connectivity (and optional status/context) but adds no message to the history."""
+    item = build_message_item(env, settings)
+    table = db.agents_table()
+    key = {"account_id": item["account_id"], "agent_id": item["agent_id"]}
+    exists = "Item" in table.get_item(Key=key, ProjectionExpression="agent_id", ConsistentRead=True)
+    new_agent = False if exists else _new_agent_transaction(item, settings, max_agents)
+    previous: dict[str, Any] | None = None
+    applied = False
+    try:
+        resp = table.update_item(
+            Key=key,
+            UpdateExpression="SET last_heartbeat_at = :ts, heartbeat_message_id = :mid, agent_name = :name",
+            ConditionExpression="attribute_exists(agent_id) AND "
+            "(attribute_not_exists(heartbeat_message_id) OR heartbeat_message_id < :mid)",
+            ExpressionAttributeValues={
+                ":ts": item["received_at"],
+                ":mid": item["message_id"],
+                ":name": item["agent_name"],
+            },
+            ReturnValues="ALL_OLD",
+        )
+        previous = resp.get("Attributes") or {}
+        applied = True
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") != "ConditionalCheckFailedException":
+            raise TransientError("heartbeat update failed") from exc
+    status_changed = False
+    if item.get("status") is not None:
+        old = _apply_status(table, key, item)
+        status_changed = old is not None and old.get("agent_status") != item.get("agent_status")
+    _apply_context(item, env.get("context") or {})
+    return StoreResult(item["message_id"], item["agent_id"], not applied, new_agent, applied, previous, status_changed)
+
+
+def _apply_status(table, key: dict[str, Any], item: dict[str, Any]) -> dict[str, Any] | None:
+    """Ordered status update; returns the previous attributes when it applied."""
+    values: dict[str, Any] = {":mid": item["message_id"], ":status": item["status"]}
+    sets = ["status_message_id = :mid", "latest_status = :status"]
+    if item.get("agent_status"):
+        sets.append("agent_status = :canon")
+        values[":canon"] = item["agent_status"]
+    try:
+        resp = table.update_item(
+            Key=key,
+            UpdateExpression="SET " + ", ".join(sets),
+            ConditionExpression="attribute_exists(agent_id) AND "
+            "(attribute_not_exists(status_message_id) OR status_message_id < :mid)",
+            ExpressionAttributeValues=values,
+            ReturnValues="ALL_OLD",
+        )
+        return resp.get("Attributes") or {}
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":
+            return None
+        raise TransientError("status update failed") from exc
+
+
+_CONTEXT_UNITS: dict[str, tuple[str, ...]] = {
+    "host": ("hostname", "os"),
+    "ai": ("provider", "model"),
+    "git": ("repository", "branch", "commit_sha", "pull_request", "issue"),
+    "execution": ("started_at", "completed_at"),
+}
+_UNIT_PREFIX = {"host": "", "ai": "ai_", "git": "git_", "execution": "execution_"}
+
+
+def _apply_context(item: dict[str, Any], ctx: dict[str, Any]) -> bool:
+    """Store optional agent context on the agent record, newest report wins.
+
+    Grouped objects (``host``, ``ai``, ``git``, ``execution``) are replaced as a
+    unit so a report about a new branch never leaves a stale pull request number.
+    """
+    if not ctx:
+        return False
+    sets: list[str] = ["context_message_id = :mid", "context_updated_at = :ts"]
+    removes: list[str] = []
+    values: dict[str, Any] = {":mid": item["message_id"], ":ts": item["received_at"]}
+    for name in ("project_id", "assignment", "session_id"):
+        if ctx.get(name) is not None:
+            sets.append(f"{name} = :{name}")
+            values[f":{name}"] = ctx[name]
+    for unit, fields in _CONTEXT_UNITS.items():
+        if unit not in ctx:
+            continue
+        for field in fields:
+            attr = f"{_UNIT_PREFIX[unit]}{field}"
+            if ctx[unit].get(field) is not None:
+                sets.append(f"{attr} = :{attr}")
+                values[f":{attr}"] = ctx[unit][field]
+            else:
+                removes.append(attr)
+    if ctx.get("metadata") is not None:
+        sets.append("metadata_json = :meta")
+        values[":meta"] = json.dumps(ctx["metadata"], separators=(",", ":"), ensure_ascii=False)
+    expression = "SET " + ", ".join(sets) + (" REMOVE " + ", ".join(removes) if removes else "")
+    return _conditional(
+        db.agents_table(),
+        {"account_id": item["account_id"], "agent_id": item["agent_id"]},
+        expression,
+        "attribute_exists(agent_id) AND (attribute_not_exists(context_message_id) OR context_message_id < :mid)",
+        values,
+    )
+
+
+def _apply_latest(item: dict[str, Any], settings: Settings) -> tuple[bool, dict[str, Any] | None]:
     """Apply "latest" fields only if this message is newer than what is stored. Idempotent."""
     table = db.agents_table()
     key = {"account_id": item["account_id"], "agent_id": item["agent_id"]}
@@ -255,20 +439,25 @@ def _apply_latest(item: dict[str, Any], settings: Settings) -> bool:
         removes.append("latest_data_json")
     if has_status:
         sets.append("status_message_id = :mid")
-        for field, attr in (("status", "latest_status"), ("project", "latest_project")):
+        for field, attr in (
+            ("status", "latest_status"),
+            ("project", "latest_project"),
+            ("agent_status", "agent_status"),
+        ):
             if item.get(field) is not None:
                 sets.append(f"{attr} = :{field}")
                 values[f":{field}"] = item[field]
     expression = "SET " + ", ".join(sets) + (" REMOVE " + ", ".join(removes) if removes else "")
     try:
-        table.update_item(
+        resp = table.update_item(
             Key=key,
             UpdateExpression=expression,
             ConditionExpression="attribute_exists(agent_id) AND "
             "(attribute_not_exists(latest_message_id) OR latest_message_id < :mid)",
             ExpressionAttributeValues=values,
+            ReturnValues="ALL_OLD",
         )
-        return True
+        return True, resp.get("Attributes") or {}
     except ClientError as exc:
         if exc.response.get("Error", {}).get("Code") != "ConditionalCheckFailedException":
             raise TransientError("latest update failed") from exc
@@ -284,7 +473,11 @@ def _apply_latest(item: dict[str, Any], settings: Settings) -> bool:
     if has_status:
         status_sets = ["status_message_id = :mid"]
         status_values: dict[str, Any] = {":mid": mid}
-        for field, attr in (("status", "latest_status"), ("project", "latest_project")):
+        for field, attr in (
+            ("status", "latest_status"),
+            ("project", "latest_project"),
+            ("agent_status", "agent_status"),
+        ):
             if item.get(field) is not None:
                 status_sets.append(f"{attr} = :{field}")
                 status_values[f":{field}"] = item[field]
@@ -295,7 +488,7 @@ def _apply_latest(item: dict[str, Any], settings: Settings) -> bool:
             "attribute_exists(agent_id) AND (attribute_not_exists(status_message_id) OR status_message_id < :mid)",
             status_values,
         )
-    return False
+    return False, None
 
 
 def _conditional(table, key, update: str, condition: str, values: dict[str, Any]) -> bool:

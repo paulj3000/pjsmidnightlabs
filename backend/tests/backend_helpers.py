@@ -9,6 +9,7 @@ from accounts.service import provision_account
 from api_keys.service import create_key
 
 CLIENT_ID = "test-client-id"
+WEBHOOK_SECRET = "test-webhook-secret-0123456789abcdef"
 ISSUER = "https://cognito-idp.us-west-1.amazonaws.com/us-west-1_TEST"
 
 
@@ -99,3 +100,73 @@ def drain_queue(aws_ctx: dict[str, Any], max_batches: int = 20) -> list[dict[str
 
 def sqs_event(records: list[dict[str, Any]]) -> dict[str, Any]:
     return {"Records": [{"eventSource": "aws:sqs", **r} for r in records]}
+
+
+# ---------------------------------------------------------------- v0.2 helpers
+
+
+def dash(route_key: str, sub: str = "user-a", **kw: Any) -> tuple[int, dict[str, Any]]:
+    """Call the dashboard Lambda as a signed-in user; returns (status, body)."""
+    from dashboard import handler as dashboard
+
+    resp = dashboard.handler(api_event(route_key, sub, **kw), None)
+    return resp["statusCode"], body(resp)
+
+
+def drain(aws_ctx: dict[str, Any], queue: str = "queue_url") -> list[dict[str, Any]]:
+    original = aws_ctx["queue_url"]
+    aws_ctx["queue_url"] = aws_ctx[queue]
+    try:
+        return drain_queue(aws_ctx)
+    finally:
+        aws_ctx["queue_url"] = original
+
+
+def process_reports(aws_ctx: dict[str, Any]) -> dict[str, Any]:
+    from processor import handler as processor
+
+    return processor.handler(sqs_event(drain(aws_ctx)), None)
+
+
+def process_github(aws_ctx: dict[str, Any], rounds: int = 5) -> list[dict[str, Any]]:
+    """Run the GitHub queue consumer until the queue is empty (jobs may enqueue jobs)."""
+    from github import processor
+
+    results = []
+    for _ in range(rounds):
+        records = drain(aws_ctx, "github_queue_url")
+        if not records:
+            break
+        results.append(processor.handler(sqs_event(records), None))
+    return results
+
+
+def signed_webhook(
+    event_name: str, payload: dict[str, Any], delivery: str, secret: str = WEBHOOK_SECRET, signature: str | None = None
+) -> dict[str, Any]:
+    import hashlib
+    import hmac
+
+    raw = json.dumps(payload)
+    sig = signature or "sha256=" + hmac.new(secret.encode(), raw.encode(), hashlib.sha256).hexdigest()
+    return {
+        "version": "2.0",
+        "routeKey": "POST /v1/github/webhook",
+        "rawPath": "/v1/github/webhook",
+        "headers": {
+            "content-type": "application/json",
+            "x-github-event": event_name,
+            "x-github-delivery": delivery,
+            "x-hub-signature-256": sig,
+        },
+        "requestContext": {"requestId": "req-webhook", "http": {"method": "POST"}},
+        "body": raw,
+        "isBase64Encoded": False,
+    }
+
+
+def send_report(api_key: str, payload: dict[str, Any], headers: dict | None = None) -> dict[str, Any]:
+    from ingestion import handler as ingestion
+
+    resp = ingestion.handler(report_event(payload, api_key, headers), None)
+    return {**body(resp), "http_status": resp["statusCode"]}

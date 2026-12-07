@@ -173,6 +173,37 @@
     @apply border-line-strong font-medium whitespace-nowrap text-muted;
   }
 
+  /* Connectivity dots */
+  .dot {
+    @apply mr-0.5 inline-block size-[0.5rem] rounded-full align-middle;
+  }
+  .dot-good {
+    @apply bg-good;
+  }
+  .dot-warn {
+    @apply bg-warn;
+  }
+  .dot-bad {
+    @apply bg-bad;
+  }
+  .dot-info,
+  .dot-neutral {
+    @apply bg-muted;
+  }
+
+  /* Warning rows (correlation) */
+  .warning-error {
+    @apply border-bad/40 bg-bad/8;
+  }
+  .warning-warning {
+    @apply border-warn/40 bg-warn/8;
+  }
+  .warning-info,
+  .warning-success,
+  .warning-debug {
+    @apply bg-card;
+  }
+
   /* Notices */
   .notice {
     @apply mb-4 rounded-control border px-4 py-3;

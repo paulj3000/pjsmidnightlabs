@@ -13,15 +13,9 @@ import ConfirmAccount from './pages/public/ConfirmAccount';
 import ForgotPassword from './pages/public/ForgotPassword';
 import ResetPassword from './pages/public/ResetPassword';
 import NotFound from './pages/NotFound';
+import { MODULES } from './modules/registry';
 
 const Docs = lazy(() => import('./pages/public/Docs'));
-const Dashboard = lazy(() => import('./pages/app/Dashboard'));
-const Agents = lazy(() => import('./pages/app/Agents'));
-const AgentDetail = lazy(() => import('./pages/app/AgentDetail'));
-const Messages = lazy(() => import('./pages/app/Messages'));
-const ApiKeys = lazy(() => import('./pages/app/ApiKeys'));
-const Integration = lazy(() => import('./pages/app/Integration'));
-const AccountSettings = lazy(() => import('./pages/app/AccountSettings'));
 
 export function AppRoutes({ api }: { api?: PmlApi }) {
   return (
@@ -44,13 +38,9 @@ export function AppRoutes({ api }: { api?: PmlApi }) {
               </ApiProvider>
             }
           >
-            <Route path="dashboard" element={<Dashboard />} />
-            <Route path="agents" element={<Agents />} />
-            <Route path="agents/:agentId" element={<AgentDetail />} />
-            <Route path="messages" element={<Messages />} />
-            <Route path="api-keys" element={<ApiKeys />} />
-            <Route path="integration" element={<Integration />} />
-            <Route path="settings" element={<AccountSettings />} />
+            {MODULES.flatMap((m) =>
+              m.routes.map(({ path, element: Page }) => <Route key={path} path={path} element={<Page />} />),
+            )}
           </Route>
         </Route>
         <Route element={<PublicLayout />}>
