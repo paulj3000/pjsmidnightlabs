@@ -11,8 +11,14 @@ end-to-end without an AWS account.
 * Dashboard routes accept ``Authorization: Bearer dev:<user-id>:<email>``
   tokens issued by the frontend's mock auth mode. This is a development-only
   convenience: the server binds to 127.0.0.1 and refuses other hosts.
+* GitHub: an in-process fake GitHub (``backend/tests/fake_github.py``) stands in
+  for github.com and api.github.com, so the whole connect → track → sync →
+  webhook flow works offline. "Install the GitHub App" redirects straight back
+  to the app's callback with a demo installation (``demo-org``). Webhooks can
+  be sent to ``POST /v1/github/webhook`` signed with ``LOCAL_WEBHOOK_SECRET``.
+  Use ``--no-fake-github`` to see the "not configured" state instead.
 
-Usage:  python scripts/local_api.py [--port 8787]
+Usage:  python scripts/local_api.py [--port 8787] [--no-fake-github]
 """
 
 from __future__ import annotations
@@ -25,10 +31,11 @@ import re
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
+sys.path.insert(1, str(ROOT / "backend" / "tests"))  # fake_github (development only)
 
 os.environ.update(
     {
@@ -43,27 +50,71 @@ os.environ.update(
 os.environ.pop("AWS_PROFILE", None)
 
 ALLOWED_ORIGINS = {"http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:4173", "http://127.0.0.1:4173"}
-ROUTES = [
-    ("GET", r"/v1/account", "GET /v1/account"),
-    ("PATCH", r"/v1/account", "PATCH /v1/account"),
-    ("GET", r"/v1/dashboard", "GET /v1/dashboard"),
-    ("GET", r"/v1/agents", "GET /v1/agents"),
-    ("GET", r"/v1/agents/(?P<agentId>[^/]+)", "GET /v1/agents/{agentId}"),
-    ("GET", r"/v1/agents/(?P<agentId>[^/]+)/messages", "GET /v1/agents/{agentId}/messages"),
-    ("GET", r"/v1/messages", "GET /v1/messages"),
-    ("GET", r"/v1/messages/(?P<messageId>[^/]+)", "GET /v1/messages/{messageId}"),
-    ("GET", r"/v1/api-keys", "GET /v1/api-keys"),
-    ("POST", r"/v1/api-keys", "POST /v1/api-keys"),
-    ("POST", r"/v1/api-keys/(?P<keyId>[^/]+)/rotate", "POST /v1/api-keys/{keyId}/rotate"),
-    ("DELETE", r"/v1/api-keys/(?P<keyId>[^/]+)", "DELETE /v1/api-keys/{keyId}"),
-]
 DEV_TOKEN = re.compile(r"^dev:([A-Za-z0-9_.@+-]{1,128}):([^\s:]{1,254})$")
+FAKE_PREFIX = "/__fake_github"
+LOCAL_WEBHOOK_SECRET = "local-webhook-secret-0123456789"
+DEMO_INSTALLATION = 1001
+DEMO_CODE = "local-dev-code"
+
+
+def dashboard_routes() -> list[tuple[str, str, str]]:
+    """(method, path regex, route key) for every dashboard route, derived from the handler's table."""
+    from dashboard.handler import ROUTES
+
+    routes = []
+    for route_key in ROUTES:
+        method, path = route_key.split(" ", 1)
+        pattern = re.sub(r"\{(\w+)\}", r"(?P<\1>[^/]+)", path)
+        routes.append((method, pattern, route_key))
+    return routes
+
+
+def install_fake_github(port: int):
+    """Configure the GitHub App from a throwaway key and route all GitHub calls to the in-memory fake."""
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    from fake_github import APP_ID, APP_SLUG, FakeGitHub
+    from github import client as gh
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    pem = key.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.TraditionalOpenSSL, serialization.NoEncryption()
+    ).decode()
+    os.environ["GITHUB_APP_CONFIG"] = json.dumps(
+        {
+            "app_id": APP_ID,
+            "app_slug": APP_SLUG,
+            "client_id": "Iv1.localdev",
+            "client_secret": "local-client-secret",
+            "private_key": pem,
+            "webhook_secret": LOCAL_WEBHOOK_SECRET,
+        }
+    )
+    os.environ["GITHUB_WEB_URL"] = f"http://127.0.0.1:{port}{FAKE_PREFIX}"
+    os.environ["GITHUB_API_URL"] = "https://api.github.local"
+    fake = FakeGitHub()
+    fake.add_installation(DEMO_INSTALLATION, "demo-org", codes=(DEMO_CODE,))
+    fake.add_repo(DEMO_INSTALLATION, 900001, "demo-org/web")
+    fake.add_repo(DEMO_INSTALLATION, 900002, "demo-org/api")
+    fake.add_repo(DEMO_INSTALLATION, 900003, "demo-org/docs", sample=False)
+
+    def transport(method, url, headers, body):
+        parts = urlsplit(url)
+        if parts.path.startswith(FAKE_PREFIX):
+            url = url.replace(FAKE_PREFIX, "", 1)
+        return fake(method, url, headers, body)
+
+    gh.set_transport(transport)
+    return fake
 
 
 def build_app():
     import boto3
 
     from dashboard import handler as dashboard
+    from github import processor as github_processor
+    from github import webhook
     from ingestion import handler as ingestion
     from processor import handler as processor
     from shared import db
@@ -74,27 +125,35 @@ def build_app():
     sqs = boto3.client("sqs")
     os.environ["DLQ_URL"] = sqs.create_queue(QueueName="pjsmidnightlabs-agent-events-dlq")["QueueUrl"]
     os.environ["QUEUE_URL"] = sqs.create_queue(QueueName="pjsmidnightlabs-agent-events")["QueueUrl"]
+    os.environ["GITHUB_DLQ_URL"] = sqs.create_queue(QueueName="pjsmidnightlabs-github-events-dlq")["QueueUrl"]
+    os.environ["GITHUB_QUEUE_URL"] = sqs.create_queue(QueueName="pjsmidnightlabs-github-events")["QueueUrl"]
     create_tables(boto3.client("dynamodb"), get_settings())
 
-    def drain() -> None:
-        while True:
-            msgs = sqs.receive_message(QueueUrl=os.environ["QUEUE_URL"], MaxNumberOfMessages=10).get("Messages", [])
+    def drain_queue(url: str, consumer) -> None:
+        for _ in range(50):
+            msgs = sqs.receive_message(QueueUrl=url, MaxNumberOfMessages=10).get("Messages", [])
             if not msgs:
                 return
             records = [{"messageId": m["MessageId"], "body": m["Body"]} for m in msgs]
-            result = processor.handler({"Records": records}, None)
+            result = consumer({"Records": records}, None)
             failed = {f["itemIdentifier"] for f in result["batchItemFailures"]}
             for m in msgs:
                 if m["MessageId"] not in failed:
-                    sqs.delete_message(QueueUrl=os.environ["QUEUE_URL"], ReceiptHandle=m["ReceiptHandle"])
+                    sqs.delete_message(QueueUrl=url, ReceiptHandle=m["ReceiptHandle"])
             if failed:
                 return
 
-    return dashboard, ingestion, drain
+    def drain() -> None:
+        drain_queue(os.environ["QUEUE_URL"], processor.handler)
+        drain_queue(os.environ["GITHUB_QUEUE_URL"], github_processor.handler)
+
+    return {"dashboard": dashboard, "ingestion": ingestion, "webhook": webhook, "drain": drain}
 
 
 class Handler(BaseHTTPRequestHandler):
-    app = None
+    app: dict = {}
+    routes: list[tuple[str, str, str]] = []
+    fake_github = None
     server_version = "pml-local"
 
     def log_message(self, fmt, *args):  # quieter, and never logs headers
@@ -106,7 +165,7 @@ class Handler(BaseHTTPRequestHandler):
             return {
                 "Access-Control-Allow-Origin": origin,
                 "Access-Control-Allow-Headers": "authorization, content-type",
-                "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
+                "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
                 "Vary": "Origin",
             }
         return {}
@@ -122,9 +181,32 @@ class Handler(BaseHTTPRequestHandler):
     def do_OPTIONS(self):
         self._send(204, "")
 
+    def _fake_github_page(self, parts) -> None:
+        """The fake "install the GitHub App" page: approve immediately and return to the app's callback."""
+        query = dict(parse_qsl(parts.query))
+        if self.fake_github is None or not re.fullmatch(rf"{FAKE_PREFIX}/apps/[\w-]+/installations/new", parts.path):
+            return self._send(404, json.dumps({"message": "Not Found"}), {"Content-Type": "application/json"})
+        origin = self.headers.get("Referer", "http://localhost:5173/").split("/github")[0].rstrip("/")
+        if not any(origin.startswith(o) for o in ALLOWED_ORIGINS):
+            origin = "http://localhost:5173"
+        target = f"{origin}/github/callback?" + urlencode(
+            {
+                "code": DEMO_CODE,
+                "installation_id": DEMO_INSTALLATION,
+                "setup_action": "install",
+                "state": query.get("state", ""),
+            }
+        )
+        self.send_response(302)
+        self.send_header("Location", target)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def _handle(self):
-        dashboard, ingestion, drain = self.app
+        dashboard, ingestion, drain = self.app["dashboard"], self.app["ingestion"], self.app["drain"]
         parts = urlsplit(self.path)
+        if self.command == "GET" and parts.path.startswith(FAKE_PREFIX):
+            return self._fake_github_page(parts)
         length = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(min(length, 1_048_576)).decode("utf-8", "replace") if length else None
         headers = {k.lower(): v for k, v in self.headers.items()}
@@ -144,8 +226,13 @@ class Handler(BaseHTTPRequestHandler):
             if resp["statusCode"] == 202:
                 drain()
             return self._send(resp["statusCode"], resp["body"], resp["headers"])
+        if self.command == "POST" and parts.path == "/v1/github/webhook":
+            event["routeKey"] = "POST /v1/github/webhook"
+            resp = self.app["webhook"].handler(event, None)
+            drain()
+            return self._send(resp["statusCode"], resp["body"], resp["headers"])
 
-        for method, pattern, route_key in ROUTES:
+        for method, pattern, route_key in self.routes:
             match = re.fullmatch(pattern, parts.path)
             if method == self.command and match:
                 auth = headers.get("authorization", "")
@@ -170,20 +257,26 @@ class Handler(BaseHTTPRequestHandler):
                     }
                 }
                 resp = dashboard.handler(event, None)
+                if self.command != "GET":
+                    drain()  # simulate the GitHub queue consumer (syncs, purges)
                 return self._send(resp["statusCode"], resp["body"], resp["headers"])
         self._send(404, json.dumps({"message": "Not Found"}), {"Content-Type": "application/json"})
 
-    do_GET = do_POST = do_PATCH = do_DELETE = _handle
+    do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = _handle
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--port", type=int, default=8787)
+    parser.add_argument("--no-fake-github", action="store_true", help="leave the GitHub App unconfigured")
     args = parser.parse_args()
     from moto import mock_aws
 
     with mock_aws():
+        if not args.no_fake_github:
+            Handler.fake_github = install_fake_github(args.port)
         Handler.app = build_app()
+        Handler.routes = dashboard_routes()
         server = HTTPServer(("127.0.0.1", args.port), Handler)
         print(f"Pjs Midnight Labs local API on http://127.0.0.1:{args.port} (in-memory AWS; data is not persisted)")
         with contextlib.suppress(KeyboardInterrupt):
