@@ -437,3 +437,56 @@ def test_ai_configuration_never_expands_orchestrator_permissions(env):
     for key in ("remote_execution_enabled", "automatic_dispatch_enabled", "require_approval", "emergency_stop"):
         assert after.get(key) == before.get(key), key
     assert after["remote_execution_enabled"] is False and after["require_approval"] is True
+
+
+# ---------------------------------------------------------------- regressions (PML02 integration review)
+
+
+def test_hash_canonicalisation_survives_storage_none_and_numbers(env):
+    """A target without a version (stored without the key), None params and float/integral numbers (stored as
+    Decimal) must hash identically on create, approve and apply."""
+    acct, pid = env
+    set_mode(acct, "assisted")
+    task = create_task(pid)
+    rec = make(
+        acct,
+        pid,
+        targets=[{"type": "task", "id": task["task_id"]}],
+        action={
+            "type": "create_task",
+            "params": {
+                "title": "Add login rate limiting",
+                "description": None,
+                "hint": {"a": None, "b": [None, 1.0, 1.5]},
+            },
+        },
+        costs={"ai_usd": 0.5, "tokens": 1000.0},
+    )
+    stored = recs.get_item(acct, rec["recommendation_id"])
+    assert recs.approval_hash(stored) == rec["approval_hash"]
+    approved = recs.approve(acct, rec["recommendation_id"], "a@example.com", expected_hash=rec["approval_hash"])
+    assert approved["status"] == "approved"
+    assert recs.apply(acct, rec["recommendation_id"], "a@example.com")["status"] == "executed"
+
+
+def test_executors_receive_plain_numbers_not_decimals(env):
+    """Numeric params read back from DynamoDB arrive as Decimal; existing services expect int/float."""
+    acct, pid = env
+    set_mode(acct, "assisted")
+    rec = make(
+        acct,
+        pid,
+        action={"type": "create_task", "params": {"title": "Estimate me", "estimate_hours": 2.5}},
+    )
+    recs.approve(acct, rec["recommendation_id"], "a@example.com", expected_hash=rec["approval_hash"])
+    applied = recs.apply(acct, rec["recommendation_id"], "a@example.com")
+    assert applied["status"] == "executed", applied.get("error")
+    status, body = work("GET", "/tasks/{taskId}", pid, params={"taskId": applied["result"]["created"][0]["id"]})
+    assert status == 200 and float(body["data"]["estimate_hours"]) == 2.5
+
+
+@pytest.mark.parametrize("explicit", [True, False])
+def test_explicit_simulated_flag_wins_over_run_record(env, explicit):
+    acct, pid = env
+    rec = make(acct, pid, source_run_id="airun_" + "0" * 26, simulated=explicit)
+    assert rec["simulated"] is explicit and (rec.get("label") == "Simulated") is explicit

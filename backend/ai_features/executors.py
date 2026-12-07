@@ -37,6 +37,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any
 
 from shared.errors import ApiError
@@ -60,8 +61,19 @@ def _refuse(code: str, message: str, status: int = 409) -> ApiError:
     return ApiError(status, code, message)
 
 
+def _plain(value: Any) -> Any:
+    """DynamoDB values -> what the platform's services expect: Decimal becomes int when integral, float otherwise."""
+    if isinstance(value, Decimal):
+        return int(value) if value == value.to_integral_value() else float(value)
+    if isinstance(value, dict):
+        return {k: _plain(v) for k, v in value.items()}
+    if isinstance(value, list | tuple):
+        return [_plain(v) for v in value]
+    return value
+
+
 def _params(item: dict[str, Any]) -> dict[str, Any]:
-    return dict((item.get("action") or {}).get("params") or {})
+    return dict(_plain((item.get("action") or {}).get("params") or {}))
 
 
 def _pick(params: dict[str, Any], allowed: tuple[str, ...]) -> dict[str, Any]:
@@ -543,6 +555,7 @@ def check_supported(item: dict[str, Any]) -> None:
 
 def preflight(account_id: str, item: dict[str, Any]) -> ApiError | None:
     """Dynamic refusals before anything changes (the recommendation stays approved)."""
+    item = _plain(item)
     if item.get("kind") == "external_sync":
         return _external_sync_refusal(account_id, item)
     try:
@@ -580,6 +593,7 @@ def _external_sync_refusal(account_id: str, item: dict[str, Any]) -> ApiError:
 
 
 def execute(account_id: str, item: dict[str, Any], actor: str) -> dict[str, Any]:
+    item = _plain(item)  # existing services never see DynamoDB Decimals (params, target versions)
     op = _op(item)
     if op is None or op.run is None:  # pragma: no cover - preflight refuses first
         raise _refuse("executor_not_supported", "Not supported.", 422)

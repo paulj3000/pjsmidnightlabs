@@ -209,13 +209,31 @@ def _json_value(value: Any, path: str, issues: list[dict[str, str]], depth: int 
     return None
 
 
+def _canon(value: Any) -> Any:
+    """The one normal form used for hashing: exactly what survives a DynamoDB round trip. Dict entries whose value is
+    None are dropped (``_dynamo`` never stores them), and every number (int, float, Decimal) becomes an int when
+    integral and a float otherwise, so ``2.0`` (create) and ``Decimal("2")`` (read back) hash the same."""
+    if isinstance(value, bool) or value is None or isinstance(value, str):
+        return value
+    if isinstance(value, Decimal | float | int):
+        number = Decimal(str(value)) if isinstance(value, float) else Decimal(value)
+        return int(number) if number == number.to_integral_value() else float(number)
+    if isinstance(value, dict):
+        return {str(k): _canon(v) for k, v in value.items() if v is not None}
+    if isinstance(value, list | tuple):
+        return [_canon(v) for v in value]
+    return value
+
+
 def canonical(value: Any) -> str:
-    return json.dumps(plain(value), sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str)
+    return json.dumps(_canon(value), sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str)
 
 
 def approval_hash(item: dict[str, Any]) -> str:
     """sha256 over exactly what an approval authorizes: the action, the targets with their versions, the scope and
-    the limits/costs. Changing any of them after approval invalidates the approval."""
+    the limits/costs. Changing any of them after approval invalidates the approval. The material is canonicalised by
+    ``canonical`` (None dropped, numbers normalised), so the in-memory item at create and the stored item at approve
+    and apply hash identically."""
     material = {
         "rec": item.get("recommendation_id"),
         "kind": item.get("kind"),
@@ -419,6 +437,9 @@ def create(
     simulated: bool | None = None,
 ) -> dict:
     """Store a pending recommendation for ``account_id`` (the authenticated / run account, never a model value).
+
+    ``simulated``: pass it explicitly from ``on_result`` (``outcome.simulated``): the run record is not final while
+    ``on_result`` runs. ``None`` falls back to reading it from the ``source_run_id`` run record.
 
     Raises ``ApiError`` 422 ``validation_error`` on invalid input. Never executes anything.
     """
