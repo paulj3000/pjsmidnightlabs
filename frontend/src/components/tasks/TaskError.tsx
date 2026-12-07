@@ -27,6 +27,7 @@ const TITLES: Record<string, string> = {
   acceptance_criteria_unmet: 'Every acceptance criterion must be met with evidence first.',
   dependency_cycle: 'That dependency would create a cycle.',
   external_write_disabled: 'Writing to the external system is disabled.',
+  wip_limit_reached: 'A work-in-progress limit is reached.',
 };
 
 /** Plain-text explanation of a failed task write. */

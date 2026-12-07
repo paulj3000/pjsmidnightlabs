@@ -79,6 +79,24 @@ export const TASK_DOCS: MarkdownHelpDoc[] = [
     load: () => import('../../../../../docs/work/troubleshooting.md?raw'),
   },
   {
+    path: 'tasks/wip-limits',
+    file: 'wip-limits.md',
+    label: 'WIP limits',
+    title: 'Work-in-progress limits',
+    description:
+      'Stage, project, agent, capability-group and host limits, where they are enforced, overrides and concurrency.',
+    load: () => import('../../../../../docs/work/wip-limits.md?raw'),
+  },
+  {
+    path: 'tasks/branches',
+    file: 'branches.md',
+    label: 'Task branches',
+    title: 'Task branches',
+    description:
+      'Associate tasks with repositories, branches, worktrees, jobs, commits and pull requests; branch warnings.',
+    load: () => import('../../../../../docs/work/branches.md?raw'),
+  },
+  {
     path: 'tasks/costs',
     file: 'costs.md',
     label: 'Costs',

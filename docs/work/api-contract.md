@@ -251,3 +251,31 @@ a `shared` field changed on both sides since `base` creates a `CONFLICT`. Loop p
 the resulting hash and are ignored when echoed back. Duplicate webhook events are dropped via `WHEVT` (TTL);
 out-of-order events are resolved by re-reading the item from the provider. 429 → retry with backoff via queue
 visibility; 401 → connection `revoked`, sync stops, user notified.
+
+## v0.5.1 additions — WIP limits and task branches
+
+Additive only; existing requests and responses are unchanged. Details: `docs/work/wip-limits.md` and
+`docs/work/branches.md`.
+
+* Work settings: `allow_wip_override` (bool, default false), `project_wip_limit` (int 1–10000 or null),
+  `capability_groups` (`[{name, capability?, agent_ids?, wip_limit?}]`, ≤20). Stage `wip_limits` are now enforced.
+* Limits are enforced on transition, assignment (`PATCH`), creation and job dispatch: `409 wip_limit_reached`
+  with `details.violations`. Overrides (only with `allow_wip_override`, users only, reason required):
+  transition `override` + `reason`; `PATCH` `wip_override` + `override_reason`; dispatch `wip_override` +
+  `wip_override_reason`. Audited as `work.task_wip_override` / `execution.job_wip_override`.
+* `allowed_transitions` entries add `wip_limited`, `wip`; dispatch preview adds `wip`, candidates `wip_limited`.
+* Tasks: `branches` (`[{repository, base_branch?, branch, worktree_id?, job_ids, source, added_at}]`, ≤20;
+  `[]` for old tasks), editable via `PATCH`.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/v1/projects/{projectId}/work/wip` | limits with current counts |
+| POST | `/v1/projects/{projectId}/work/wip/reconcile` | rebuild count items |
+| GET | `/v1/wip` | account-wide limits with counts |
+| GET | `/v1/wip/settings` | host / agent / agent-profile limits |
+| PUT | `/v1/wip/settings` | `expected_version` |
+| GET | `/v1/projects/{projectId}/tasks/{taskId}/branches` | branches, jobs, commits, PRs, warnings |
+| POST | `/v1/projects/{projectId}/tasks/{taskId}/branches` | add/merge a branch |
+| POST | `/v1/projects/{projectId}/tasks/{taskId}/branches/remove` | remove a branch |
+| POST | `/v1/projects/{projectId}/tasks/{taskId}/branches/sync-github` | import detected GitHub branches |
+| GET | `/v1/projects/{projectId}/branches` | project branch map with warnings |

@@ -33,6 +33,14 @@ import type {
   WorkOverview,
   WorkSettings,
 } from '../types/work';
+import type {
+  AccountWipSettings,
+  AccountWipStatus,
+  BranchInput,
+  ProjectBranchesView,
+  ProjectWipStatus,
+  TaskBranchesView,
+} from '../types/branches';
 import type { ApiClient, ApiResult } from './apiClient';
 
 type Query = Record<string, string | number | undefined | null>;
@@ -136,6 +144,28 @@ export interface WorkApi {
 
   getTaskGitHub(projectId: string, taskId: string, signal?: AbortSignal): Promise<TaskGitHubActivity>;
   getTaskIssueDraft(projectId: string, taskId: string, signal?: AbortSignal): Promise<GitHubIssueDraft>;
+
+  // v0.5.1 branch associations
+  getTaskBranches(projectId: string, taskId: string, signal?: AbortSignal): Promise<TaskBranchesView>;
+  addTaskBranch(projectId: string, taskId: string, input: BranchInput): Promise<TaskBranchesView>;
+  removeTaskBranch(
+    projectId: string,
+    taskId: string,
+    input: { repository: string; branch: string; expected_version?: number },
+  ): Promise<TaskBranchesView>;
+  syncTaskBranchesFromGitHub(projectId: string, taskId: string): Promise<TaskBranchesView>;
+  getProjectBranches(projectId: string, signal?: AbortSignal): Promise<ProjectBranchesView>;
+
+  // v0.5.1 WIP limits
+  getProjectWip(projectId: string, signal?: AbortSignal): Promise<ProjectWipStatus>;
+  reconcileProjectWip(projectId: string): Promise<ProjectWipStatus>;
+  getAccountWip(signal?: AbortSignal): Promise<AccountWipStatus>;
+  getWipSettings(signal?: AbortSignal): Promise<AccountWipSettings>;
+  updateWipSettings(
+    patch: Partial<Pick<AccountWipSettings, 'hosts' | 'agents' | 'agent_profiles'>> & {
+      expected_version?: number;
+    },
+  ): Promise<AccountWipSettings>;
 }
 
 const enc = encodeURIComponent;
@@ -213,5 +243,19 @@ export function createWorkApi(client: ApiClient): WorkApi {
     getTaskGitHub: (projectId, taskId, signal) => get(`${t(projectId, taskId)}/github`, signal),
     getTaskIssueDraft: (projectId, taskId, signal) =>
       get(`${t(projectId, taskId)}/github-issue-draft`, signal),
+
+    getTaskBranches: (projectId, taskId, signal) => get(`${t(projectId, taskId)}/branches`, signal),
+    addTaskBranch: (projectId, taskId, input) => send('POST', `${t(projectId, taskId)}/branches`, input),
+    removeTaskBranch: (projectId, taskId, input) =>
+      send('POST', `${t(projectId, taskId)}/branches/remove`, input),
+    syncTaskBranchesFromGitHub: (projectId, taskId) =>
+      send('POST', `${t(projectId, taskId)}/branches/sync-github`, {}),
+    getProjectBranches: (projectId, signal) => get(`${p(projectId)}/branches`, signal),
+
+    getProjectWip: (projectId, signal) => get(`${p(projectId)}/work/wip`, signal),
+    reconcileProjectWip: (projectId) => send('POST', `${p(projectId)}/work/wip/reconcile`, {}),
+    getAccountWip: (signal) => get('/v1/wip', signal),
+    getWipSettings: (signal) => get('/v1/wip/settings', signal),
+    updateWipSettings: (patch) => send('PUT', '/v1/wip/settings', patch),
   };
 }

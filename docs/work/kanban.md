@@ -7,7 +7,7 @@ filtered view can be bookmarked or shared with someone who has access to the sam
 ## Board
 
 * One column per status (every status except archived), in workflow order. Each column shows its card count and,
-  when the project settings define one, its WIP limit; a column over its limit is highlighted.
+  when the project settings define one, its WIP limit; a column over its limit is highlighted. Since v0.5.1 the limit is enforced (see [WIP limits](wip-limits.md)).
 * Each card shows the task key, title, priority, assignee, the blocked reason when the task is blocked, and
   *Waiting on N prerequisites* when the dependency graph has unfinished prerequisite tasks.
 * The board loads up to 100 tasks of the project, sorted by priority. Use filters, or the list, for larger projects.

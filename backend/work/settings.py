@@ -9,6 +9,7 @@ Other modules read the effective policy through :func:`get_work_settings`.
 
 from __future__ import annotations
 
+import re
 from decimal import Decimal
 from typing import Any
 
@@ -17,6 +18,7 @@ from botocore.exceptions import ClientError
 from activity.service import record_activity, record_audit
 from shared import db
 from shared.errors import conflict
+from shared.ids import AGENT_ID_RE
 from shared.responses import ok
 from shared.timeutil import now_iso
 
@@ -30,9 +32,32 @@ BOOL_FIELDS = (
     "require_verification_before_completion",
     "allow_dependency_override",
     "require_acceptance_criteria_for_qa",
+    "allow_wip_override",
 )
+MAX_GROUPS = 20
+MAX_GROUP_AGENTS = 50
+GROUP_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.:-]{0,49}$")
+CAPABILITY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.+# -]{0,63}$")
 READ_ONLY_FIELDS = {"project_id", "version", "updated_at", "updated_by"}
-WRITABLE_FIELDS = {*BOOL_FIELDS, "disabled_transitions", "wip_limits", "subsystems", "components", "expected_version"}
+WRITABLE_FIELDS = {
+    *BOOL_FIELDS,
+    "disabled_transitions",
+    "wip_limits",
+    "project_wip_limit",
+    "capability_groups",
+    "subsystems",
+    "components",
+    "expected_version",
+}
+POLICY_FIELDS = (
+    *BOOL_FIELDS,
+    "disabled_transitions",
+    "wip_limits",
+    "project_wip_limit",
+    "capability_groups",
+    "subsystems",
+    "components",
+)
 
 
 def plain(value: Any) -> Any:
@@ -57,6 +82,9 @@ def default_settings(project_id: str) -> dict[str, Any]:
         "disabled_transitions": [],
         "require_acceptance_criteria_for_qa": True,
         "wip_limits": {},
+        "project_wip_limit": None,
+        "allow_wip_override": False,
+        "capability_groups": [],
         "subsystems": [],
         "components": [],
         "updated_at": None,
@@ -66,7 +94,7 @@ def default_settings(project_id: str) -> dict[str, Any]:
 
 def _public(item: dict[str, Any], project_id: str) -> dict[str, Any]:
     out = default_settings(project_id)
-    for key in (*BOOL_FIELDS, "disabled_transitions", "wip_limits", "subsystems", "components"):
+    for key in POLICY_FIELDS:
         if key in item:
             out[key] = plain(item[key])
     out["disabled_transitions"] = [list(pair) for pair in out["disabled_transitions"]]
@@ -145,6 +173,18 @@ def _validate(payload: dict[str, Any], issues: c.Issues) -> dict[str, Any]:
                 else:
                     limits[status] = limit
             changes["wip_limits"] = limits
+    if "project_wip_limit" in payload:
+        raw = payload["project_wip_limit"]
+        if raw is None:
+            changes["project_wip_limit"] = None
+        elif isinstance(raw, bool) or not isinstance(raw, int) or not 1 <= raw <= MAX_WIP:
+            issues.add("project_wip_limit", f"must be an integer between 1 and {MAX_WIP}, or null")
+        else:
+            changes["project_wip_limit"] = raw
+    if "capability_groups" in payload:
+        groups = _groups(payload["capability_groups"], issues)
+        if groups is not None:
+            changes["capability_groups"] = groups
     for name in ("subsystems", "components"):
         if name in payload:
             if payload[name] is None:
@@ -154,6 +194,56 @@ def _validate(payload: dict[str, Any], issues: c.Issues) -> dict[str, Any]:
             if parsed is not None:
                 changes[name] = parsed
     return changes
+
+
+def _groups(raw: Any, issues: c.Issues) -> list[dict[str, Any]] | None:
+    """Capability groups: ``[{name, capability?, agent_ids?, wip_limit?}]`` (unique names)."""
+    if raw is None:
+        return []
+    if not isinstance(raw, list) or len(raw) > MAX_GROUPS:
+        issues.add("capability_groups", f"must be a list of at most {MAX_GROUPS} groups")
+        return None
+    out: list[dict[str, Any]] = []
+    names: set[str] = set()
+    for idx, group in enumerate(raw):
+        field = f"capability_groups[{idx}]"
+        if not isinstance(group, dict) or set(group) - {"name", "capability", "agent_ids", "wip_limit"}:
+            issues.add(field, "must be {name, capability?, agent_ids?, wip_limit?}")
+            continue
+        name = group.get("name")
+        if not isinstance(name, str) or not GROUP_NAME_RE.match(name.strip()):
+            issues.add(f"{field}.name", "must be 1-50 of A-Z a-z 0-9 space _ . : -")
+            continue
+        name = name.strip()
+        if name in names:
+            issues.add(f"{field}.name", "must be unique")
+            continue
+        names.add(name)
+        capability = group.get("capability")
+        if capability in (None, ""):
+            capability = None
+        elif not isinstance(capability, str) or not CAPABILITY_RE.match(capability):
+            issues.add(f"{field}.capability", "must be a capability tag")
+            continue
+        agent_ids = group.get("agent_ids") or []
+        if (
+            not isinstance(agent_ids, list)
+            or len(agent_ids) > MAX_GROUP_AGENTS
+            or not all(isinstance(a, str) and AGENT_ID_RE.match(a) for a in agent_ids)
+        ):
+            issues.add(f"{field}.agent_ids", f"must be a list of at most {MAX_GROUP_AGENTS} agent ids")
+            continue
+        limit = group.get("wip_limit")
+        if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= MAX_WIP):
+            issues.add(f"{field}.wip_limit", f"must be an integer between 1 and {MAX_WIP}, or null")
+            continue
+        if capability is None and not agent_ids:
+            issues.add(field, "needs a capability tag or at least one agent")
+            continue
+        out.append(
+            {"name": name, "capability": capability, "agent_ids": list(dict.fromkeys(agent_ids)), "wip_limit": limit}
+        )
+    return out
 
 
 def update_settings(account_id: str, project_id: str, payload: Any, actor: str) -> dict[str, Any]:
@@ -172,11 +262,13 @@ def update_settings(account_id: str, project_id: str, payload: Any, actor: str) 
         return current
     at = now_iso()
     if stored:
+        sets = {k: v for k, v in changes.items() if v is not None}
         c.versioned_update(
             pk,
             SETTINGS_SK,
             current_version=version,
-            sets={**changes, "updated_at": at, "updated_by": actor[:200]},
+            sets={**sets, "updated_at": at, "updated_by": actor[:200]},
+            removes=[k for k, v in changes.items() if v is None] or None,
             label="workflow settings",
         )
     else:
@@ -201,6 +293,11 @@ def update_settings(account_id: str, project_id: str, payload: Any, actor: str) 
                     "The workflow settings were changed by someone else. Reload and try again.", "version_conflict"
                 ) from exc
             raise
+    after = get_work_settings(account_id, project_id)
+    if {"wip_limits", "project_wip_limit", "capability_groups"} & set(changes):
+        from .wip import on_project_settings_changed
+
+        on_project_settings_changed(account_id, project_id, current, after)
     record_audit(account_id, actor, "work.settings_updated", "work_settings", project_id, {"fields": sorted(changes)})
     record_activity(
         account_id,
@@ -210,7 +307,7 @@ def update_settings(account_id: str, project_id: str, payload: Any, actor: str) 
         actor=actor,
         details={"fields": sorted(changes)},
     )
-    return get_work_settings(account_id, project_id)
+    return after
 
 
 def get_settings_route(ctx):

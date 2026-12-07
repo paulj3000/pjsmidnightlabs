@@ -20,6 +20,13 @@ import {
 } from '../../components/Platform';
 import { CommandCenter } from '../../components/orchestrator/CommandCenter';
 import { ProjectQaTab } from '../../components/qa/ProjectQaTab';
+import {
+  branchTaskIndex,
+  ProjectBranchesPanel,
+  ProjectBranchSummary,
+  useProjectBranches,
+} from '../../components/tasks/ProjectBranchesPanel';
+import { WipStatusPanel } from '../../components/tasks/WipStatusPanel';
 import { RefreshBar } from '../../components/RefreshBar';
 import { EmptyState, ErrorState, Loading, Notice } from '../../components/States';
 import { useAutoRefresh } from '../../hooks/useAutoRefresh';
@@ -112,10 +119,10 @@ export default function ProjectDetail() {
           { id: 'settings', label: 'Settings' },
         ]}
       />
-      {tab === 'overview' && <OverviewTab data={data} base={base} />}
+      {tab === 'overview' && <OverviewTab data={data} base={base} projectId={projectId} />}
       {tab === 'agents' && <AgentsTab data={data} />}
       {tab === 'repositories' && <RepositoriesTab data={data} />}
-      {tab === 'branches' && <BranchesTab data={data} />}
+      {tab === 'branches' && <BranchesTab data={data} projectId={projectId} />}
       {tab === 'pull-requests' && <PullRequestsTab data={data} />}
       {tab === 'issues' && <IssuesTab data={data} />}
       {tab === 'builds' && <BuildsTab data={data} />}
@@ -127,7 +134,7 @@ export default function ProjectDetail() {
   );
 }
 
-function OverviewTab({ data, base }: { data: ProjectOverview; base: string }) {
+function OverviewTab({ data, base, projectId }: { data: ProjectOverview; base: string; projectId: string }) {
   const p = data.project;
   const s = data.summary;
   const agentNames = Object.fromEntries(data.agents.map((a) => [a.agent_id, a.agent_name]));
@@ -198,6 +205,10 @@ function OverviewTab({ data, base }: { data: ProjectOverview; base: string }) {
             ))}
           </dl>
         </section>
+      </div>
+      <div className="grid grid-cols-1 gap-x-5 xl:grid-cols-2">
+        <WipStatusPanel projectId={projectId} compact />
+        <ProjectBranchSummary projectId={projectId} branchesHref={`${base}/branches`} />
       </div>
     </>
   );
@@ -313,42 +324,69 @@ function RepositoriesTab({ data }: { data: ProjectOverview }) {
   );
 }
 
-function BranchesTab({ data }: { data: ProjectOverview }) {
-  if (data.branches.length === 0) return <NoGitHubData what="branches" />;
+function BranchesTab({ data, projectId }: { data: ProjectOverview; projectId: string }) {
+  const taskBranches = useProjectBranches(projectId);
+  const index = branchTaskIndex(taskBranches.data);
+  if (data.branches.length === 0) {
+    return (
+      <>
+        <NoGitHubData what="branches" />
+        <ProjectBranchesPanel projectId={projectId} />
+      </>
+    );
+  }
   return (
-    <section className="card">
-      <div className="overflow-x-auto">
-        <table className="table">
-          <thead>
-            <tr>
-              <th>Branch</th>
-              <th>Repository</th>
-              <th>Head</th>
-              <th>Last commit</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.branches.map((b) => (
-              <tr key={`${b.repo_id}:${b.name}`}>
-                <td>
-                  <code className="wrap-anywhere">{b.name}</code>{' '}
-                  {b.is_default && <span className="badge badge-neutral">default</span>}{' '}
-                  {b.protected && <span className="badge badge-neutral">protected</span>}
-                </td>
-                <td>{b.repo_name}</td>
-                <td>
-                  <ShortSha sha={b.head_sha} />
-                </td>
-                <td>
-                  {b.last_commit_message ?? <Dash />}
-                  <div className="text-muted text-[0.8rem]">{relativeTime(b.last_commit_at)}</div>
-                </td>
+    <>
+      <section className="card">
+        <div className="overflow-x-auto">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Branch</th>
+                <th>Repository</th>
+                <th>Tasks</th>
+                <th>Head</th>
+                <th>Last commit</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </section>
+            </thead>
+            <tbody>
+              {data.branches.map((b) => (
+                <tr key={`${b.repo_id}:${b.name}`}>
+                  <td>
+                    <code className="wrap-anywhere">{b.name}</code>{' '}
+                    {b.is_default && <span className="badge badge-neutral">default</span>}{' '}
+                    {b.protected && <span className="badge badge-neutral">protected</span>}
+                  </td>
+                  <td>{b.repo_name}</td>
+                  <td>
+                    {(index.get(`${String(b.repo_name).toLowerCase()}|${b.name}`)?.tasks ?? []).map(
+                      (t, i) => (
+                        <span key={t.task_id}>
+                          {i > 0 && ', '}
+                          <Link
+                            to={`/tasks/${encodeURIComponent(t.task_id)}?project=${encodeURIComponent(projectId)}`}
+                          >
+                            {t.key}
+                          </Link>
+                        </span>
+                      ),
+                    )}
+                  </td>
+                  <td>
+                    <ShortSha sha={b.head_sha} />
+                  </td>
+                  <td>
+                    {b.last_commit_message ?? <Dash />}
+                    <div className="text-muted text-[0.8rem]">{relativeTime(b.last_commit_at)}</div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+      <ProjectBranchesPanel projectId={projectId} />
+    </>
   );
 }
 

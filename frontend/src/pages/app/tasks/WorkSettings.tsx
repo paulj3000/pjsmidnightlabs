@@ -6,6 +6,13 @@
 import { useState, type FormEvent } from 'react';
 import { ErrorState, Loading, Notice } from '../../../components/States';
 import { TaskActionError } from '../../../components/tasks/TaskError';
+import {
+  AccountWipLimits,
+  CapabilityGroupsEditor,
+  fromGroupDrafts,
+  isLimit,
+  toGroupDrafts,
+} from '../../../components/tasks/WipSettingsSections';
 import { TaskPage } from '../../../components/tasks/TaskPage';
 import { useDocumentTitle } from '../../../hooks/useDocumentTitle';
 import { useApi } from '../../../services/ApiContext';
@@ -44,17 +51,22 @@ function SettingsBody({ projectId }: { projectId: string }) {
   if (error && !data) return <ErrorState title="Could not load settings" message={errorMessage(error)} />;
   if (!data) return null;
   return (
-    <SettingsForm
-      key={data.version}
-      projectId={projectId}
-      settings={data}
-      saved={saved}
-      onSaved={(s) => {
-        setSaved(true);
-        setData(s);
-      }}
-      onReload={reload}
-    />
+    <>
+      <SettingsForm
+        key={data.version}
+        projectId={projectId}
+        settings={data}
+        saved={saved}
+        onSaved={(s) => {
+          setSaved(true);
+          setData(s);
+        }}
+        onReload={reload}
+      />
+      <div className="mt-4 max-w-[960px]">
+        <AccountWipLimits />
+      </div>
+    </>
   );
 }
 
@@ -83,14 +95,22 @@ function SettingsForm({
   const [wip, setWip] = useState<Record<string, string>>(
     Object.fromEntries(Object.entries(settings.wip_limits ?? {}).map(([k, v]) => [k, String(v)])),
   );
+  const [projectWip, setProjectWip] = useState(
+    settings.project_wip_limit ? String(settings.project_wip_limit) : '',
+  );
+  const [allowWipOverride, setAllowWipOverride] = useState(!!settings.allow_wip_override);
+  const [groups, setGroups] = useState(() => toGroupDrafts(settings.capability_groups));
   const [subsystems, setSubsystems] = useState((settings.subsystems ?? []).join('\n'));
   const [components, setComponents] = useState((settings.components ?? []).join('\n'));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
-  const wipInvalid = Object.values(wip).some(
-    (v) => v.trim() !== '' && !(Number.isInteger(Number(v)) && Number(v) >= 0),
-  );
+  const wipInvalid =
+    Object.values(wip).some((v) => !isLimit(v)) ||
+    !isLimit(projectWip) ||
+    groups.some(
+      (g) => !isLimit(g.limit) || (g.name.trim() !== '' && !g.capability.trim() && !g.agents.trim()),
+    );
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -106,6 +126,9 @@ function SettingsForm({
         require_acceptance_criteria_for_qa: requireCriteria,
         disabled_transitions: [...disabled].map((k) => k.split('>') as [TaskStatus, TaskStatus]),
         wip_limits: wipLimits,
+        project_wip_limit: projectWip.trim() ? Number(projectWip) : null,
+        allow_wip_override: allowWipOverride,
+        capability_groups: fromGroupDrafts(groups),
         subsystems: lines(subsystems),
         components: lines(components),
         expected_version: settings.version,
@@ -200,7 +223,11 @@ function SettingsForm({
 
       <section className="card" aria-labelledby="wip-h">
         <h2 id="wip-h">Work-in-progress limits</h2>
-        <p className="text-[0.88rem] text-muted">Shown on the board. Leave empty for no limit.</p>
+        <p className="text-[0.88rem] text-muted">
+          Enforced when a task changes status, is created or is assigned, and when a job is dispatched. A
+          request over a limit is refused with the limit and the current count. Leave empty for no limit.
+        </p>
+        <h3 className="text-[1rem]">Kanban stages</h3>
         <div className="grid gap-x-4 sm:grid-cols-3">
           {WIP_STATUSES.map((s) => (
             <div className="field" key={s}>
@@ -208,7 +235,7 @@ function SettingsForm({
               <input
                 id={`wip-${s}`}
                 type="number"
-                min={0}
+                min={1}
                 step={1}
                 value={wip[s] ?? ''}
                 onChange={(e) => setWip((prev) => ({ ...prev, [s]: e.target.value }))}
@@ -216,7 +243,40 @@ function SettingsForm({
             </div>
           ))}
         </div>
-        {wipInvalid && <p className="text-bad">Limits must be whole numbers of zero or more.</p>}
+        <h3 className="text-[1rem]">Project and groups</h3>
+        <div className="grid gap-x-4 sm:grid-cols-3">
+          <div className="field">
+            <label htmlFor="wip-project">Tasks in progress in the project</label>
+            <input
+              id="wip-project"
+              type="number"
+              min={1}
+              step={1}
+              value={projectWip}
+              onChange={(e) => setProjectWip(e.target.value)}
+            />
+          </div>
+        </div>
+        <label className="mb-2 flex items-start gap-2">
+          <input
+            type="checkbox"
+            checked={allowWipOverride}
+            onChange={(e) => setAllowWipOverride(e.target.checked)}
+          />
+          <span>
+            Allow users to override WIP limits
+            <small className="block text-muted">
+              An override needs a reason and is recorded in the task history and the audit log. Agents, GitHub
+              events and automatic dispatch never override.
+            </small>
+          </span>
+        </label>
+        <CapabilityGroupsEditor groups={groups} onChange={setGroups} />
+        {wipInvalid && (
+          <p className="text-bad">
+            Limits must be whole numbers of 1 or more, and every capability group needs a tag or an agent.
+          </p>
+        )}
       </section>
 
       <section className="card" aria-labelledby="taxonomy-h">

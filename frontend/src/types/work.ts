@@ -2,6 +2,7 @@
  * Task Manager, Requirements and Milestones (v0.4). Mirrors docs/work/api-contract.md and
  * backend/work/*. All free text is plain text and must be rendered as text.
  */
+import type { CapabilityGroup, TaskBranch, WipViolation } from './branches';
 
 export const TASK_TYPES = [
   'feature',
@@ -117,6 +118,8 @@ export interface Task {
   milestone_id?: string | null;
   due_date?: string | null;
   external_refs: TaskExternalRef[];
+  /** v0.5.1: associated Git branches (older API responses may omit it; treat as []). */
+  branches?: TaskBranch[];
   metadata?: Record<string, string>;
   blocked_reason?: string | null;
   created_at: string;
@@ -158,6 +161,9 @@ export interface AllowedTransition {
   allowed: boolean;
   reason?: string | null;
   override_possible?: boolean;
+  /** v0.5.1: the move would exceed a WIP limit. */
+  wip_limited?: boolean;
+  wip?: WipViolation[];
 }
 
 export interface TaskDetail extends Task {
@@ -189,6 +195,9 @@ export type TaskInput = Partial<
 > & {
   acceptance_criteria?: Array<Pick<AcceptanceCriterion, 'text'> & Partial<AcceptanceCriterion>>;
   expected_version?: number;
+  /** v0.5.1: override a WIP limit for an assignment change (needs `override_reason` and project policy). */
+  wip_override?: boolean;
+  override_reason?: string;
 };
 
 export interface TransitionInput {
@@ -277,6 +286,10 @@ export interface WorkSettings {
   disabled_transitions: Array<[TaskStatus, TaskStatus]>;
   require_acceptance_criteria_for_qa: boolean;
   wip_limits: Partial<Record<TaskStatus, number>>;
+  /** v0.5.1 WIP policy (absent in older responses). */
+  project_wip_limit?: number | null;
+  allow_wip_override?: boolean;
+  capability_groups?: CapabilityGroup[];
   subsystems: string[];
   components: string[];
   updated_at?: string | null;
