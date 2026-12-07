@@ -24,6 +24,7 @@ from correlation import service as correlation
 from dashboard import queries
 from github import client as gh
 from github import service as github
+from notifications import service as notifications
 from projects import service as projects
 from qa.routes import QA_ROUTES
 from shared.auth import Principal, claims_from_event, principal_from_claims
@@ -176,6 +177,14 @@ def overview_route(ctx: Context):
     return ok(correlation.platform_dashboard(ctx.account_id, ctx.prefs, ctx.params))
 
 
+def notifications_route(ctx: Context):
+    return ok(notifications.list_notifications(ctx.account_id, ctx.prefs))
+
+
+def dismiss_notification_route(ctx: Context):
+    return ok(notifications.dismiss(ctx.account_id, ctx.path("notificationId"), ctx.actor))
+
+
 def agent_correlation_route(ctx: Context):
     agent = queries.get_agent(ctx.account_id, ctx.path("agentId"), ctx.prefs)
     return ok({"agent": agent, **correlation.agent_detail(ctx.account_id, ctx.prefs, agent)})
@@ -320,6 +329,8 @@ ROUTES: dict[str, Callable[[Context], dict]] = {
     "DELETE /v1/api-keys/{keyId}": revoke_key_route,
     # v0.2
     "GET /v1/overview": overview_route,
+    "GET /v1/notifications": notifications_route,
+    "POST /v1/notifications/{notificationId}/dismiss": dismiss_notification_route,
     "GET /v1/agents/{agentId}/correlation": agent_correlation_route,
     "GET /v1/agents/{agentId}/executions": agent_executions_route,
     "GET /v1/projects": list_projects_route,

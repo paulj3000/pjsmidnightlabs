@@ -15,6 +15,7 @@ ACCT#<a>                                   PROJNAME#<lower(name)>               
 ACCT#<a>                                   GHINST#<installation_id>              GitHubInstallation
 ACCT#<a>                                   REPO#<github_repo_id>                 Repository
 ACCT#<a>                                   HOST#<lower(hostname)>                Host
+ACCT#<a>                                   DISMISS#<notification_id>             dismissed notification (TTL)
 ACCT#<a>#AGENT#<agent_id>                  EXEC#<execution_key>                  AgentExecution
 ACCT#<a>#REPO#<repo_id>                    BRANCH#<name>                         GitHubBranch
 ACCT#<a>#REPO#<repo_id>                    COMMIT#<sha>                          GitHubCommit

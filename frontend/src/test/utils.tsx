@@ -14,6 +14,7 @@ import {
   sampleActivity,
   sampleAgentCorrelation,
   sampleGitHubStatus,
+  sampleNotifications,
   sampleOverview,
   sampleProject,
   sampleProjectOverview,
@@ -167,6 +168,8 @@ export function fakeApi(overrides: Partial<PmlApi> = {}): PmlApi {
     rotateApiKey: notImplemented(),
     revokeApiKey: notImplemented(),
     getOverview: vi.fn().mockResolvedValue(sampleOverview()),
+    listNotifications: vi.fn().mockResolvedValue(sampleNotifications()),
+    dismissNotification: vi.fn().mockResolvedValue({ notification_id: 'ntf_0', dismissed: true }),
     getAgentCorrelation: vi.fn().mockResolvedValue(sampleAgentCorrelation()),
     listAgentExecutions: vi.fn().mockResolvedValue([]),
     listProjects: vi.fn().mockResolvedValue({

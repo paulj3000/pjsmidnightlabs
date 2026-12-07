@@ -385,6 +385,17 @@ export interface Warning {
   url?: string;
 }
 
+/** A "needs attention" warning surfaced in the notifications inbox. */
+export interface Notification extends Warning {
+  notification_id: string;
+}
+
+export interface NotificationList {
+  items: Notification[];
+  count: number;
+  dismissed_count: number;
+}
+
 export type MatchLabel = 'explicit' | 'derived' | 'not_found' | 'not_connected' | 'not_reported';
 
 export interface Correlation {

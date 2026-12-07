@@ -19,6 +19,7 @@ import { MODULES } from './modules/registry';
 const DocsHome = lazy(() => import('./pages/public/docs/DocsHome'));
 const DocsIntegration = lazy(() => import('./pages/public/docs/Integration'));
 const GitHubIntegration = lazy(() => import('./pages/public/docs/GitHubIntegration'));
+const Notifications = lazy(() => import('./pages/app/Notifications'));
 
 export function AppRoutes({ api }: { api?: PmlApi }) {
   return (
@@ -48,6 +49,7 @@ export function AppRoutes({ api }: { api?: PmlApi }) {
             {MODULES.flatMap((m) =>
               m.routes.map(({ path, element: Page }) => <Route key={path} path={path} element={<Page />} />),
             )}
+            <Route path="notifications" element={<Notifications />} />
           </Route>
         </Route>
         <Route element={<PublicLayout />}>

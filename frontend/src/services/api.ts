@@ -15,6 +15,7 @@ import type {
   Execution,
   GitHubInstallation,
   GitHubStatus,
+  NotificationList,
   PlatformOverview,
   Project,
   ProjectInput,
@@ -52,6 +53,8 @@ export interface PmlApi {
 
   // ---- v0.2: overview, agents
   getOverview(query: Query, signal?: AbortSignal): Promise<PlatformOverview>;
+  listNotifications(signal?: AbortSignal): Promise<NotificationList>;
+  dismissNotification(notificationId: string): Promise<{ notification_id: string; dismissed: boolean }>;
   getAgentCorrelation(agentId: string, signal?: AbortSignal): Promise<AgentCorrelation>;
   listAgentExecutions(agentId: string, signal?: AbortSignal): Promise<Execution[]>;
 
@@ -139,6 +142,15 @@ export function createApi(client: ApiClient): PmlApi {
     revokeApiKey: async (keyId) =>
       (await client.request<ApiKey>(`/v1/api-keys/${enc(keyId)}`, { method: 'DELETE' })).data,
 
+    listNotifications: async (signal) =>
+      (await client.request<NotificationList>('/v1/notifications', { signal })).data,
+    dismissNotification: async (notificationId) =>
+      (
+        await client.request<{ notification_id: string; dismissed: boolean }>(
+          `/v1/notifications/${enc(notificationId)}/dismiss`,
+          { method: 'POST' },
+        )
+      ).data,
     getOverview: async (query, signal) =>
       (await client.request<PlatformOverview>('/v1/overview', { query, signal })).data,
     getAgentCorrelation: async (agentId, signal) =>

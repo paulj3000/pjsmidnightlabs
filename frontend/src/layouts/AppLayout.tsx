@@ -3,6 +3,7 @@ import { NavLink, Outlet, useNavigate } from 'react-router';
 import { useAuth } from '../auth/useAuth';
 import { Brand } from '../components/Brand';
 import { SiteFooter } from '../components/SiteFooter';
+import { NotificationsInbox } from '../components/NotificationsInbox';
 import { UserMenu } from '../components/UserMenu';
 import { MODULES } from '../modules/registry';
 
@@ -44,6 +45,7 @@ export function AppLayout() {
         <Brand to="/dashboard" />
         <div className="ml-auto flex min-w-0 items-center gap-3">
           {user && <UserMenu user={user} onSignOut={() => void handleSignOut()} />}
+          <NotificationsInbox />
         </div>
       </header>
       <nav

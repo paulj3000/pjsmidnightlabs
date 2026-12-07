@@ -203,10 +203,13 @@ export function WarningList({
   warnings,
   empty = 'Nothing needs attention.',
   agentNames,
+  onDismiss,
 }: {
   warnings: Warning[];
   empty?: string;
   agentNames?: Record<string, string>;
+  /** When given, each item gets a Dismiss button. */
+  onDismiss?: (warning: Warning, index: number) => void;
 }) {
   if (warnings.length === 0) return <p className="text-muted">{empty}</p>;
   return (
@@ -233,6 +236,16 @@ export function WarningList({
               {w.url && <ExternalLink href={w.url}>Open on GitHub</ExternalLink>}
             </div>
           </div>
+          {onDismiss && (
+            <button
+              type="button"
+              className="btn btn-sm flex-none"
+              aria-label={`Dismiss: ${w.message}`}
+              onClick={() => onDismiss(w, i)}
+            >
+              Dismiss
+            </button>
+          )}
         </li>
       ))}
     </ul>
