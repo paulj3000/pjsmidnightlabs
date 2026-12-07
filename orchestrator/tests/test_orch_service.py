@@ -66,6 +66,8 @@ def test_happy_path_claim_lease_events_complete(fake_api, make_config, git_repo,
     assert seqs == sorted(seqs) and len(seqs) == len(set(seqs)) and seqs[0] == 1
     messages = " ".join(e["message"] for e in rec["events"])
     assert "simulated agent working" in messages and "abcdefghijklmnopqrstu" not in messages
+    # the simulated agent echoes the request's first line; the token in it is redacted before upload
+    assert "request: Add a feature. Credentials: Bearer [REDACTED]" in messages
     local = state.get_job(job["job_id"], 1)
     assert local.status == "reported" and local.outcome == "completed"
     # the agent ran in an isolated worktree on its own branch; the owner checkout is untouched

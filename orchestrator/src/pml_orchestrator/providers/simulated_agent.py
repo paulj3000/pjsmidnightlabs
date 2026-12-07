@@ -38,6 +38,10 @@ def main() -> int:
     digest = hashlib.sha256(prompt.encode()).hexdigest()
     _print({"type": "system", "subtype": "init", "simulated": True, "prompt_sha256": digest})
     _print(f"simulated agent working in a worktree ({len(prompt)} prompt characters)")
+    # Echo the request's first line, as real agents echo what they were asked (exercises log redaction and
+    # plain-text rendering of agent output; the host redacts every event before it leaves the machine).
+    first_line = next((line.strip() for line in prompt.splitlines() if line.strip()), "")
+    _print(f"request: {first_line[:200]}")
     if args.template == "simulated_failure":
         sys.stderr.write("simulated failure: the task could not be completed\n")
         _print({"type": "result", "subtype": "error", "is_error": True, "result": "Simulated failure"})

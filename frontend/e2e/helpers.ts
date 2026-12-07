@@ -64,7 +64,7 @@ export async function createProject(page: Page, name: string): Promise<string> {
 export function dashboardApi(request: APIRequestContext, email: string) {
   const token = `dev:mock-${email.toLowerCase().replace(/[^a-z0-9]/g, '-')}:${email}`;
   const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
-  const call = async (method: 'GET' | 'POST' | 'PATCH', path: string, data?: unknown) => {
+  const call = async (method: 'GET' | 'POST' | 'PATCH' | 'PUT', path: string, data?: unknown) => {
     const res = await request.fetch(`${API}${path}`, { method, headers, data });
     return { status: res.status(), body: await res.json() };
   };
@@ -75,6 +75,8 @@ export function dashboardApi(request: APIRequestContext, email: string) {
   };
   return {
     get: (path: string) => call('GET', path),
+    /** Any call, without asserting success: `{ status, body }` (for checking refusals). */
+    send: call,
     post: (path: string, data: unknown) => ok('POST', path, data),
     patch: (path: string, data: unknown) => ok('PATCH', path, data),
   };

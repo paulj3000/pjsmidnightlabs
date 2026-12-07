@@ -35,12 +35,18 @@ function formatBytes(bytes: number): string {
 export function ExecutionLog({
   jobId,
   active,
+  status,
   attempts,
   pollMs = 3000,
 }: {
   jobId: string;
   /** The job may still produce events (claimed/starting/running/cancelling). */
   active: boolean;
+  /**
+   * The job's status. Any change re-checks once, so a job that went from queued to finished between two
+   * page refreshes (never seen as active) still shows its log.
+   */
+  status?: string;
   /** Number of attempts (sessions) so far, for the attempt filter. */
   attempts: number;
   pollMs?: number;
@@ -66,7 +72,7 @@ export function ExecutionLog({
     activeRef.current = active;
     // A change in either direction re-checks once: a final fetch after the job stops, or a restart.
     wakeRef.current();
-  }, [active]);
+  }, [active, status]);
 
   useEffect(() => {
     const controller = new AbortController();

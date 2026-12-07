@@ -36,15 +36,17 @@ const REPO_RE = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 export default function JobDetail() {
   const { jobId = '' } = useParams();
   const api = useApi();
-  const [active, setActive] = useState(false);
+  const [fast, setFast] = useState(false);
   const state = useAutoRefresh(
     (signal) => api.orchestrator.getJob(jobId, signal),
     `job:${jobId}`,
-    active ? 5000 : 60_000,
+    fast ? 5000 : 60_000,
   );
   const job = state.data;
-  const isActive = !!job && has(ACTIVE_STATUSES, job.status);
-  if (isActive !== active) setActive(isActive);
+  const active = !!job && has(ACTIVE_STATUSES, job.status);
+  // A dispatched job is about to be claimed: poll as often as for a running one so the page follows it.
+  const awaitingClaim = !!job && !!job.host_id && has(DISPATCHABLE_STATUSES, job.status);
+  if ((active || awaitingClaim) !== fast) setFast(active || awaitingClaim);
   useDocumentTitle(job ? `Job ${job.task_key ?? job.job_id}` : 'Job');
 
   if (state.loading) return <Loading label="Loading job…" />;
@@ -75,7 +77,7 @@ export default function JobDetail() {
           </span>
         }
         description={`Job ${job.job_id} · attempt ${job.attempt}`}
-        actions={<RefreshBar {...state} onRefresh={state.refresh} intervalSeconds={active ? 5 : 60} />}
+        actions={<RefreshBar {...state} onRefresh={state.refresh} intervalSeconds={fast ? 5 : 60} />}
       />
       <ExecutionBanners />
       <JobActions job={job} onChanged={state.refresh} />
@@ -90,7 +92,13 @@ export default function JobDetail() {
           <UsageSection result={job.result} />
         </div>
       </div>
-      <ExecutionLog key={job.job_id} jobId={job.job_id} active={active} attempts={job.attempt} />
+      <ExecutionLog
+        key={job.job_id}
+        jobId={job.job_id}
+        active={active}
+        status={job.status}
+        attempts={job.attempt}
+      />
       <HistorySection job={job} />
       <GitHubSection job={job} />
     </div>

@@ -10,25 +10,27 @@ import { fakeApi, signedInMockAuth } from '../../test/utils';
 
 async function renderLog(
   orchestrator: Partial<OrchestratorApi>,
-  props: { active?: boolean; attempts?: number } = {},
+  props: { active?: boolean; attempts?: number; status?: string } = {},
 ) {
   const api = fakeApi({ orchestrator: fakeOrchestratorApi(orchestrator) });
   const auth = await signedInMockAuth();
-  const view = render(
+  const tree = (p: typeof props) => (
     <MemoryRouter>
       <AuthProvider service={auth}>
         <ApiProvider api={api}>
           <ExecutionLog
             jobId={JOB_ID}
-            active={props.active ?? true}
-            attempts={props.attempts ?? 2}
+            active={p.active ?? true}
+            status={p.status}
+            attempts={p.attempts ?? 2}
             pollMs={10}
           />
         </ApiProvider>
       </AuthProvider>
-    </MemoryRouter>,
+    </MemoryRouter>
   );
-  return { api, ...view };
+  const view = render(tree(props));
+  return { api, ...view, update: (p: typeof props) => view.rerender(tree(p)) };
 }
 
 describe('Execution log viewer', () => {
@@ -69,6 +71,23 @@ describe('Execution log viewer', () => {
     expect(await screen.findAllByTestId('log-line')).toHaveLength(1);
     await new Promise((r) => setTimeout(r, 60));
     expect(listJobEvents).toHaveBeenCalledTimes(1);
+  });
+
+  it('fetches again when a job that was never seen active changes status (queued to completed)', async () => {
+    const listJobEvents = vi
+      .fn()
+      .mockResolvedValueOnce({ items: [], complete: false })
+      .mockResolvedValueOnce({
+        items: [sampleJobEvent({ seq: 1, message: 'job finished: completed' })],
+        after: 'c1',
+        complete: true,
+      });
+    const view = await renderLog({ listJobEvents }, { active: false, status: 'queued', attempts: 1 });
+    expect(await screen.findByText('No events yet.')).toBeInTheDocument();
+    view.update({ active: false, status: 'completed', attempts: 1 });
+    expect(await screen.findByText('job finished: completed')).toBeInTheDocument();
+    expect(await screen.findByText('Log complete')).toBeInTheDocument();
+    expect(listJobEvents).toHaveBeenCalledTimes(2);
   });
 
   it('restarts from the beginning with server-side filters', async () => {

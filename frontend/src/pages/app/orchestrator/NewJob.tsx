@@ -202,7 +202,8 @@ export default function NewJob() {
                 {(templates.data ?? []).map((t) => (
                   <option key={t.template_id} value={t.template_id}>
                     {t.name}
-                    {t.builtin ? ' (built-in)' : ''}
+                    {/* Built-in names already end with "(built-in)"; never show it twice. */}
+                    {t.builtin && !t.name.endsWith('(built-in)') ? ' (built-in)' : ''}
                   </option>
                 ))}
               </select>
