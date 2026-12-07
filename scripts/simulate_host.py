@@ -29,13 +29,21 @@ Lifecycle demo:
    ``--write-commit``), streams events and completes. ``simulated_slow`` lets you try cancel/emergency stop.
 
 Options: ``--once`` runs a single poll cycle (waits for a claimed job) and exits; ``--token-stdin`` reads the
-token from stdin. The Orchestrator refuses to execute jobs as root; in a throwaway container or CI that only
-runs as root, ``--allow-root-simulated`` lifts that guard *in this process only* - the configuration this
-script writes enables no provider but ``simulated``.
+token from stdin.
+
+Never as root (owner decision): the Orchestrator never executes jobs as root, simulated jobs included, and
+there is no override. This script refuses to start as root. In a sandbox or container that only gives you root,
+create the dedicated unprivileged user once and run the host as that user::
+
+    scripts/setup_sim_user.sh                                   # creates "pmlsim" (idempotent)
+    setpriv --reuid=pmlsim --regid=pmlsim --init-groups -- env HOME=/home/pmlsim \
+        python3 scripts/simulate_host.py --token-file /tmp/pml-token   # token file readable by pmlsim
+
+The Playwright helper (``frontend/e2e/simulatedHost.ts``) does exactly that when the test process is root.
 
 Usage:  python scripts/simulate_host.py (--token-file PATH | --token-stdin) [--api-url http://127.0.0.1:8787]
             [--repository demo-org/web] [--base-branch main] [--workdir DIR] [--keep] [--once]
-            [--slow-seconds 20] [--no-write-commit] [--display-name NAME] [--allow-root-simulated]
+            [--slow-seconds 20] [--no-write-commit] [--display-name NAME]
 """
 
 from __future__ import annotations
@@ -109,6 +117,10 @@ def host_config(root: Path, args: argparse.Namespace, repo: dict[str, str]) -> d
         "providers": {
             "simulated": {"enabled": True, "write_commit": args.write_commit, "slow_seconds": args.slow_seconds}
         },
+        "watchdog": {
+            "connectivity_timeout_seconds": min(30, args.max_offline_seconds),
+            "max_offline_seconds": args.max_offline_seconds,
+        },
         "state": {"dir": str(root / "state"), "data_dir": str(root / "data")},
         "logging": {"dir": str(root / "logs")},
     }
@@ -166,11 +178,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--display-name", default="Simulated host")
     parser.add_argument("--heartbeat-seconds", type=int, default=5)
     parser.add_argument("--poll-seconds", type=int, default=2)
-    parser.add_argument(
-        "--allow-root-simulated",
-        action="store_true",
-        help="containers/CI only: lift the run-as-root guard in this process (simulated provider only)",
-    )
+    parser.add_argument("--max-offline-seconds", type=int, default=60, help="local [watchdog] max_offline_seconds")
     args = parser.parse_args(argv)
     if (urlsplit(args.api_url).hostname or "") not in LOOPBACK:
         parser.error("--api-url must point at the local API (127.0.0.1/localhost): this is a simulated host")
@@ -178,6 +186,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         parser.error("--repository must be owner/repo")
     if not BRANCH_RE.match(args.base_branch) or ".." in args.base_branch:
         parser.error("--base-branch is not a valid branch name")
+    if not 1 <= args.max_offline_seconds <= 3600:
+        parser.error("--max-offline-seconds must be between 1 and 3600")
     return args
 
 
@@ -191,23 +201,29 @@ def prepare_workdir(args: argparse.Namespace) -> tuple[Path, bool]:
     return root, True
 
 
+ROOT_REFUSAL = (
+    "refusing to run as root: the Orchestrator never executes jobs as root, simulated jobs included, and there is"
+    " no override. Run as an ordinary user; in a root-only sandbox or container create one with"
+    " scripts/setup_sim_user.sh and start this script as that user (setpriv/runuser/sudo -u)."
+)
+
+
+def refuse_root() -> None:
+    from pml_orchestrator import safety
+
+    if safety.effective_uid() == 0:
+        raise SystemExit(ROOT_REFUSAL)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    from pml_orchestrator import cli, safety, service
+    refuse_root()  # before anything is read, written or registered
+    from pml_orchestrator import cli
     from pml_orchestrator.api import OrchestratorClient
     from pml_orchestrator.config import parse_config
     from pml_orchestrator.credentials import HostCredential, save_credential
     from pml_orchestrator.service import Orchestrator
     from pml_orchestrator.state import StateStore
-
-    if safety.effective_uid() == 0:
-        if not args.allow_root_simulated:
-            raise SystemExit(
-                "refusing to run as root (the Orchestrator never executes jobs as root). Run as an ordinary user,"
-                " or in a throwaway container pass --allow-root-simulated (simulated provider only)."
-            )
-        for module in (safety, service, cli):
-            module.effective_uid = lambda: 1000  # this process only; nothing but the simulated provider runs
 
     token = read_token(args)
     os.umask(0o077)

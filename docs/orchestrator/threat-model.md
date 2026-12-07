@@ -81,7 +81,10 @@ Mitigations:
 
 Residual risk: a compromised host sees the prompts and repository content of jobs dispatched to it, can report false
 summaries and commit references, and can spend the provider credentials stored on it. Treat agent-reported results as
-claims until verified through GitHub and QA.
+claims until verified through GitHub and QA. **A compromised or disconnected host cannot be stopped remotely**:
+revocation, cancellation and emergency stop take effect only when an honest host next contacts the API. An honest
+but disconnected host stops its jobs locally after `max_offline_seconds` (default 300 s, at most 3600 s); a
+compromised one may ignore every instruction — stop it on the machine ([runtime safety](runtime-safety.md)).
 
 ### A3. Malicious repository content and prompt injection
 
@@ -152,16 +155,22 @@ merging.
   concurrency limits, `max_attempts` (default 3).
 * Automatic dispatch is off; approval is required by default.
 
-Residual risk: `max_cost_usd` on agent profiles is recorded but **not enforced** by the Orchestrator in v0.5 (no
-budget flag is passed to providers). Use the provider account's own spending limits.
+* v0.5.1: local resource limits per job (memory, CPU, processes, free disk, log and artifact size) via systemd user
+  scopes or rlimits, with per-limit enforcement status reported; `max_tokens` / `max_cost_usd` are enforced on the
+  host only when the provider reports usage while running, and the website can cancel at lease renewal
+  (`cancel: true`).
+
+Residual risk: token and cost limits depend on provider-reported usage; estimates are not exact and there is no hard
+monetary enforcement where a provider does not report usage. Use the provider account's own spending limits.
 
 ### A10. Unsafe local file access
 
 * Repository paths and worktree roots must be absolute, inside `execution.allowed_roots` (symlinks resolved), and the
   worktree root may not be inside the checkout.
 * Prompt files are written with mode 0600 outside the worktree.
-* The Orchestrator refuses to run jobs as root (no override); the systemd unit is a user unit with
-  `NoNewPrivileges`, `ProtectSystem=strict` and explicit `ReadWritePaths`.
+* The Orchestrator refuses to run jobs as root (no override; the former demo-only `--allow-root-simulated` was
+  removed in v0.5.1); the systemd unit is a user unit with `NoNewPrivileges`, `ProtectSystem=strict` and explicit
+  `ReadWritePaths`.
 
 Residual risk: the agent itself is not confined to the worktree by the Orchestrator. Its provider's sandbox, a
 dedicated user, systemd hardening or a container are the controls.
@@ -198,6 +207,8 @@ Residual risk: redaction is pattern-based and cannot recognise every secret form
 3. A compromised dashboard account can approve and dispatch malicious prompts to hosts that enabled execution.
 4. Exactly-once execution is impossible across a network; uncertain attempts become Recovery Required and need a
    person.
-5. Cost limits are not enforced by the Orchestrator; resource limits beyond duration and output size need systemd or a
-   container.
+5. Cost and token limits are enforced only where the provider reports usage while running; CPU/memory/process limits
+   are enforced per job only where systemd user scopes or rlimits are available (each limit's status is reported).
 6. Copilot CLI support is unverified; its command template is entirely the owner's local configuration.
+7. Immediate remote cancellation cannot be guaranteed for a disconnected or compromised host; the local offline
+   bound (`max_offline_seconds`) and `RuntimeMaxSec` of systemd scopes limit how long an honest host keeps running.

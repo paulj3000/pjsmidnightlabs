@@ -55,7 +55,18 @@ Atomic claim, leases, fencing tokens, idempotent completion, Recovery Required i
 * Minimal environment (`PATH`, `HOME`, `LANG` + names allowed by both the execution profile and local
   `env_allowlist`), deny list for AWS keys and the host credential; prompt on stdin or in a 0600 file outside the
   worktree.
-* Duration and output limits (the lower of job and local caps); SIGTERM then SIGKILL on cancel/timeout.
+* Duration and output limits (the lower of job and local caps); SIGTERM then SIGKILL on cancel/timeout, sent to the
+  whole managed process tree (process group, recorded descendants, the job's environment marker, systemd scope) and
+  never to processes the Orchestrator did not start.
+* Disconnected-host bound: a job is stopped locally after `max_offline_seconds` (assignment, lowered locally;
+  default 300 s) without a successful lease renewal, after lease loss, or when the host credential is rejected; it
+  is reported `interrupted` → *Recovery Required* and never retried automatically. Immediate remote cancellation
+  cannot be guaranteed for a disconnected or compromised host.
+* Local resource limits (`[resources]`: memory, CPU, process count, free disk, log and artifact size) through systemd
+  user scopes or rlimits, never root; per-limit enforcement status is reported to the website, and limits marked
+  `required` that cannot be enforced block execution. See [runtime safety](runtime-safety.md).
+* No root, no bypass: the former `--allow-root-simulated` demo option was removed (owner decision); demos,
+  containers and CI use a dedicated unprivileged user.
 
 ## Data minimisation and redaction
 

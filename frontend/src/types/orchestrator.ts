@@ -128,8 +128,23 @@ export interface Host {
   warnings: string[];
   recent_errors: Array<{ at: string; message: string }>;
   conflicts: Array<{ kind: string; description: string }>;
+  /** v0.5.1: how each local resource limit is enforced on the host (absent/empty for older hosts). */
+  resource_enforcement?: Partial<Record<ResourceLimit, LimitEnforcement>> | null;
+  isolation?: HostIsolation | null;
   version: number;
 }
+
+export type ResourceLimit =
+  | 'max_concurrent_jobs'
+  | 'cpu'
+  | 'memory'
+  | 'process_count'
+  | 'min_disk_free'
+  | 'max_duration'
+  | 'max_log_bytes'
+  | 'max_artifact_bytes';
+export type LimitEnforcement = 'enforced' | 'unsupported' | 'unavailable' | 'not_configured';
+export type HostIsolation = 'systemd_scope' | 'rlimit' | 'none';
 
 export interface EnrollmentToken {
   token_id: string;

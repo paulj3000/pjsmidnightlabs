@@ -231,6 +231,8 @@ def public_host(item: dict[str, Any], settings: dict[str, Any], *, queued: int |
             "disk_percent": item.get("disk_percent"),
         },
         "agents": plain(item.get("agents") or []),
+        "resource_enforcement": plain(item.get("resource_enforcement") or {}),
+        "isolation": item.get("isolation"),
         "warnings": host_warnings(item, settings),
         "recent_errors": plain(item.get("recent_errors") or []),
         "conflicts": plain(item.get("conflicts") or []),

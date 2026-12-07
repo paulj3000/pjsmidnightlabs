@@ -1,5 +1,9 @@
 # Optional container deployment of the Orchestrator. Docker is NOT required for ordinary host operation.
 # The image contains the Orchestrator and git only; install the AI CLIs you enable in a derived image.
+# It runs as the unprivileged user "pml": the Orchestrator never executes jobs as root and has no override, so do
+# not add `--user root`/`USER root` for the runtime. Containers have no systemd user manager, so per-job limits use
+# rlimits ([resources]); give the container itself limits too, e.g.
+#   --memory 8g --cpus 2 --pids-limit 512 --cap-drop ALL --security-opt no-new-privileges
 #
 #   docker build -t pml-orchestrator orchestrator/
 #   docker run -d --name pml-orchestrator \

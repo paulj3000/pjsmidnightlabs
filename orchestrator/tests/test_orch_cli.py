@@ -62,6 +62,7 @@ def test_register_rotate_unregister(cfg_file, fake_api, tmp_path, capsys):
     assert not (tmp_path / "data" / "credentials.json").exists()
 
 
+@pytest.mark.usefixtures("requires_non_root")
 def test_start_once_status_jobs_logs(cfg_file, fake_api, tmp_path, capsys):
     _register(cfg_file, fake_api, tmp_path)
     rec = fake_api.enqueue(make_job())
@@ -84,6 +85,7 @@ def test_start_once_status_jobs_logs(cfg_file, fake_api, tmp_path, capsys):
     assert cli.main(["--config", str(cfg_file), "stop"]) == 0
 
 
+@pytest.mark.usefixtures("requires_non_root")
 def test_dry_run_shows_plan_without_executing(cfg_file, tmp_path, git_repo, capsys):
     job = make_job()
     job.update(attempt=1, lease_id="l", fence=1)

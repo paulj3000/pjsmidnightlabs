@@ -31,9 +31,29 @@ every `worktree_root`, and the directories your AI CLIs write to (for example `~
 Some sandboxing options in user units need a recent systemd and unprivileged user namespaces; remove an option if your
 systemd refuses to start the unit.
 
-### Optional resource limits
+### Resource limits per job (v0.5.1)
 
-The Orchestrator enforces duration and output limits only. For CPU and memory, add a drop-in:
+Set limits in `config.toml` `[resources]` (`memory_max_mb`, `cpu_quota_percent`, `cpu_time_seconds`,
+`max_processes`, `min_free_disk_mb`, `max_log_bytes`, `max_artifact_bytes`, `required = [...]`). With a systemd
+user manager and cgroup v2, every job runs in its own transient **user** scope
+(`systemd-run --user --scope -p MemoryMax= -p CPUQuota= -p TasksMax= -p RuntimeMaxSec=`); no root is involved.
+Check which controllers your user manager has:
+
+```bash
+cat /sys/fs/cgroup/user.slice/user-$(id -u).slice/user@$(id -u).service/cgroup.controllers   # want: memory pids (cpu)
+systemctl --user list-units 'pml-job-*'      # running job scopes
+```
+
+Most distributions delegate `memory` and `pids` to user managers; `cpu` may need
+`/etc/systemd/system/user@.service.d/delegate.conf` with `[Service]` `Delegate=cpu cpuset io memory pids`
+(an administrator step, done once). Without a scope the Orchestrator falls back to rlimits; each limit's status
+(`enforced`/`unavailable`/`unsupported`/`not_configured`) is shown on the host's Resources tab. See
+[runtime safety](runtime-safety.md) for the full matrix. Job scopes are separate units: if the Orchestrator is
+killed, `RuntimeMaxSec` still bounds them, and `systemctl --user stop 'pml-job-*'` stops them by hand.
+
+### Optional limits for the Orchestrator service itself
+
+For the service as a whole (the Orchestrator plus any agent that is not in its own scope), add a drop-in:
 
 ```bash
 systemctl --user edit pml-orchestrator

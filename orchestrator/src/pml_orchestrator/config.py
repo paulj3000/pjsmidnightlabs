@@ -121,6 +121,48 @@ class MonitoringConfig:
     agent_prefix: str = "host"
 
 
+# ---- runtime safety: watchdog and resource limits (sections [watchdog] and [resources]) ----
+# Provider settings live in [providers.*]; these two sections only bound how long and how big a managed job may
+# get on this machine. Values here can only make the website's limits stricter, never looser.
+
+RESOURCE_LIMIT_NAMES = (
+    "max_concurrent_jobs",
+    "cpu",
+    "memory",
+    "process_count",
+    "min_disk_free",
+    "max_duration",
+    "max_log_bytes",
+    "max_artifact_bytes",
+)
+ISOLATION_MODES = ("auto", "systemd_scope", "rlimit", "none")
+DEFAULT_MAX_OFFLINE_SECONDS = 300
+MAX_OFFLINE_SECONDS_LIMIT = 3600
+
+
+@dataclass
+class WatchdogConfig:
+    # Without a successful lease renewal for this long the host considers itself disconnected (warning only).
+    connectivity_timeout_seconds: float = 60.0
+    # Local cap on limits.max_offline_seconds: a managed job is stopped once it ran this long without a
+    # successful lease renewal. The assignment's value applies when it is lower; local config can only lower it.
+    max_offline_seconds: float = float(DEFAULT_MAX_OFFLINE_SECONDS)
+    check_interval_seconds: float = 1.0
+
+
+@dataclass
+class ResourceConfig:
+    isolation: str = "auto"  # auto | systemd_scope | rlimit | none
+    memory_max_mb: int = 0  # 0 = not configured
+    cpu_quota_percent: int = 0  # systemd scope CPUQuota (100 = one CPU); 0 = not configured
+    cpu_time_seconds: int = 0  # RLIMIT_CPU per process; 0 = not configured
+    max_processes: int = 0  # TasksMax (scope) or RLIMIT_NPROC (per user!); 0 = not configured
+    min_free_disk_mb: int = 256  # no job starts (and a running job stops) below this; 0 = not configured
+    max_log_bytes: int = 20 * 1024 * 1024  # local per-job log file; 0 = not configured
+    max_artifact_bytes: int = 0  # largest single file an agent may write (RLIMIT_FSIZE); 0 = not configured
+    required: list[str] = field(default_factory=list)  # limits that must be enforced, else execution is refused
+
+
 @dataclass
 class Config:
     api_url: str
@@ -142,6 +184,8 @@ class Config:
     custom_adapters: dict[str, CustomAdapterConfig] = field(default_factory=dict)
     agents: dict[str, AgentConfig] = field(default_factory=dict)
     monitoring: MonitoringConfig = field(default_factory=MonitoringConfig)
+    watchdog: WatchdogConfig = field(default_factory=WatchdogConfig)
+    resources: ResourceConfig = field(default_factory=ResourceConfig)
     state_dir: str = ""
     data_dir: str = ""
     log_dir: str = ""
@@ -314,6 +358,20 @@ _TOP = {
     "monitoring",
     "logging",
     "state",
+    "watchdog",
+    "resources",
+}
+_WATCHDOG = {"connectivity_timeout_seconds", "max_offline_seconds", "check_interval_seconds"}
+_RESOURCES = {
+    "isolation",
+    "memory_max_mb",
+    "cpu_quota_percent",
+    "cpu_time_seconds",
+    "max_processes",
+    "min_free_disk_mb",
+    "max_log_bytes",
+    "max_artifact_bytes",
+    "required",
 }
 _EXECUTION = {
     "enabled",
@@ -525,6 +583,8 @@ def parse_config(data: dict[str, Any], *, source: str | None = None) -> Config:
         level = "INFO"
     cfg.log_level = level
 
+    cfg.watchdog, cfg.resources = _parse_runtime_limits(v, top)
+
     if cfg.execution_enabled and cfg.operation_mode != "monitoring" and not cfg.repositories:
         v.err("execution.enabled requires at least one [repositories.<ref>] entry")
     if cfg.repositories and not cfg.allowed_roots:
@@ -532,6 +592,43 @@ def parse_config(data: dict[str, Any], *, source: str | None = None) -> Config:
     if v.errors:
         raise ConfigError(v.errors)
     return cfg
+
+
+def _parse_runtime_limits(v: _V, top: dict[str, Any]) -> tuple[WatchdogConfig, ResourceConfig]:
+    wd = v.table(top.get("watchdog"), "watchdog", _WATCHDOG)
+    watchdog = WatchdogConfig(
+        connectivity_timeout_seconds=v.number(wd, "connectivity_timeout_seconds", "watchdog", 60, 1, 3600),
+        max_offline_seconds=v.number(
+            wd, "max_offline_seconds", "watchdog", DEFAULT_MAX_OFFLINE_SECONDS, 1, MAX_OFFLINE_SECONDS_LIMIT
+        ),
+        check_interval_seconds=v.number(wd, "check_interval_seconds", "watchdog", 1, 0.1, 60),
+    )
+    if watchdog.connectivity_timeout_seconds > watchdog.max_offline_seconds:
+        v.err("watchdog.connectivity_timeout_seconds: must not exceed watchdog.max_offline_seconds")
+    rs = v.table(top.get("resources"), "resources", _RESOURCES)
+    isolation = rs.get("isolation", "auto")
+    if isolation not in ISOLATION_MODES:
+        v.err(f"resources.isolation: must be one of {', '.join(ISOLATION_MODES)}")
+        isolation = "auto"
+    required = v.str_list(rs, "required", "resources", max_items=len(RESOURCE_LIMIT_NAMES))
+    for name in required:
+        if name not in RESOURCE_LIMIT_NAMES:
+            v.err(f"resources.required: unknown limit '{name}' (known: {', '.join(RESOURCE_LIMIT_NAMES)})")
+    resources = ResourceConfig(
+        isolation=isolation,
+        memory_max_mb=v.number(rs, "memory_max_mb", "resources", 0, 0, 1 << 22, integer=True),
+        cpu_quota_percent=v.number(rs, "cpu_quota_percent", "resources", 0, 0, 100 * 1024, integer=True),
+        cpu_time_seconds=v.number(rs, "cpu_time_seconds", "resources", 0, 0, 30 * 86400, integer=True),
+        max_processes=v.number(rs, "max_processes", "resources", 0, 0, 1 << 20, integer=True),
+        min_free_disk_mb=v.number(rs, "min_free_disk_mb", "resources", 256, 0, 1 << 30, integer=True),
+        max_log_bytes=v.number(rs, "max_log_bytes", "resources", 20 * 1024 * 1024, 0, 1 << 40, integer=True),
+        max_artifact_bytes=v.number(rs, "max_artifact_bytes", "resources", 0, 0, 1 << 44, integer=True),
+        required=[n for n in dict.fromkeys(required) if n in RESOURCE_LIMIT_NAMES],
+    )
+    for name in ("max_log_bytes", "max_artifact_bytes"):
+        if 0 < getattr(resources, name) < 64 * 1024:
+            v.err(f"resources.{name}: must be 0 (not configured) or at least 65536")
+    return watchdog, resources
 
 
 def load_config(path: str | os.PathLike[str] | None = None) -> Config:

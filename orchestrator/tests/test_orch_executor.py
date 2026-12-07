@@ -4,6 +4,8 @@ import sys
 import threading
 import time
 
+import pytest
+
 from pml_orchestrator.executor import CommandSpec, Execution, build_env, write_prompt_file
 
 
@@ -46,6 +48,7 @@ def test_env_allowlist_and_denylist():
     assert env == {"PATH": "/usr/bin", "HOME": "/home/u", "LANG": "C.UTF-8", "GIT_AUTHOR_NAME": "x"}
 
 
+@pytest.mark.usefixtures("requires_non_root")
 def test_prompt_on_stdin_and_private_file(tmp_path):
     code = "import sys,os; d=sys.stdin.read(); print('got', len(d)); print(sorted(os.environ))"
     result, events = _run(tmp_path, code, prompt="secret plan")
@@ -56,6 +59,7 @@ def test_prompt_on_stdin_and_private_file(tmp_path):
     assert oct(prompt_file.stat().st_mode & 0o777) == "0o600"
 
 
+@pytest.mark.usefixtures("requires_non_root")
 def test_output_is_redacted_and_logged(tmp_path):
     result, events = _run(
         tmp_path,
@@ -68,6 +72,7 @@ def test_output_is_redacted_and_logged(tmp_path):
     assert result.outcome == "completed"
 
 
+@pytest.mark.usefixtures("requires_non_root")
 def test_output_limit(tmp_path):
     result, events = _run(tmp_path, "for i in range(2000): print('x'*100)", max_output=10_000)
     assert result.truncated
@@ -75,6 +80,7 @@ def test_output_limit(tmp_path):
     assert any("output limit" in t for s, t in events if s == "event")
 
 
+@pytest.mark.usefixtures("requires_non_root")
 def test_timeout(tmp_path):
     start = time.monotonic()
     result, _ = _run(tmp_path, "import time; time.sleep(30)", max_duration=0.5)
@@ -82,6 +88,7 @@ def test_timeout(tmp_path):
     assert time.monotonic() - start < 10
 
 
+@pytest.mark.usefixtures("requires_non_root")
 def test_cancel_sigterm_then_sigkill(tmp_path):
     code = (
         "import signal,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); print('ready', flush=True); time.sleep(30)"
@@ -93,6 +100,7 @@ def test_cancel_sigterm_then_sigkill(tmp_path):
     assert time.monotonic() - start < 10  # killed after the 1 s grace period
 
 
+@pytest.mark.usefixtures("requires_non_root")
 def test_failure_and_crash(tmp_path):
     result, _ = _run(tmp_path, "import sys; sys.exit(3)")
     assert result.outcome == "failed" and result.exit_code == 3
