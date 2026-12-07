@@ -6,7 +6,9 @@ review).
 A process exit code is never treated as proof of a correct implementation (the prompt says so and the job history
 carries no results). Follow-ups become recommendations: ``cancel_job`` becomes a high-impact ``cancellation``
 recommendation (applied only through ``execution.jobs.cancel_job`` and its existing rules), everything else an
-informational ``report`` recommendation. Cancellation, reassignment and dispatch remain subject to platform policy.
+informational ``report`` recommendation, except ``request_tests``, which becomes a low-impact draft (Backlog)
+``task`` recommendation for a testing task (no assignment, no dispatch).
+Cancellation, reassignment and dispatch remain subject to platform policy.
 """
 
 from __future__ import annotations
@@ -118,6 +120,18 @@ def simulate(sim: SimulationInput) -> dict[str, Any]:
                 "evidence_refs": jobs[:1],
             }
         )
+    tasks = [r for r in sim.refs if r.startswith("task:")][:1]
+    if not jobs and tasks:
+        actions.append(
+            {
+                "type": "request_tests",
+                "title": "Define acceptance tests before execution starts",
+                "detail": "No execution job has run for this work yet; agree the tests that prove it is done first.",
+                "job_ref": None,
+                "task_ref": tasks[0],
+                "evidence_refs": tasks,
+            }
+        )
     if hosts:
         findings.append(
             {
@@ -164,6 +178,29 @@ def on_result(outcome: RunOutcome) -> dict[str, Any]:
                 ],
                 expected_outcome="The job is cancelled (or a stop is requested from its host).",
                 impact="high",
+            )
+        elif a["type"] == "request_tests":
+            task = _coord.task(outcome.account_id, outcome.project_id, _coord.task_id_of(a.get("task_ref")))
+            subject = f" ({task.get('key') or task['task_id']})" if task else ""
+            rec = _coord.propose(
+                outcome,
+                kind="task",
+                title=a["title"],
+                summary=a["detail"],
+                action={
+                    "type": "create_task",
+                    "params": {
+                        "title": f"{a['title'][:180]}{subject}",
+                        "description": _coord.redact(a["detail"])[:4000],
+                        "type": "testing",
+                        "priority": "medium",
+                    },
+                },
+                targets=[_coord.task_target(task)] if task else [],
+                evidence=_coord.evidence(refs, outcome.refs),
+                risks=["Creates a draft task in Backlog; nothing is assigned or dispatched."],
+                expected_outcome="A draft testing task appears in the project backlog.",
+                impact="low",
             )
         else:
             task = _coord.task(outcome.account_id, outcome.project_id, _coord.task_id_of(a.get("task_ref")))

@@ -419,6 +419,26 @@ def test_features_run_simulated_and_only_propose(ai, feature):
         assert "Prompt version coord.prompt_generator v1" in jobs[0]["action"]["params"]["prompt"]
 
 
+def test_execution_monitor_request_tests_becomes_draft_task(ai):
+    from execution.jobs import create_job
+
+    acct, pid = ai["acct"], ai["pid"]
+    agent = profiles(acct, pid)
+    task = make_task(acct, pid)
+    create_job(acct, pid, task["task_id"], {"agent_profile_id": agent["agent_profile_id"]}, "a@example.com")
+    result = run(acct, pid, "coord.execution_monitor")
+    assert result["status"] == "succeeded", result.get("error")
+    ids = result["links"]["recommendation_ids"]
+    tasks = [recs.get(acct, i) for i in ids if recs.get(acct, i)["kind"] == "task"]
+    assert len(tasks) == 1 and tasks[0]["impact"] == "low" and tasks[0]["action"]["params"]["type"] == "testing"
+    out = approve_apply(acct, tasks[0])
+    assert out["status"] == "executed"
+    created = out["result"]["created"][0]
+    status, data = work("GET", "/tasks/{taskId}", pid, params={"taskId": created["id"]})
+    assert status == 200 and data["data"]["status"] == "backlog" and data["data"]["type"] == "testing"
+    assert all(j["status"] == "draft" for j in jobs_of(acct))
+
+
 def test_agent_coordinator_never_recommends_ineligible_profiles(ai):
     acct, pid = ai["acct"], ai["pid"]
     profiles(acct, pid, enabled=False, name="Disabled")

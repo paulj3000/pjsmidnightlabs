@@ -52,9 +52,13 @@ end-to-end without an AWS account.
   on this same origin; set ``VITE_AI_API_URL=http://127.0.0.1:8787`` to point the app at it (optional: without
   it the app shows AI as "not configured"). No AI provider is ever called. ``--operator`` makes dev users members
   of the ``platform-operators`` group so the readiness page shows the infrastructure section.
+  v0.6: every AI API route (settings, providers, usage, runs, knowledge, recommendations, policy, Command Center,
+  conversations) is served the same way, path parameters included. ``--ai`` turns the platform AI flag on so an
+  account can enable AI with the SIMULATED provider (AI settings page) and run features inline; without it AI stays
+  disabled, as in production by default.
 
 Usage:  python scripts/local_api.py [--port 8787] [--no-fake-github] [--no-fake-trello] [--maintenance-interval 5]
-        [--operator]
+        [--operator] [--ai]
 """
 
 from __future__ import annotations
@@ -137,10 +141,14 @@ def orchestrator_routes() -> list[tuple[str, str, str]]:
 
 
 def ai_routes() -> list[tuple[str, str, str]]:
-    """(method, path regex, route key) for the v0.5.2 AI API (its own API in AWS; same origin locally)."""
+    """(method, path regex, route key) for the AI API (its own API in AWS; same origin locally)."""
     from ai_api.handler import ROUTES
 
-    return [(key.split(" ", 1)[0], re.escape(key.split(" ", 1)[1]), key) for key in ROUTES]
+    routes = []
+    for route_key in ROUTES:
+        method, path = route_key.split(" ", 1)
+        routes.append((method, re.sub(r"\{(\w+)\}", r"(?P<\1>[^/]+)", path), route_key))
+    return sorted(routes, key=lambda r: [seg.startswith("{") for seg in r[2].split(" ", 1)[1].split("/")])
 
 
 def run_maintenance() -> dict:
@@ -528,15 +536,19 @@ class Handler(BaseHTTPRequestHandler):
 
         unauthorized = (401, json.dumps({"message": "Unauthorized"}), {"Content-Type": "application/json"})
         for method, pattern, route_key in self.ai_routes:
-            if method == self.command and re.fullmatch(pattern, parts.path):
+            ai_match = re.fullmatch(pattern, parts.path)
+            if method == self.command and ai_match:
                 # AI API (v0.5.2): health is public, everything else needs the same (dev) session as the dashboard.
                 event["routeKey"] = route_key
+                event["pathParameters"] = ai_match.groupdict() or None
                 if self.app["ai_api"].ROUTES[route_key].authenticated:
                     claims = self._dev_claims(headers)
                     if claims is None:
                         return self._send(*unauthorized)
                     event["requestContext"]["authorizer"] = {"jwt": {"claims": claims}}
                 resp = self.app["ai_api"].handler(event, None)
+                if self.command != "GET":
+                    drain()  # an applied recommendation can emit task events / integration syncs
                 return self._send(resp["statusCode"], resp["body"], resp["headers"])
         for method, pattern, route_key in self.routes:
             match = re.fullmatch(pattern, parts.path)
@@ -579,7 +591,16 @@ def main() -> None:
         action="store_true",
         help="treat dev users as members of the platform-operators group (readiness infrastructure section)",
     )
+    parser.add_argument(
+        "--ai",
+        action="store_true",
+        help="turn the platform AI flag on (PML_AI_ENABLED=true): accounts can then enable AI with the SIMULATED "
+        "provider on the AI settings page. Runs execute inline; no AI provider is ever called.",
+    )
     args = parser.parse_args()
+    if args.ai:
+        os.environ["PML_AI_ENABLED"] = "true"
+        os.environ.pop("PML_AI_QUEUE_URL", None)
     # Trello webhook callback URLs point at this server (served by integrations.webhook, as in AWS).
     os.environ["INTEGRATION_WEBHOOK_BASE_URL"] = f"http://127.0.0.1:{args.port}"
     from moto import mock_aws
