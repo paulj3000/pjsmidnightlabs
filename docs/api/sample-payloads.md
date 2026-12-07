@@ -437,6 +437,7 @@ development secret defined in that script. Compute the signature over the exact 
 
 ```python
 import hashlib, hmac, json
+
 body = json.dumps(payload).encode()
 signature = "sha256=" + hmac.new(b"<webhook-secret>", body, hashlib.sha256).hexdigest()
 ```

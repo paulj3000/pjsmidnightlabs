@@ -81,7 +81,7 @@ the complete object each time (as above), not just the changed key.
 ## Heartbeats
 
 ```python
-pml.heartbeat("Builder Agent")                                   # {"agent": ..., "event": "heartbeat"}
+pml.heartbeat("Builder Agent")  # {"agent": ..., "event": "heartbeat"}
 pml.heartbeat("Builder Agent", status="working", context={"session_id": "run-2026-12-07-001"})
 ```
 

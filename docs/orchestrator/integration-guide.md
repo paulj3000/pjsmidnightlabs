@@ -91,10 +91,18 @@ ctx = {
     "execution": {"started_at": started_at_iso},
 }
 report_status("Builder Agent", "Started PJS-142", status="working", context=ctx)
-report_status("Builder Agent", "PR opened", status="reviewing",
-              context={**ctx, "git": {**ctx["git"], "commit_sha": head_sha, "pull_request": pr_number}})
-report_status("Builder Agent", "Done", status="completed",
-              context={**ctx, "execution": {**ctx["execution"], "completed_at": finished_at_iso}})
+report_status(
+    "Builder Agent",
+    "PR opened",
+    status="reviewing",
+    context={**ctx, "git": {**ctx["git"], "commit_sha": head_sha, "pull_request": pr_number}},
+)
+report_status(
+    "Builder Agent",
+    "Done",
+    status="completed",
+    context={**ctx, "execution": {**ctx["execution"], "completed_at": finished_at_iso}},
+)
 ```
 
 ## 4. Heartbeats
@@ -116,9 +124,11 @@ defaults) for as long as the agent runs; stop when it exits. Heartbeats count ag
 ```python
 import threading
 
+
 def _beat(stop: threading.Event, agent: str, interval: float = 60.0):
     while not stop.wait(interval):
         heartbeat(agent)
+
 
 stop = threading.Event()
 threading.Thread(target=_beat, args=(stop, "Builder Agent"), daemon=True).start()
