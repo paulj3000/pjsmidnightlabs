@@ -31,6 +31,13 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
 
+from .context import (
+    STRUCTURED_CONTEXT_FIELDS,
+    ReportContext,
+    check_structured_context,
+    downgrade_payload,
+    is_unknown_context_rejection,
+)
 from .outbox import Outbox
 
 logger = logging.getLogger("pjsmidnightlabs")
@@ -41,7 +48,7 @@ MAX_MESSAGE_LENGTH = 8192
 MAX_STATUS_LENGTH = 64
 CONTEXT_FIELDS = frozenset({"project_id", "assignment", "session_id", "host", "ai", "git", "execution", "metadata"})
 MAX_BODY_BYTES = 32 * 1024
-USER_AGENT = "pjsmidnightlabs-python/2.0.0"
+USER_AGENT = "pjsmidnightlabs-python/2.1.0"
 
 
 @dataclass
@@ -164,14 +171,18 @@ class Reporter:
         data: dict[str, Any] | None = None,
         *,
         status: str | None = None,
-        context: dict[str, Any] | None = None,
+        context: dict[str, Any] | ReportContext | None = None,
         idempotency_key: str | None = None,
     ) -> ReportResult:
         """Send a report. Never raises unless ``raise_errors=True``.
 
-        ``status`` (e.g. ``"working"``) is sent as a top-level field beside ``data``. ``context`` carries the
-        optional v0.2 fields (``project_id``, ``assignment``, ``session_id``, ``host``, ``ai``, ``git``,
-        ``execution``, ``metadata``), sent as top-level fields; the server validates them.
+        ``status`` (e.g. ``"working"``) is sent as a top-level field beside ``data``. ``context`` is optional:
+
+        * a ``ReportContext`` (SDK 2.1) is sent as the structured ``context`` object (host/job/task ids,
+          attempt, repository, provider, duration, resource usage, provider-reported costs);
+        * a dict may carry the v0.2 fields (``project_id``, ``assignment``, ``session_id``, ``host``, ``ai``,
+          ``git``, ``execution``, ``metadata``), sent as top-level fields exactly as before, and/or the
+          structured-only keys of ``ReportContext`` (``host_id``, ``job_id``, ...), sent in ``context``.
         """
         try:
             return self._report(agent, message, data, idempotency_key, status=status, context=context)
@@ -186,7 +197,7 @@ class Reporter:
         agent: str,
         *,
         status: str | None = None,
-        context: dict[str, Any] | None = None,
+        context: dict[str, Any] | ReportContext | None = None,
         message: str | None = None,
     ) -> ReportResult:
         """Send a heartbeat: proves the agent is alive without adding a message to its history.
@@ -325,13 +336,22 @@ class Reporter:
             payload["message"] = message
         if event != "message":
             payload["event"] = event
-        if context is not None:
+        structured: dict[str, Any] = {}
+        if isinstance(context, ReportContext):
+            structured = context.to_dict()
+        elif context is not None:
             if not isinstance(context, dict):
-                raise _PermanentFailure("context must be a dict")
-            unknown = sorted(set(context) - CONTEXT_FIELDS)
+                raise _PermanentFailure("context must be a dict or ReportContext")
+            unknown = sorted(set(context) - CONTEXT_FIELDS - STRUCTURED_CONTEXT_FIELDS, key=str)
             if unknown:
                 raise _PermanentFailure(f"unknown context fields: {', '.join(map(str, unknown))}")
-            payload.update({k: v for k, v in context.items() if v is not None})
+            # v0.2 keys keep their top-level wire form (byte-compatible with SDK 2.0); the rest is structured.
+            payload.update({k: v for k, v in context.items() if v is not None and k in CONTEXT_FIELDS})
+            structured = {k: v for k, v in context.items() if v is not None and k not in CONTEXT_FIELDS}
+        if structured:
+            problem = check_structured_context(structured)
+            if problem:
+                raise _PermanentFailure(problem)
         if status is not None:
             if not isinstance(status, str) or not status.strip():
                 raise _PermanentFailure("status must be a non-empty string")
@@ -342,6 +362,8 @@ class Reporter:
             if not isinstance(data, dict):
                 raise _PermanentFailure("data must be a dict")
             payload["data"] = data
+        if structured:
+            payload["context"] = structured
         try:
             body = json.dumps(payload, ensure_ascii=False, allow_nan=False)
         except (TypeError, ValueError):
@@ -429,10 +451,12 @@ class Reporter:
                 return result, None
         except urllib.error.HTTPError as exc:
             code = exc.code
+            details: Any = None
             try:
                 payload = json.loads(exc.read(65536) or b"{}")
                 error = (payload.get("error") or {}).get("code") or f"http_{code}"
-            except ValueError:
+                details = (payload.get("error") or {}).get("details")
+            except (ValueError, AttributeError):
                 error = f"http_{code}"
             retry_after = None
             if exc.headers and exc.headers.get("Retry-After"):
@@ -441,9 +465,10 @@ class Reporter:
                 except ValueError:
                     retry_after = None
             permanent = code in PERMANENT_STATUSES
-            return ReportResult(ok=False, status_code=code, error=error, permanent=permanent, idempotency_key=key), (
-                retry_after
-            )
+            failed = ReportResult(ok=False, status_code=code, error=error, permanent=permanent, idempotency_key=key)
+            if details is not None:
+                failed.extra = {"error_details": details}
+            return failed, retry_after
         except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
             return ReportResult(ok=False, error=f"network error: {type(exc).__name__}", idempotency_key=key), None
 
@@ -452,6 +477,12 @@ class Reporter:
         while True:
             attempt += 1
             result, retry_after = self._send_once(body, key, url)
+            downgraded = self._downgrade_for_old_server(body, url, result)
+            if downgraded is not None:
+                # An older server does not know the structured ``context`` object: resend once without it.
+                logger.info("Pjs Midnight Labs server does not accept structured context; resending without it")
+                body = downgraded
+                result, retry_after = self._send_once(body, key, url)
             result.attempts = attempt
             if result.ok or result.permanent or attempt > retries or self._stop.is_set():
                 if not result.ok:
@@ -463,6 +494,19 @@ class Reporter:
                     )
                 return result
             time.sleep(self._backoff(attempt, retry_after))
+
+    def _downgrade_for_old_server(self, body: str, url: str | None, result: ReportResult) -> str | None:
+        if result.ok or (url and url != self.api_url) or '"context"' not in body:
+            return None
+        if not is_unknown_context_rejection(result.status_code, result.error, result.extra.get("error_details")):
+            return None
+        try:
+            payload = json.loads(body)
+        except ValueError:
+            return None
+        if not isinstance(payload, dict) or "context" not in payload:
+            return None
+        return json.dumps(downgrade_payload(payload), ensure_ascii=False, allow_nan=False)
 
     def _run(self) -> None:
         while not self._stop.is_set():
@@ -499,6 +543,15 @@ def get_default_reporter() -> Reporter:
         return _default
 
 
-def report(agent: str, message: str, data: dict[str, Any] | None = None, *, status: str | None = None) -> ReportResult:
+def report(
+    agent: str,
+    message: str,
+    data: dict[str, Any] | None = None,
+    *,
+    status: str | None = None,
+    context: dict[str, Any] | ReportContext | None = None,
+) -> ReportResult:
     """Module-level convenience: ``pjsmidnightlabs.report("LAI-15", "Agent started", status="running")``."""
-    return get_default_reporter().report(agent, message, data, status=status)
+    if context is None:
+        return get_default_reporter().report(agent, message, data, status=status)
+    return get_default_reporter().report(agent, message, data, status=status, context=context)

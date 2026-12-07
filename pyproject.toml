@@ -20,7 +20,7 @@ ignore = ["S101", "RUF001", "RUF002", "RUF003", "RUF012", "S105", "S106", "B008"
 "scripts/**" = ["S603", "S607"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["conftest", "backend_helpers", "test_processor", "fake_github", "activity", "projects", "github", "correlation", "shared", "accounts", "api_keys", "authorizer", "ingestion", "processor", "dashboard", "qa", "notifications", "realtime", "work", "integrations", "hosts", "execution", "orchestrator_api", "rules", "pjsmidnightlabs", "pml_orchestrator", "fake_api", "pmlo_helpers", "orch_helpers", "execution_helpers"]
+known-first-party = ["conftest", "backend_helpers", "test_processor", "fake_github", "activity", "projects", "github", "correlation", "shared", "accounts", "api_keys", "authorizer", "ingestion", "processor", "dashboard", "qa", "notifications", "realtime", "work", "integrations", "hosts", "execution", "orchestrator_api", "rules", "readiness", "context", "pjsmidnightlabs", "pml_orchestrator", "fake_api", "pmlo_helpers", "orch_helpers", "execution_helpers"]
 
 [tool.pytest.ini_options]
 testpaths = ["backend/tests", "sdk/python/tests", "tests/integration", "scripts/tests", "orchestrator/tests"]

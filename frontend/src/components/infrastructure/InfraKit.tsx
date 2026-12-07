@@ -178,6 +178,7 @@ export function InfraNav() {
         { to: '/infrastructure/enroll', label: 'Enroll host' },
         { to: '/infrastructure/settings', label: 'Execution settings' },
         { to: '/infrastructure/budgets', label: 'Budgets' },
+        { to: '/readiness', label: 'Readiness' },
         { to: '/agents/profiles', label: 'Agent profiles' },
         { to: '/agents/execution-profiles', label: 'Execution profiles' },
       ]}

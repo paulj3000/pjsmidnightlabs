@@ -1,6 +1,6 @@
 # Python SDK (`pjsmidnightlabs`)
 
-Stdlib-only (Python ≥ 3.9), version 2.0.0, in `sdk/python`. Install from the repo:
+Stdlib-only (Python ≥ 3.9), version 2.1.0, in `sdk/python`. Install from the repo:
 
 ```bash
 pip install "git+https://github.com/paulj3000/pjsmidnightlabs.git#subdirectory=sdk/python"
@@ -44,8 +44,8 @@ background=False, outbox_path=None, raise_errors=False, enabled=None, max_queue_
   required except for heartbeats, `status` non-empty and ≤ 64 chars, `data` a dict, `context` a dict with known keys
   only, body ≤ 32 KiB. Messages longer than 8,192 chars are truncated with `…`.
 * Non-JSON values in `data` (datetimes, sets, Decimals, NaN) are converted safely; the key is masked in `repr()`.
-* The module-level `report(agent, message, data=None, *, status=None)` uses a process-wide reporter from
-  `PML_API_URL`/`PML_API_KEY`; it does not take `context` — use a `Reporter` for v0.2 fields and heartbeats.
+* The module-level `report(agent, message, data=None, *, status=None, context=None)` uses a process-wide reporter
+  from `PML_API_URL`/`PML_API_KEY` (`context` since 2.1) — use a `Reporter` for heartbeats.
 
 ## v0.2 context fields
 
@@ -78,6 +78,55 @@ pml.report(
 The server replaces `host`, `ai`, `git` and `execution` as a whole with the newest report that contains them, so send
 the complete object each time (as above), not just the changed key.
 
+## Structured context (SDK 2.1, server v0.5.1)
+
+`ReportContext` describes where and how a piece of work ran. Every field is optional and it is sent as one additive
+`context` object; calls that do not use it produce exactly the same bodies as SDK 2.0.
+
+```python
+from pjsmidnightlabs import Reporter, ReportContext
+
+pml.report(
+    "Builder Agent",
+    "Opened PR #42",
+    status="reviewing",
+    context=ReportContext(
+        host_id="hst_…", agent_id="agp_…", project_id="prj_…", task_id="tsk_…", job_id="job_…", attempt=1,
+        session_id="run-2026-12-07-001", repository="demo-org/web", branch="feature/login-form",
+        commit_sha="3f2a9c1", pull_request=42, provider="claude", model="<model name>",
+        duration_seconds=81.5,
+        resource_usage={"cpu_seconds": 12.3, "max_memory_bytes": 104857600, "process_count": 3},
+        provider_costs={"cost_usd": 0.42, "input_tokens": 1200, "output_tokens": 300},
+    ),
+)
+```
+
+| Field | Server rule |
+|---|---|
+| `host_id`, `project_id`, `task_id`, `job_id` | platform ids (`hst_`, `prj_`, `tsk_`, `job_` + 26 lowercase base32) |
+| `agent_id` | `agt_` + 32 hex (reporting agent) or `agp_` + 26 (agent profile) |
+| `attempt` | integer 1–1000 |
+| `session_id` | 1–128 of `A-Z a-z 0-9 . _ : @ / -` |
+| `repository`, `branch`, `commit_sha`, `pull_request` | same rules as the v0.2 `git` object |
+| `provider` (lower-cased), `model` | 1–64 / 1–128 safe characters |
+| `duration_seconds` | number, 0 – 366 days |
+| `resource_usage` | `cpu_seconds`, `max_memory_bytes`, `process_count`, `output_bytes`, `disk_written_bytes` (non-negative, bounded) |
+| `provider_costs` | `cost_usd`, `input_tokens`, `output_tokens`, `total_tokens`, `cache_read_tokens`, `cache_write_tokens` |
+
+* Unknown keys are rejected (locally by the SDK, and with `422` by the server).
+* Identifiers are **labels**: they are format-checked, stored and shown, but never grant access. A project id of
+  another account never links your agent to that project; a project-scoped API key still refuses other projects
+  (`403 key_project_mismatch`).
+* `provider_costs` are the values your provider reported. The dashboard labels them *provider reported*; they are not
+  billing and not exact unless your provider says so.
+* `project_id`, `session_id`, the git fields and `provider`/`model` also fill the v0.2 fields when you did not send
+  those (an explicit v0.2 value wins; a conflicting `project_id` / `session_id` is a `422`).
+* A plain dict works too: v0.2 keys keep their top-level form, the structured-only keys (`host_id`, `job_id`, …) go
+  into `context`.
+* **Older servers**: a server that predates `context` answers `422 validation_error` naming the unknown field
+  `context`. The SDK then resends the report once (same `Idempotency-Key`) without the object, moving `project_id`,
+  `session_id`, the git fields and `provider`/`model` to their v0.2 top-level form. Nothing else is lost.
+
 ## Heartbeats
 
 ```python
@@ -101,7 +150,14 @@ count as fresh contact when they arrive).
 ## Compatibility
 
 v0.1 calls (`report(agent, message, data, status=…)`) are unchanged and remain valid against the v0.2 server. The
-v0.2 fields are optional; older SDK versions simply do not send them.
+v0.2 fields are optional; older SDK versions simply do not send them. SDK 2.1 sends byte-identical bodies to 2.0
+unless structured context is used, and falls back automatically against servers that predate it.
+
+## Changelog
+
+* **2.1.0** — optional structured context (`ReportContext`, additive `context` object); automatic fallback for older
+  servers; module-level `report()` accepts `context`. No breaking changes.
+* **2.0.0** — v0.2 context fields, heartbeats, QA reports.
 
 Examples for curl, JavaScript, Node and PowerShell are on the in-app *Integration* page and in
 [the integration guide](../orchestrator/integration-guide.md).

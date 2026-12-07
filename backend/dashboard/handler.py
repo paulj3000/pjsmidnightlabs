@@ -29,6 +29,7 @@ from integrations.routes import INTEGRATION_ROUTES
 from notifications import service as notifications
 from projects import service as projects
 from qa.routes import QA_ROUTES
+from readiness.service import ROUTES as READINESS_ROUTES
 from shared.auth import Principal, claims_from_event, principal_from_claims
 from shared.config import Settings, get_settings
 from shared.errors import ApiError, bad_request, forbidden, not_found, unavailable
@@ -373,7 +374,12 @@ for _qa_key, _qa_fn in QA_ROUTES.items():
         raise RuntimeError(f"QA route {_qa_key} collides with a dashboard route")
     ROUTES[_qa_key] = _qa_fn
 # v0.4/v0.5: Task Manager, integration engine and remote orchestration routes.
-for _v4_key, _v4_fn in (*WORK_ROUTES.items(), *INTEGRATION_ROUTES.items(), *V5_ROUTES.items()):
+for _v4_key, _v4_fn in (
+    *WORK_ROUTES.items(),
+    *INTEGRATION_ROUTES.items(),
+    *V5_ROUTES.items(),
+    *READINESS_ROUTES.items(),  # v0.5.1 production readiness
+):
     if _v4_key in ROUTES:
         raise RuntimeError(f"v0.4 route {_v4_key} collides with an existing dashboard route")
     ROUTES[_v4_key] = _v4_fn

@@ -31,6 +31,7 @@ import { createIntegrationsApi, type IntegrationsApi } from './integrationsApi';
 import { createOrchestratorApi, type OrchestratorApi } from './orchestratorApi';
 import { createBudgetsApi, type BudgetsApi } from './budgetsApi';
 import { createQaApi, type QaApi } from './qaApi';
+import { createReadinessApi, type ReadinessApi } from './readinessApi';
 import { createWorkApi, type WorkApi } from './workApi';
 
 export type Query = Record<string, string | number | undefined | null>;
@@ -42,6 +43,8 @@ export interface PmlApi {
   integrations: IntegrationsApi;
   orchestrator: OrchestratorApi;
   budgets: BudgetsApi;
+  /** v0.5.1 production readiness (optional so existing test doubles stay valid). */
+  readiness?: ReadinessApi;
   getAccount(signal?: AbortSignal): Promise<Account>;
   updateAccount(patch: { display_name?: string; preferences?: Partial<Preferences> }): Promise<Account>;
   getDashboard(query: Query, signal?: AbortSignal): Promise<DashboardSummary>;
@@ -125,6 +128,7 @@ export function createApi(client: ApiClient): PmlApi {
     integrations: createIntegrationsApi(client),
     orchestrator: createOrchestratorApi(client),
     budgets: createBudgetsApi(client),
+    readiness: createReadinessApi(client),
     getAccount: async (signal) => (await client.request<Account>('/v1/account', { signal })).data,
     updateAccount: async (patch) =>
       (await client.request<Account>('/v1/account', { method: 'PATCH', body: patch })).data,
