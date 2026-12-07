@@ -68,14 +68,14 @@ export default function ResetPassword() {
           hint={PASSWORD_HINT}
         />
         <button
-          className="btn btn-primary btn-block"
+          className="btn btn-primary w-full"
           type="submit"
           disabled={busy || !email || !code || !password}
         >
           {busy ? 'Resetting…' : 'Reset password'}
         </button>
       </form>
-      <p className="auth-links">
+      <p className="mt-4 text-center text-[0.9rem]">
         <Link to="/forgot-password">Send a new code</Link> · <Link to="/signin">Back to sign in</Link>
       </p>
     </AuthCard>

@@ -20,11 +20,11 @@ export default function Messages() {
   }, [api]);
 
   return (
-    <div className="page">
-      <div className="page-header">
+    <div className="mx-auto max-w-[1280px]">
+      <div className="mb-5 flex flex-col items-start justify-between gap-4 sm:flex-row sm:flex-wrap">
         <div>
           <h1>Messages</h1>
-          <p className="muted">Every report across all of your agents, newest first.</p>
+          <p className="text-muted">Every report across all of your agents, newest first.</p>
         </div>
       </div>
       <MessageExplorer

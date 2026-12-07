@@ -68,11 +68,11 @@ export default function ApiKeys() {
   const visible = showRevoked ? list : list.filter((k) => k.status !== 'revoked');
 
   return (
-    <div className="page">
-      <div className="page-header">
+    <div className="mx-auto max-w-[1280px]">
+      <div className="mb-5 flex flex-col items-start justify-between gap-4 sm:flex-row sm:flex-wrap">
         <div>
           <h1>API Keys</h1>
-          <p className="muted">
+          <p className="text-muted">
             Ingestion-only credentials for <code>POST /v1/report</code>. Keys cannot read dashboard data or
             manage your account.
           </p>
@@ -82,18 +82,18 @@ export default function ApiKeys() {
       {error && <Notice kind="error">{error}</Notice>}
 
       {created && (
-        <section className="card key-reveal" role="alert" aria-labelledby="new-key-title">
+        <section className="card border-warn!" role="alert" aria-labelledby="new-key-title">
           <h2 id="new-key-title">Copy your new API key now</h2>
           <p>
             This is the only time <strong>{created.name}</strong> will be shown. Store it in a secret manager
             or environment variable (<code>PML_API_KEY</code>). We only keep a hash.
           </p>
-          <div className="key-value">
+          <div className="my-3 flex flex-wrap items-center gap-2 [&_code]:px-[0.7rem] [&_code]:py-2 [&_code]:text-[0.9rem] [&_code]:select-all">
             <code data-testid="new-api-key">{created.api_key}</code>
             <CopyButton text={created.api_key} label="Copy key" />
           </div>
           {created.previous_key && (
-            <p className="muted small">
+            <p className="text-muted text-[0.82rem]">
               Previous key {created.previous_key.prefix}{' '}
               {created.previous_key.status === 'revoked'
                 ? 'has been revoked.'
@@ -108,7 +108,10 @@ export default function ApiKeys() {
 
       <section className="card">
         <h2>Generate a new key</h2>
-        <form className="inline-form" onSubmit={onCreate}>
+        <form
+          className="flex flex-wrap items-end gap-3 [&_.field]:m-0 [&_.field]:flex-[1_1_240px]"
+          onSubmit={onCreate}
+        >
           <Field
             label="Key name"
             placeholder="e.g. Learning Adventure Island Orchestrator"
@@ -132,7 +135,7 @@ export default function ApiKeys() {
 
       {pending && (
         <section
-          className="card confirm"
+          className="card border-line-strong!"
           role="alertdialog"
           aria-labelledby="confirm-title"
           aria-describedby="confirm-desc"
@@ -148,7 +151,7 @@ export default function ApiKeys() {
           ) : (
             <div id="confirm-desc">
               <p>A new key with the same name will be generated and shown once.</p>
-              <label className="inline-field">
+              <label className="inline-flex items-center gap-1.5 text-[0.85rem] text-muted">
                 Old key keeps working for
                 <select value={grace} onChange={(e) => setGrace(Number(e.target.value))}>
                   <option value={0}>0 minutes (revoke immediately)</option>
@@ -159,7 +162,7 @@ export default function ApiKeys() {
               </label>
             </div>
           )}
-          <div className="button-row">
+          <div className="mt-3 flex flex-wrap gap-2">
             <button
               type="button"
               className={pending.kind === 'revoke' ? 'btn btn-danger' : 'btn btn-primary'}
@@ -181,9 +184,9 @@ export default function ApiKeys() {
       )}
 
       <section className="card">
-        <div className="section-head">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3 [&>.filters]:max-sm:w-full">
           <h2>Your keys</h2>
-          <label className="checkbox">
+          <label className="inline-flex items-center gap-1.5 text-[0.88rem]">
             <input type="checkbox" checked={showRevoked} onChange={(e) => setShowRevoked(e.target.checked)} />{' '}
             Show revoked keys
           </label>
@@ -194,7 +197,7 @@ export default function ApiKeys() {
           (visible.length === 0 ? (
             <EmptyState title="No API keys yet">Generate a key above to start reporting.</EmptyState>
           ) : (
-            <div className="table-wrap">
+            <div className="overflow-x-auto">
               <table className="table">
                 <thead>
                   <tr>
@@ -214,7 +217,7 @@ export default function ApiKeys() {
                     <tr key={k.key_id}>
                       <td>{k.name}</td>
                       <td>
-                        <code className="small">{k.prefix}</code>
+                        <code className="text-[0.82rem]">{k.prefix}</code>
                       </td>
                       <td>
                         <StatusBadge status={k.status} />
@@ -224,7 +227,7 @@ export default function ApiKeys() {
                         {k.last_used_at ? relativeTime(k.last_used_at) : 'Never'}
                       </td>
                       <td>{k.expires_at ? formatDateTime(k.expires_at) : 'Never'}</td>
-                      <td className="actions">
+                      <td className="text-right whitespace-nowrap">
                         {k.status === 'active' && (
                           <>
                             <button
@@ -236,7 +239,7 @@ export default function ApiKeys() {
                             </button>
                             <button
                               type="button"
-                              className="btn btn-ghost btn-sm danger"
+                              className="btn btn-ghost btn-sm text-bad"
                               onClick={() => setPending({ kind: 'revoke', key: k })}
                             >
                               Revoke
@@ -246,7 +249,7 @@ export default function ApiKeys() {
                         {k.status === 'expired' && (
                           <button
                             type="button"
-                            className="btn btn-ghost btn-sm danger"
+                            className="btn btn-ghost btn-sm text-bad"
                             onClick={() => setPending({ kind: 'revoke', key: k })}
                           >
                             Revoke

@@ -12,7 +12,7 @@ export function Field({
       <label htmlFor={id}>{label}</label>
       <input id={id} aria-describedby={hintId} {...props} />
       {hint && (
-        <small id={hintId} className="muted">
+        <small id={hintId} className="text-muted">
           {hint}
         </small>
       )}
@@ -30,9 +30,12 @@ export function AuthCard({
   children: ReactNode;
 }) {
   return (
-    <section className="auth-card" aria-labelledby="auth-title">
+    <section
+      className="mx-auto my-8 max-w-[440px] rounded-card border border-line bg-card p-5 shadow-card sm:p-8"
+      aria-labelledby="auth-title"
+    >
       <h1 id="auth-title">{title}</h1>
-      {subtitle && <p className="muted">{subtitle}</p>}
+      {subtitle && <p className="text-muted">{subtitle}</p>}
       {children}
     </section>
   );

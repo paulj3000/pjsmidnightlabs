@@ -6,7 +6,11 @@ export function Spinner({ small = false }: { small?: boolean }) {
 
 export function Loading({ label = 'Loading…' }: { label?: string }) {
   return (
-    <div className="state state-loading" role="status" aria-live="polite">
+    <div
+      className="flex flex-row items-center justify-center gap-2 px-4 py-8 text-center text-muted"
+      role="status"
+      aria-live="polite"
+    >
       <Spinner />
       <span>{label}</span>
     </div>
@@ -23,7 +27,7 @@ export function ErrorState({
   action?: ReactNode;
 }) {
   return (
-    <div className="state state-error" role="alert">
+    <div className="flex flex-col items-center gap-2 px-4 py-8 text-center [&_strong]:text-bad" role="alert">
       <strong>{title}</strong>
       <p>{message}</p>
       {action}
@@ -33,9 +37,9 @@ export function ErrorState({
 
 export function EmptyState({ title, children }: { title: string; children?: ReactNode }) {
   return (
-    <div className="state state-empty">
+    <div className="flex flex-col items-center gap-2 px-4 py-8 text-center">
       <strong>{title}</strong>
-      {children && <div className="muted">{children}</div>}
+      {children && <div className="text-muted">{children}</div>}
     </div>
   );
 }

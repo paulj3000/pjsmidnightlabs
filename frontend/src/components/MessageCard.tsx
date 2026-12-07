@@ -17,22 +17,25 @@ export function MessageCard({
 }) {
   const [raw, setRaw] = useState(false);
   return (
-    <article className="message-card" data-testid="message-card">
-      <header className="message-head">
-        <div className="message-meta">
+    <article className="rounded-card border border-line bg-elev px-4 py-[0.9rem]" data-testid="message-card">
+      <header className="flex flex-wrap justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2.5 text-[0.85rem]">
           {showAgent && (
-            <Link to={`/agents/${encodeURIComponent(message.agent_id)}`} className="agent-link">
+            <Link
+              to={`/agents/${encodeURIComponent(message.agent_id)}`}
+              className="font-semibold wrap-anywhere"
+            >
               {message.agent_name}
             </Link>
           )}
           <time dateTime={message.received_at} title={formatDateTime(message.received_at, 'iso')}>
             {formatDateTime(message.received_at, dateStyle)}
           </time>
-          <span className="muted">{relativeTime(message.received_at)}</span>
+          <span className="text-muted">{relativeTime(message.received_at)}</span>
           {message.status && <StatusBadge status={message.status} />}
           {message.source === 'legacy-s3' && <span className="badge badge-neutral">Imported</span>}
         </div>
-        <div className="message-actions">
+        <div className="flex flex-wrap gap-1">
           <CopyButton text={message.message} label="Copy message" />
           {message.data && <CopyButton text={JSON.stringify(message.data, null, 2)} label="Copy data" />}
           <button
@@ -45,7 +48,7 @@ export function MessageCard({
           </button>
         </div>
       </header>
-      <p className="message-text">{message.message}</p>
+      <p className="my-2 whitespace-pre-wrap wrap-anywhere">{message.message}</p>
       {raw ? (
         <RawJson
           value={{
@@ -58,7 +61,10 @@ export function MessageCard({
         />
       ) : (
         message.data && (
-          <details className="message-data" open>
+          <details
+            className="[&_summary]:mb-1.5 [&_summary]:cursor-pointer [&_summary]:text-[0.82rem] [&_summary]:text-muted"
+            open
+          >
             <summary>Data</summary>
             <DataSummary data={message.data} />
           </details>

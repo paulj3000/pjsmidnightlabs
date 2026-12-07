@@ -12,8 +12,8 @@ interface Props {
 /** Shows auto-refresh status: last successful refresh, in-flight indicator and refresh errors. */
 export function RefreshBar({ lastUpdated, refreshing, error, onRefresh, intervalSeconds = 60 }: Props) {
   return (
-    <div className="refresh-bar" aria-live="polite">
-      <span className="refresh-status" data-testid="refresh-status">
+    <div className="flex flex-wrap items-center gap-x-[0.9rem] gap-y-2 text-[0.82rem]" aria-live="polite">
+      <span className="inline-flex items-center gap-1.5" data-testid="refresh-status">
         {refreshing ? (
           <>
             <Spinner small /> Refreshing…
@@ -25,12 +25,12 @@ export function RefreshBar({ lastUpdated, refreshing, error, onRefresh, interval
         )}
       </span>
       {error && lastUpdated && (
-        <span className="refresh-error" role="status" data-testid="refresh-error">
+        <span className="order-5 basis-full text-warn" role="status" data-testid="refresh-error">
           Refresh failed ({errorMessage(error)}). Showing data from {lastUpdated.toLocaleTimeString()};
           retrying automatically.
         </span>
       )}
-      <span className="muted refresh-interval">Auto-refresh every {intervalSeconds}s</span>
+      <span className="text-muted">Auto-refresh every {intervalSeconds}s</span>
       <button type="button" className="btn btn-secondary btn-sm" onClick={onRefresh} disabled={refreshing}>
         Refresh now
       </button>

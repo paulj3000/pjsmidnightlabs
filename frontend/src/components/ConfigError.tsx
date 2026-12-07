@@ -1,6 +1,6 @@
 export function ConfigError({ problems }: { problems: string[] }) {
   return (
-    <main className="config-error" role="alert">
+    <main className="mx-auto my-16 max-w-[640px] p-8" role="alert">
       <h1>Pjs Midnight Labs is not configured</h1>
       <p>The site was built without required settings:</p>
       <ul>

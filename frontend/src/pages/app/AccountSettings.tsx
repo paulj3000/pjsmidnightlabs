@@ -80,11 +80,11 @@ export default function AccountSettings() {
   if (!account) return <Loading label="Loading account…" />;
 
   return (
-    <div className="page">
-      <div className="page-header">
+    <div className="mx-auto max-w-[1280px]">
+      <div className="mb-5 flex flex-col items-start justify-between gap-4 sm:flex-row sm:flex-wrap">
         <div>
           <h1>Account Settings</h1>
-          <p className="muted">Your private Pjs Midnight Labs account.</p>
+          <p className="text-muted">Your private Pjs Midnight Labs account.</p>
         </div>
       </div>
       {saved && <Notice kind="success">{saved}</Notice>}
@@ -112,7 +112,7 @@ export default function AccountSettings() {
 
       <section className="card">
         <h2>Profile &amp; preferences</h2>
-        <form onSubmit={saveProfile} className="stack">
+        <form onSubmit={saveProfile} className="max-w-[480px]">
           <Field
             label="Display name"
             value={displayName}
@@ -162,7 +162,7 @@ export default function AccountSettings() {
 
       <section className="card">
         <h2>Change password</h2>
-        <form onSubmit={changePassword} className="stack">
+        <form onSubmit={changePassword} className="max-w-[480px]">
           <Field
             label="Current password"
             type="password"
@@ -188,7 +188,7 @@ export default function AccountSettings() {
 
       <section className="card">
         <h2>Session</h2>
-        <p className="muted">Your session refreshes automatically while you use the dashboard.</p>
+        <p className="text-muted">Your session refreshes automatically while you use the dashboard.</p>
         <button
           type="button"
           className="btn btn-secondary"

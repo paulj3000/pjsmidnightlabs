@@ -22,9 +22,9 @@ const ERRORS: [string, string, string][] = [
 export default function Docs() {
   useDocumentTitle('Documentation');
   return (
-    <article className="docs prose">
+    <article className="max-w-[900px] [&_h2]:mt-8 [&_li]:mb-1">
       <h1>Documentation</h1>
-      <p className="lead">
+      <p className="text-[1.1rem] text-muted">
         Pjs Midnight Labs is a universal reporting and monitoring platform. Your applications send{' '}
         <code>report(&quot;Agent Name&quot;, &quot;Message&quot;, optional_data)</code> and the dashboard does
         the rest.

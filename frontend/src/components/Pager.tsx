@@ -9,7 +9,7 @@ interface Props {
 
 export function Pager({ page, hasNext, onPrev, onNext, disabled, summary }: Props) {
   return (
-    <nav className="pager" aria-label="Pagination">
+    <nav className="mt-4 flex items-center justify-between gap-2" aria-label="Pagination">
       <button
         type="button"
         className="btn btn-secondary btn-sm"
@@ -18,7 +18,7 @@ export function Pager({ page, hasNext, onPrev, onNext, disabled, summary }: Prop
       >
         ← Previous
       </button>
-      <span className="muted">
+      <span className="text-muted">
         Page {page}
         {summary ? ` · ${summary}` : ''}
       </span>

@@ -8,17 +8,17 @@ export default function Integration() {
   useDocumentTitle('Integration');
   const url = config.reportApiUrl;
   return (
-    <div className="page">
-      <div className="page-header">
+    <div className="mx-auto max-w-[1280px]">
+      <div className="mb-5 flex flex-col items-start justify-between gap-4 sm:flex-row sm:flex-wrap">
         <div>
           <h1>Integration Instructions</h1>
-          <p className="muted">Everything an application needs: one URL, one API key, one JSON body.</p>
+          <p className="text-muted">Everything an application needs: one URL, one API key, one JSON body.</p>
         </div>
       </div>
 
       <section className="card">
         <h2>1. Your reporting endpoint</h2>
-        <div className="key-value">
+        <div className="my-3 flex flex-wrap items-center gap-2 [&_code]:px-[0.7rem] [&_code]:py-2 [&_code]:text-[0.9rem] [&_code]:select-all">
           <code data-testid="report-url">{url || 'Not configured (VITE_REPORT_API_URL)'}</code>
           {url && <CopyButton text={url} label="Copy URL" />}
         </div>

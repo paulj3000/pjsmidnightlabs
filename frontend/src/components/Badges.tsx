@@ -30,7 +30,7 @@ const STATUS_TONES: Record<string, string> = {
 
 /** Explicitly reported status (from data.status). Displayed verbatim, toned by common keywords. */
 export function StatusBadge({ status }: { status: string | null | undefined }) {
-  if (!status) return <span className="muted">—</span>;
+  if (!status) return <span className="text-muted">—</span>;
   const tone = STATUS_TONES[status.toLowerCase().replace(/[\s-]+/g, '_')] ?? 'neutral';
   return (
     <span className={`badge badge-${tone}`} title="Status reported by the agent">

@@ -41,11 +41,11 @@ export default function ForgotPassword() {
           onChange={(e) => setEmail(e.target.value)}
           autoComplete="email"
         />
-        <button className="btn btn-primary btn-block" type="submit" disabled={busy || !email}>
+        <button className="btn btn-primary w-full" type="submit" disabled={busy || !email}>
           {busy ? 'Sending…' : 'Send reset code'}
         </button>
       </form>
-      <p className="auth-links">
+      <p className="mt-4 text-center text-[0.9rem]">
         <Link to="/signin">Back to sign in</Link>
       </p>
     </AuthCard>

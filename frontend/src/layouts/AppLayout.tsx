@@ -24,14 +24,17 @@ export function AppLayout() {
   }
 
   return (
-    <div className={`app-shell ${menuOpen ? 'menu-open' : ''}`}>
-      <a href="#main" className="skip-link">
+    <div className="grid min-h-screen grid-cols-1 grid-rows-[auto_1fr] [grid-template-areas:'top''main'] lg:grid-cols-[240px_1fr] lg:[grid-template-areas:'top_top''side_main']">
+      <a
+        href="#main"
+        className="absolute top-0 -left-[999px] z-[100] bg-accent px-4 py-2 text-black focus:left-2"
+      >
         Skip to content
       </a>
-      <header className="app-topbar">
+      <header className="sticky top-0 z-20 flex items-center gap-4 border-b border-line bg-bg/85 px-5 py-[0.7rem] backdrop-blur-[8px] [grid-area:top]">
         <button
           type="button"
-          className="menu-toggle"
+          className="inline-block size-10 cursor-pointer rounded-control border border-line-strong bg-transparent text-[1.2rem] text-ink lg:hidden"
           aria-label="Toggle navigation"
           aria-expanded={menuOpen}
           aria-controls="app-sidebar"
@@ -40,8 +43,8 @@ export function AppLayout() {
           ☰
         </button>
         <Brand to="/dashboard" />
-        <div className="topbar-user">
-          <span className="muted user-email" title={user?.email}>
+        <div className="ml-auto flex min-w-0 items-center gap-3">
+          <span className="text-muted max-w-[220px] truncate max-lg:hidden" title={user?.email}>
             {user?.email}
           </span>
           <button type="button" className="btn btn-secondary btn-sm" onClick={() => void handleSignOut()}>
@@ -49,16 +52,24 @@ export function AppLayout() {
           </button>
         </div>
       </header>
-      <nav id="app-sidebar" className="app-sidebar" aria-label="Dashboard">
-        <ul>
+      <nav
+        id="app-sidebar"
+        aria-label="Dashboard"
+        className={`fixed inset-y-0 left-0 z-40 w-[min(80vw,240px)] border-r border-line bg-elev px-3 pt-[4.5rem] pb-4 transition-transform duration-200 [grid-area:side] lg:static lg:z-auto lg:w-auto lg:translate-x-0 lg:pt-4 ${
+          menuOpen ? 'translate-x-0' : '-translate-x-full'
+        }`}
+      >
+        <ul className="sticky top-[4.5rem] m-0 list-none p-0">
           {NAV.map((item) => (
             <li key={item.to}>
               <NavLink
                 to={item.to}
                 onClick={close}
-                className={({ isActive }) => (isActive ? 'nav-link active' : 'nav-link')}
+                className={({ isActive }) =>
+                  `flex items-center gap-2.5 rounded-control px-3 py-[0.55rem] font-medium no-underline! hover:bg-hover hover:text-ink ${isActive ? 'bg-accent/14 text-ink' : 'text-muted'}`
+                }
               >
-                <span className="nav-icon" aria-hidden="true">
+                <span className="w-[1.2rem] text-center text-accent" aria-hidden="true">
                   {item.icon}
                 </span>
                 {item.label}
@@ -66,8 +77,12 @@ export function AppLayout() {
             </li>
           ))}
           <li>
-            <NavLink to="/docs" onClick={close} className="nav-link">
-              <span className="nav-icon" aria-hidden="true">
+            <NavLink
+              to="/docs"
+              onClick={close}
+              className="flex items-center gap-2.5 rounded-control px-3 py-[0.55rem] font-medium no-underline! hover:bg-hover hover:text-ink text-muted"
+            >
+              <span className="w-[1.2rem] text-center text-accent" aria-hidden="true">
                 ?
               </span>
               Documentation
@@ -75,8 +90,14 @@ export function AppLayout() {
           </li>
         </ul>
       </nav>
-      {menuOpen && <div className="sidebar-backdrop" onClick={() => setMenuOpen(false)} aria-hidden="true" />}
-      <main id="main" className="app-main">
+      {menuOpen && (
+        <div
+          className="fixed inset-0 z-30 bg-black/50 lg:hidden"
+          onClick={() => setMenuOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+      <main id="main" className="min-w-0 px-[clamp(1rem,3vw,2rem)] py-6 [grid-area:main]">
         <Outlet />
       </main>
     </div>

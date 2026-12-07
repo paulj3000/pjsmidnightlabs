@@ -66,11 +66,11 @@ export default function SignIn() {
           onChange={(e) => setPassword(e.target.value)}
           autoComplete="current-password"
         />
-        <button className="btn btn-primary btn-block" type="submit" disabled={busy || !email || !password}>
+        <button className="btn btn-primary w-full" type="submit" disabled={busy || !email || !password}>
           {busy ? 'Signing in…' : 'Sign in'}
         </button>
       </form>
-      <p className="auth-links">
+      <p className="mt-4 text-center text-[0.9rem]">
         <Link to="/forgot-password">Forgot password?</Link> · <Link to="/signup">Create an account</Link>
       </p>
     </AuthCard>

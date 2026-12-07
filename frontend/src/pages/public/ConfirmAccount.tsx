@@ -69,11 +69,11 @@ export default function ConfirmAccount() {
           onChange={(e) => setCode(e.target.value)}
           maxLength={10}
         />
-        <button className="btn btn-primary btn-block" type="submit" disabled={busy || !email || !code}>
+        <button className="btn btn-primary w-full" type="submit" disabled={busy || !email || !code}>
           {busy ? 'Confirming…' : 'Confirm account'}
         </button>
       </form>
-      <p className="auth-links">
+      <p className="mt-4 text-center text-[0.9rem]">
         Didn&apos;t get a code?{' '}
         <button type="button" className="link-button" onClick={() => void resend()} disabled={!email}>
           Resend code

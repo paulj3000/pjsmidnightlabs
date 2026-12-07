@@ -75,11 +75,11 @@ export default function SignUp() {
           onChange={(e) => setConfirm(e.target.value)}
           autoComplete="new-password"
         />
-        <button className="btn btn-primary btn-block" type="submit" disabled={busy || !email || !password}>
+        <button className="btn btn-primary w-full" type="submit" disabled={busy || !email || !password}>
           {busy ? 'Creating account…' : 'Sign up'}
         </button>
       </form>
-      <p className="auth-links">
+      <p className="mt-4 text-center text-[0.9rem]">
         Already have an account? <Link to="/signin">Sign in</Link>
       </p>
     </AuthCard>

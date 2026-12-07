@@ -69,11 +69,11 @@ export default function Dashboard() {
   }
 
   return (
-    <div className="page">
-      <div className="page-header">
+    <div className="mx-auto max-w-[1280px]">
+      <div className="mb-5 flex flex-col items-start justify-between gap-4 sm:flex-row sm:flex-wrap">
         <div>
           <h1>Dashboard</h1>
-          <p className="muted">Overview of every agent reporting to your account.</p>
+          <p className="text-muted">Overview of every agent reporting to your account.</p>
         </div>
         <RefreshBar {...state} onRefresh={state.refresh} />
       </div>
@@ -92,7 +92,10 @@ export default function Dashboard() {
 
       {data && (
         <>
-          <section className="stat-grid" aria-label="Summary">
+          <section
+            className="mb-5 grid grid-cols-[repeat(auto-fit,minmax(160px,1fr))] gap-[0.9rem]"
+            aria-label="Summary"
+          >
             <Stat label="Total agents" value={formatCount(data.totals.agents)} />
             <Stat
               label="Reported recently"
@@ -116,9 +119,9 @@ export default function Dashboard() {
           </section>
 
           <section className="card" aria-labelledby="agents-heading">
-            <div className="section-head">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-3 [&>.filters]:max-sm:w-full">
               <h2 id="agents-heading">Agents</h2>
-              <div className="filters">
+              <div className="filters flex flex-col items-stretch gap-2.5 sm:flex-row sm:items-center *:max-sm:w-full [&_input[type=search]]:min-w-0 sm:[&_input[type=search]]:min-w-[220px] sm:[&_input[type=search]]:flex-[1_1_220px]">
                 <input
                   type="search"
                   placeholder="Filter agents…"
@@ -137,7 +140,7 @@ export default function Dashboard() {
                 </select>
               </div>
             </div>
-            <p className="muted small">
+            <p className="text-muted text-[0.82rem]">
               <strong>Reported status</strong> is exactly what the agent sent in <code>data.status</code>.
               Freshness only reflects when the last report arrived — it does not mean the agent is running or
               offline.
@@ -150,7 +153,7 @@ export default function Dashboard() {
             ) : agents.length === 0 ? (
               <EmptyState title="No agents match these filters" />
             ) : (
-              <div className="table-wrap">
+              <div className="overflow-x-auto">
                 <table className="table table-hover">
                   <thead>
                     <tr>
@@ -161,7 +164,11 @@ export default function Dashboard() {
                             c.key === sortKey ? (dir === 'asc' ? 'ascending' : 'descending') : 'none'
                           }
                         >
-                          <button type="button" className="th-sort" onClick={() => toggleSort(c.key)}>
+                          <button
+                            type="button"
+                            className="cursor-pointer bg-transparent p-0 tracking-[inherit] uppercase"
+                            onClick={() => toggleSort(c.key)}
+                          >
                             {c.label}
                             {c.key === sortKey ? (dir === 'asc' ? ' ▲' : ' ▼') : ''}
                           </button>
@@ -174,23 +181,28 @@ export default function Dashboard() {
                     {agents.map((a) => (
                       <tr key={a.agent_id}>
                         <td>
-                          <Link to={`/agents/${encodeURIComponent(a.agent_id)}`} className="agent-link">
+                          <Link
+                            to={`/agents/${encodeURIComponent(a.agent_id)}`}
+                            className="font-semibold wrap-anywhere"
+                          >
                             {a.agent_name}
                           </Link>
                           <div>
                             <FreshnessBadge freshness={a.freshness} minutes={data.freshness_minutes} />
                           </div>
                         </td>
-                        <td>{a.latest_project ?? <span className="muted">—</span>}</td>
+                        <td>{a.latest_project ?? <span className="text-muted">—</span>}</td>
                         <td>
                           <StatusBadge status={a.latest_status} />
                         </td>
                         <td title={formatDateTime(a.last_reported_at, 'iso')}>
                           {relativeTime(a.last_reported_at)}
-                          <div className="muted small">{formatDateTime(a.last_reported_at)}</div>
+                          <div className="text-muted text-[0.82rem]">
+                            {formatDateTime(a.last_reported_at)}
+                          </div>
                         </td>
-                        <td className="num">{a.message_count.toLocaleString()}</td>
-                        <td className="truncate" title={a.latest_message ?? ''}>
+                        <td className="text-right tabular-nums">{a.message_count.toLocaleString()}</td>
+                        <td className="max-w-[340px] truncate" title={a.latest_message ?? ''}>
                           {a.latest_message}
                         </td>
                       </tr>
@@ -200,21 +212,21 @@ export default function Dashboard() {
               </div>
             )}
             {data.agents_truncated && (
-              <p className="muted small">
+              <p className="text-muted text-[0.82rem]">
                 Showing the 500 most recently reporting agents. Use the Agents page for all.
               </p>
             )}
           </section>
 
           <section className="card" aria-labelledby="recent-heading">
-            <div className="section-head">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-3 [&>.filters]:max-sm:w-full">
               <h2 id="recent-heading">Recent messages</h2>
               <Link to="/messages">View all messages →</Link>
             </div>
             {data.recent_messages.length === 0 ? (
               <EmptyState title="No messages yet" />
             ) : (
-              <div className="message-list">
+              <div className="flex flex-col gap-3">
                 {data.recent_messages.map((m) => (
                   <MessageCard key={m.message_id} message={m} />
                 ))}
@@ -230,16 +242,25 @@ export default function Dashboard() {
 function Stat({ label, value, hint, link }: { label: string; value: string; hint?: string; link?: string }) {
   const body = (
     <>
-      <span className="stat-label">{label}</span>
-      <span className="stat-value">{value}</span>
-      {hint && <span className="stat-hint muted">{hint}</span>}
+      <span className="text-[0.8rem] text-muted">{label}</span>
+      <span className="text-[1.6rem] font-bold tabular-nums">{value}</span>
+      {hint && <span className="text-xs text-muted">{hint}</span>}
     </>
   );
   return link ? (
-    <Link to={link} className="stat">
+    <Link
+      to={link}
+      data-testid="stat"
+      className="flex flex-col gap-1 rounded-card border border-line bg-card p-4 text-ink no-underline! hover:border-accent"
+    >
       {body}
     </Link>
   ) : (
-    <div className="stat">{body}</div>
+    <div
+      data-testid="stat"
+      className="flex flex-col gap-1 rounded-card border border-line bg-card p-4 text-ink"
+    >
+      {body}
+    </div>
   );
 }

@@ -38,17 +38,22 @@ export default function Agents() {
   const { data, error, loading } = state;
 
   return (
-    <div className="page">
-      <div className="page-header">
+    <div className="mx-auto max-w-[1280px]">
+      <div className="mb-5 flex flex-col items-start justify-between gap-4 sm:flex-row sm:flex-wrap">
         <div>
           <h1>Agents</h1>
-          <p className="muted">Discovered automatically from submitted reports — no registration required.</p>
+          <p className="text-muted">
+            Discovered automatically from submitted reports — no registration required.
+          </p>
         </div>
         <RefreshBar {...state} onRefresh={state.refresh} />
       </div>
 
       <section className="card">
-        <div className="filters filters-wrap" role="search">
+        <div
+          className="filters flex flex-col items-stretch gap-2.5 sm:flex-row sm:items-center *:max-sm:w-full [&_input[type=search]]:min-w-0 sm:[&_input[type=search]]:min-w-[220px] sm:[&_input[type=search]]:flex-[1_1_220px] mb-4 sm:flex-wrap"
+          role="search"
+        >
           <input
             type="search"
             placeholder="Search by agent name…"
@@ -113,17 +118,23 @@ export default function Agents() {
             </EmptyState>
           ) : (
             <>
-              <ul className="agent-grid">
+              <ul className="m-0 mb-4 grid list-none grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-[0.9rem] p-0">
                 {data.data.items.map((a) => (
                   <li key={a.agent_id}>
-                    <Link to={`/agents/${encodeURIComponent(a.agent_id)}`} className="agent-card">
-                      <div className="agent-card-head">
+                    <Link
+                      to={`/agents/${encodeURIComponent(a.agent_id)}`}
+                      data-testid="agent-card"
+                      className="block h-full rounded-card border border-line bg-elev p-4 text-ink no-underline! hover:border-accent"
+                    >
+                      <div className="flex items-start justify-between gap-2 [&_strong]:wrap-anywhere">
                         <strong>{a.agent_name}</strong>
                         <StatusBadge status={a.latest_status} />
                       </div>
-                      {a.latest_project && <div className="muted small">{a.latest_project}</div>}
-                      <p className="truncate-2">{a.latest_message}</p>
-                      <div className="agent-card-foot muted small">
+                      {a.latest_project && (
+                        <div className="text-muted text-[0.82rem]">{a.latest_project}</div>
+                      )}
+                      <p className="my-2 line-clamp-2 wrap-anywhere">{a.latest_message}</p>
+                      <div className="flex flex-wrap justify-between gap-2 text-muted text-[0.82rem]">
                         <span title={formatDateTime(a.last_reported_at)}>
                           Last report {relativeTime(a.last_reported_at)}
                         </span>

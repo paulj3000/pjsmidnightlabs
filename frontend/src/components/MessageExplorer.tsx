@@ -61,12 +61,15 @@ export function MessageExplorer({
   const filtered = !!(f.q || f.from || f.to || f.agent_id || f.project || f.status);
 
   return (
-    <section className="card message-explorer">
-      <div className="section-head">
+    <section className="card">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3 [&>.filters]:max-sm:w-full">
         <h2>Message history</h2>
         <RefreshBar {...state} onRefresh={state.refresh} />
       </div>
-      <div className="filters filters-wrap" role="search">
+      <div
+        className="filters flex flex-col items-stretch gap-2.5 sm:flex-row sm:items-center *:max-sm:w-full [&_input[type=search]]:min-w-0 sm:[&_input[type=search]]:min-w-[220px] sm:[&_input[type=search]]:flex-[1_1_220px] mb-4 sm:flex-wrap"
+        role="search"
+      >
         <input
           type="search"
           placeholder="Search message text…"
@@ -76,11 +79,11 @@ export function MessageExplorer({
           maxLength={200}
         />
         {extraFilters?.(f, setF)}
-        <label className="inline-field">
+        <label className="inline-flex items-center gap-1.5 text-[0.85rem] text-muted">
           From
           <input type="datetime-local" value={f.from} onChange={(e) => setF({ from: e.target.value })} />
         </label>
-        <label className="inline-field">
+        <label className="inline-flex items-center gap-1.5 text-[0.85rem] text-muted">
           To
           <input type="datetime-local" value={f.to} onChange={(e) => setF({ to: e.target.value })} />
         </label>
@@ -114,7 +117,7 @@ export function MessageExplorer({
         )}
       </div>
       {f.q && (
-        <p className="muted small" data-testid="search-scope">
+        <p className="text-muted text-[0.82rem]" data-testid="search-scope">
           Text search runs on the server across your <strong>entire message history</strong>{' '}
           (case-insensitive), not just the messages loaded in this page.
           {data &&
@@ -133,12 +136,12 @@ export function MessageExplorer({
           </EmptyState>
         ) : (
           <>
-            <div className="message-list">
+            <div className="flex flex-col gap-3">
               {data.data.items.map((m) => (
                 <MessageCard key={m.message_id} message={m} showAgent={showAgent} dateStyle={dateStyle} />
               ))}
               {data.data.items.length === 0 && (
-                <p className="muted">
+                <p className="text-muted">
                   No matches in this range yet — continue to the next page to keep searching.
                 </p>
               )}

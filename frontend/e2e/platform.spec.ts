@@ -40,7 +40,7 @@ test('register, create a key, report, and drill into agent messages', async ({ p
   await page.getByRole('link', { name: 'Dashboard' }).first().click();
   const summary = page.getByRole('region', { name: 'Summary' });
   await expect(summary).toContainText('Total agents');
-  await expect(summary.locator('.stat').first()).toContainText('2');
+  await expect(summary.getByTestId('stat').first()).toContainText('2');
   const table = page.getByRole('table');
   await expect(table).toContainText('LAI-15');
   await expect(table).toContainText('Stocks-03');
@@ -48,8 +48,8 @@ test('register, create a key, report, and drill into agent messages', async ({ p
 
   await page.getByRole('link', { name: 'Agents' }).first().click();
   await page.getByLabel('Search by agent name').fill('LAI');
-  await expect(page.locator('.agent-card')).toHaveCount(1);
-  await page.locator('.agent-card', { hasText: 'LAI-15' }).click();
+  await expect(page.getByTestId('agent-card')).toHaveCount(1);
+  await page.getByTestId('agent-card').filter({ hasText: 'LAI-15' }).click();
 
   await expect(page.getByRole('heading', { name: 'LAI-15' })).toBeVisible();
   const cards = page.getByTestId('message-card');
@@ -103,7 +103,7 @@ test('rejects invalid requests and revoked keys', async ({ page, request }) => {
   expect((await revoked.json()).error.code).toBe('api_key_revoked');
 
   await page.getByRole('link', { name: 'Agents' }).first().click();
-  await page.locator('.agent-card', { hasText: 'CI' }).click();
+  await page.getByTestId('agent-card').filter({ hasText: 'CI' }).click();
   await expect(page.getByTestId('message-card')).toHaveCount(1);
 });
 
@@ -155,6 +155,6 @@ test('monitoring pages refresh automatically every 60 seconds', async ({ page, r
   expect((await report(request, key, { agent: 'Auto-Refresh-Agent', message: 'hello' })).status()).toBe(202);
   await expect(page.getByText('No agents yet')).toBeVisible();
   await page.clock.fastForward(61_000);
-  await expect(page.locator('.agent-card', { hasText: 'Auto-Refresh-Agent' })).toBeVisible();
+  await expect(page.getByTestId('agent-card').filter({ hasText: 'Auto-Refresh-Agent' })).toBeVisible();
   await expect(page.getByTestId('refresh-status')).toContainText('Updated');
 });
