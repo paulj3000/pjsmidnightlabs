@@ -58,7 +58,17 @@ export default function Agents() {
             Discovered automatically from submitted reports — no registration required.
           </p>
         </div>
-        <RefreshBar {...state} onRefresh={state.refresh} />
+        <div className="flex flex-col items-start gap-2 sm:items-end">
+          <RefreshBar {...state} onRefresh={state.refresh} />
+          <nav aria-label="Agent configuration" className="flex flex-wrap gap-2">
+            <Link to="/agents/profiles" className="btn btn-secondary btn-sm">
+              Agent profiles
+            </Link>
+            <Link to="/agents/execution-profiles" className="btn btn-secondary btn-sm">
+              Execution profiles
+            </Link>
+          </nav>
+        </div>
       </div>
 
       <section className="card">

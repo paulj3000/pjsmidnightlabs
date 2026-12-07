@@ -105,3 +105,6 @@ Desktop.ini
 # Frontend mode files without secrets (mock/e2e local development)
 !frontend/.env.mock
 !frontend/.env.e2e
+
+# Frontend route folder named "agents" is source code, not agent runtime data.
+!frontend/src/pages/app/agents/
