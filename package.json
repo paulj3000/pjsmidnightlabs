@@ -20,8 +20,10 @@
     "test:e2e": "npm run test:e2e --workspace frontend",
     "sandbox": "ampx sandbox --outputs-out-dir frontend",
     "sandbox:delete": "ampx sandbox delete",
-    "typecheck:infra": "tsc -p amplify/tsconfig.json",
-    "test:infra": "vitest run --root amplify"
+    "typecheck:infra": "tsc -p amplify/tsconfig.json && tsc -p infra/tsconfig.json",
+    "test:infra": "vitest run --root amplify",
+    "infra:capacity": "tsx scripts/infra_capacity.ts",
+    "infra:diff": "tsx scripts/infra_diff.ts"
   },
   "devDependencies": {
     "@aws-amplify/backend": "^1.25.1",

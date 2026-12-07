@@ -1,0 +1,5 @@
+{
+  "extends": "../amplify/tsconfig.json",
+  "compilerOptions": { "noEmit": true },
+  "include": ["lib/**/*.ts", "../scripts/infra_capacity.ts", "../scripts/infra_diff.ts"]
+}

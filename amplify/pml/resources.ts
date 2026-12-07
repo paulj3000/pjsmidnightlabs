@@ -374,8 +374,32 @@ const ORCHESTRATOR_ROUTES: readonly string[] = [
   'POST /v1/orchestrator/jobs/{jobId}/complete',
 ];
 
+/** Files left out of every Python Lambda package (shared with the ai stack so both stacks stage one identical asset). */
+export const LAMBDA_CODE_EXCLUDES = ['tests', 'tests/**', '**/__pycache__', '**/*.pyc', 'requirements.txt'];
+
+/**
+ * Browser CORS policy of every HTTP API the website calls (core API here, AI API in amplify/ai). One definition so
+ * the APIs can never drift apart: same origins, methods and headers, no credentials.
+ */
+export function httpApiCorsPreflight(allowedOrigins: string[]): apigwv2.CorsPreflightOptions {
+  return {
+    allowOrigins: allowedOrigins,
+    allowMethods: [
+      apigwv2.CorsHttpMethod.GET,
+      apigwv2.CorsHttpMethod.POST,
+      apigwv2.CorsHttpMethod.PATCH,
+      apigwv2.CorsHttpMethod.PUT,
+      apigwv2.CorsHttpMethod.DELETE,
+      apigwv2.CorsHttpMethod.OPTIONS,
+    ],
+    allowHeaders: ['authorization', 'content-type'],
+    maxAge: Duration.minutes(10),
+    allowCredentials: false,
+  };
+}
+
 /** DynamoDB actions on the platform table for code that reads and writes projects, activity and GitHub data. */
-const PLATFORM_RW = [
+export const PLATFORM_RW = [
   'dynamodb:GetItem',
   'dynamodb:PutItem',
   'dynamodb:UpdateItem',
@@ -383,8 +407,8 @@ const PLATFORM_RW = [
   'dynamodb:Query',
 ] as const;
 
-/** Access-log format: deliberately no headers, query strings or bodies (no credentials in logs). */
-const ACCESS_LOG_FORMAT = JSON.stringify({
+/** Access-log format: deliberately no headers, query strings or bodies (no credentials in logs). Shared with the ai stack. */
+export const ACCESS_LOG_FORMAT = JSON.stringify({
   requestId: '$context.requestId',
   ip: '$context.identity.sourceIp',
   routeKey: '$context.routeKey',
@@ -677,7 +701,7 @@ export class PmlResources extends Construct {
 
     // ------------------------------------------------------------------ Lambda
     const code = lambda.Code.fromAsset(props.codePath ?? BACKEND_DIR, {
-      exclude: ['tests', 'tests/**', '**/__pycache__', '**/*.pyc', 'requirements.txt'],
+      exclude: LAMBDA_CODE_EXCLUDES,
     });
     const commonEnv: Record<string, string> = {
       PML_ENVIRONMENT: s.environment,
@@ -1212,20 +1236,7 @@ export class PmlResources extends Construct {
       apiName: prod ? 'pjsmidnightlabs-prod' : undefined,
       description: 'Pjs Midnight Labs reporting and dashboard API',
       createDefaultStage: false,
-      corsPreflight: {
-        allowOrigins: s.allowedOrigins,
-        allowMethods: [
-          apigwv2.CorsHttpMethod.GET,
-          apigwv2.CorsHttpMethod.POST,
-          apigwv2.CorsHttpMethod.PATCH,
-          apigwv2.CorsHttpMethod.PUT,
-          apigwv2.CorsHttpMethod.DELETE,
-          apigwv2.CorsHttpMethod.OPTIONS,
-        ],
-        allowHeaders: ['authorization', 'content-type'],
-        maxAge: Duration.minutes(10),
-        allowCredentials: false,
-      },
+      corsPreflight: httpApiCorsPreflight(s.allowedOrigins),
     });
 
     const accessLogs = new logs.LogGroup(this, 'ApiAccessLogs', {

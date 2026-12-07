@@ -1,0 +1,4 @@
+{
+  "$comment": "Changes the template diff guard (scripts/infra_diff.ts) would otherwise fail on: {\"stack\", \"logicalId\", \"reason\"}. Each entry needs a separate owner authorization (owner brief section 11). Keep empty.",
+  "entries": []
+}
