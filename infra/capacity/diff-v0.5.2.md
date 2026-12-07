@@ -1,6 +1,6 @@
 # Infrastructure template diff
 
-Base `origin/main` (4a0d8053eaf6) -> head b054ce06ec25 + uncommitted changes. Synthesized from `amplify/backend.ts` with `npm run infra:diff`; no AWS calls. Stateful types, replacement-triggering properties and the failure rules are in `infra/lib/diff.ts`; allowlist: `infra/diff-allowlist.json`.
+Base `origin/main` (4a0d8053eaf6) -> head 065b00b4ab41. Synthesized from `amplify/backend.ts` with `npm run infra:diff`; no AWS calls. Stateful types, replacement-triggering properties and the failure rules are in `infra/lib/diff.ts`; allowlist: `infra/diff-allowlist.json`.
 
 **Result: PASS**
 
