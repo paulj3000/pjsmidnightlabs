@@ -24,6 +24,7 @@ from correlation import service as correlation
 from dashboard import queries
 from github import client as gh
 from github import service as github
+from integrations.routes import INTEGRATION_ROUTES
 from notifications import service as notifications
 from projects import service as projects
 from qa.routes import QA_ROUTES
@@ -35,6 +36,7 @@ from shared.pagination import parse_limit
 from shared.responses import error, ok
 from shared.timeutil import parse_iso
 from shared.validation import parse_json_body
+from work.routes import WORK_ROUTES
 
 logger = get_logger("dashboard")
 MAX_BODY_BYTES = 16384
@@ -369,6 +371,11 @@ for _qa_key, _qa_fn in QA_ROUTES.items():
     if _qa_key in ROUTES:
         raise RuntimeError(f"QA route {_qa_key} collides with a dashboard route")
     ROUTES[_qa_key] = _qa_fn
+# v0.4: Task Manager and integration engine routes (see work/routes.py, integrations/routes.py).
+for _v4_key, _v4_fn in (*WORK_ROUTES.items(), *INTEGRATION_ROUTES.items()):
+    if _v4_key in ROUTES:
+        raise RuntimeError(f"v0.4 route {_v4_key} collides with an existing dashboard route")
+    ROUTES[_v4_key] = _v4_fn
 
 
 def handler(event, context):
