@@ -10,7 +10,10 @@ import type { EvidenceAttachment, EvidenceKind, EvidenceUpload } from '../types/
 
 export const MAX_EVIDENCE_BYTES = 25 * 1024 * 1024;
 
-/** Content types accepted as evidence. Active content (SVG, HTML, XHTML) is never accepted. */
+/**
+ * Content types accepted as evidence; must match CONTENT_TYPES in backend/qa/evidence.py.
+ * Active content (SVG, HTML, XHTML, XML) is never accepted.
+ */
 export const ALLOWED_EVIDENCE_TYPES: Record<string, EvidenceKind> = {
   'image/png': 'screenshot',
   'image/jpeg': 'screenshot',
@@ -18,12 +21,10 @@ export const ALLOWED_EVIDENCE_TYPES: Record<string, EvidenceKind> = {
   'image/webp': 'screenshot',
   'video/mp4': 'video',
   'video/webm': 'video',
-  'video/quicktime': 'video',
   'text/plain': 'log',
   'text/csv': 'artifact',
   'application/json': 'json',
-  'application/xml': 'artifact',
-  'text/xml': 'artifact',
+  'application/x-ndjson': 'log',
   'application/pdf': 'artifact',
   'application/zip': 'artifact',
   'application/gzip': 'artifact',
@@ -36,9 +37,10 @@ const EXTENSION_TYPES: Record<string, string> = {
   log: 'text/plain',
   txt: 'text/plain',
   json: 'application/json',
-  har: 'application/json',
   csv: 'text/csv',
-  xml: 'application/xml',
+  ndjson: 'application/x-ndjson',
+  jsonl: 'application/x-ndjson',
+  tgz: 'application/gzip',
   zip: 'application/zip',
   gz: 'application/gzip',
   png: 'image/png',
