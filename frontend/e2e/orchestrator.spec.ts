@@ -224,7 +224,9 @@ test('job lifecycle: profiles, draft from a task, approval, dispatch, simulated 
   await page.getByRole('button', { name: 'New execution profile' }).click();
   const execForm = page.getByTestId('execution-profile-form');
   await execForm.getByLabel('Name', { exact: true }).fill('Simulated success');
-  await execForm.getByLabel('Provider', { exact: true }).selectOption({ label: 'Simulated (testing only)' });
+  await execForm
+    .getByLabel('Runtime (coding agent)', { exact: true })
+    .selectOption({ label: 'Simulated (testing only)' });
   await execForm
     .getByLabel('Command template', { exact: true })
     .selectOption({ label: 'Simulated — success' });
@@ -236,7 +238,9 @@ test('job lifecycle: profiles, draft from a task, approval, dispatch, simulated 
   await page.getByRole('button', { name: 'New agent profile' }).click();
   const agentForm = page.getByTestId('agent-profile-form');
   await agentForm.getByLabel('Name', { exact: true }).fill('Simulated developer');
-  await agentForm.getByLabel('Provider', { exact: true }).selectOption({ label: 'Simulated (testing only)' });
+  await agentForm
+    .getByLabel('Runtime (coding agent)', { exact: true })
+    .selectOption({ label: 'Simulated (testing only)' });
   const execSelect = agentForm.getByLabel('Execution profile', { exact: true });
   await execSelect.selectOption(await optionValue(execSelect, 'Simulated success'));
   await agentForm.getByLabel('Repositories (owner/name, one per line)').fill(REPOSITORY);
