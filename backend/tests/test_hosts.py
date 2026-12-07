@@ -33,6 +33,11 @@ def _iso(seconds_ago: int) -> str:
     return iso(now() - timedelta(seconds=seconds_ago))
 
 
+class _Ago(int):
+    """Seconds before *test run time*; parametrize values are built at collection
+    time, which can be many minutes earlier on a long suite."""
+
+
 # ---------------------------------------------------------------- status / eligibility (pure)
 
 
@@ -59,17 +64,18 @@ def _host(**kw):
         ({"enabled": False, "maintenance": True}, "disabled"),
         ({"maintenance": True, "last_heartbeat_at": None}, "maintenance"),
         ({"last_heartbeat_at": None}, "unknown"),
-        ({"last_heartbeat_at": _iso(601)}, "offline"),
-        ({"last_heartbeat_at": _iso(181)}, "delayed"),
+        ({"last_heartbeat_at": _Ago(601)}, "offline"),
+        ({"last_heartbeat_at": _Ago(181)}, "delayed"),
         ({"running_jobs": 2}, "busy"),
         ({"running_jobs": 1, "reported_max_concurrent": 1}, "busy"),
-        ({"running_jobs": 5, "last_heartbeat_at": _iso(700)}, "offline"),
+        ({"running_jobs": 5, "last_heartbeat_at": _Ago(700)}, "offline"),
     ],
 )
 def test_host_status(overrides, expected):
     from hosts.hosts import host_status
 
-    assert host_status(_host(**overrides), DEFAULT_SETTINGS) == expected
+    resolved = {k: _iso(v) if isinstance(v, _Ago) else v for k, v in overrides.items()}
+    assert host_status(_host(**resolved), DEFAULT_SETTINGS) == expected
 
 
 def test_host_status_uses_account_thresholds():
