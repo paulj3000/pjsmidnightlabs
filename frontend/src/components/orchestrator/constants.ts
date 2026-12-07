@@ -106,6 +106,8 @@ export const NOTIFICATION_TYPES = [
   'sync.failed',
   'milestone.at_risk',
   'rule.notify',
+  'budget.warning',
+  'budget.exhausted',
 ] as const;
 
 export const NOTIFICATION_SEVERITIES = { info: 'Info', warning: 'Warning', critical: 'Critical' } as const;

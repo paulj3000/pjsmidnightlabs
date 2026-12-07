@@ -12,7 +12,7 @@ from typing import Any
 from hosts import enrollment, health, hosts
 from rules import api as rules_api
 
-from . import command_center, dispatch, jobs, logs, profiles, prompts, settings
+from . import budgets, command_center, dispatch, jobs, logs, profiles, prompts, settings
 
 V5_ROUTES: dict[str, Callable[[Any], dict]] = {}
 for _module in (
@@ -27,6 +27,7 @@ for _module in (
     hosts,
     health,
     rules_api,
+    budgets,
 ):
     for _key, _fn in _module.ROUTES.items():
         if _key in V5_ROUTES:

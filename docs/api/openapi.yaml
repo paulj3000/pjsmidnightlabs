@@ -41,6 +41,8 @@ tags:
     description: Universal Integration Engine, Trello and GitHub Issues (v0.4; the Trello webhook receiver is public and signature-authenticated)
   - name: Execution
     description: Execution settings, emergency stop and project execution policies (v0.5, Cognito; everything off by default)
+  - name: Budgets
+    description: Cost budgets, reservations and usage (v0.5.1, Cognito). Estimated amounts are never exact; see docs/orchestrator/budgets.md
   - name: Hosts
     description: Host Manager, enrollment tokens and infrastructure overview (v0.5, Cognito)
   - name: Jobs
@@ -4325,6 +4327,163 @@ paths:
         '409': *id001
         '413': *id001
         '422': *id001
+  /v1/budgets/settings:
+    get:
+      tags:
+      - Budgets
+      summary: Account budget settings (v0.5.1; defaults when unset)
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchObject'
+    put:
+      tags:
+      - Budgets
+      summary: Update account budget limits, warning thresholds and hard-limit policy (audited)
+      description: Money in USD (null = no limit); daily and monthly buckets are UTC. See docs/orchestrator/budgets.md.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                daily_limit_usd: { type: [number, 'null'], minimum: 0, maximum: 1000000 }
+                monthly_limit_usd: { type: [number, 'null'], minimum: 0, maximum: 1000000 }
+                warning_thresholds: { type: array, minItems: 1, maxItems: 5, items: { type: integer, minimum: 1, maximum: 100 } }
+                require_hard_cost_limit: { type: boolean }
+                default_job_estimate_usd: { type: number, minimum: 0, maximum: 10000 }
+                max_job_duration_seconds: { type: [integer, 'null'], minimum: 60, maximum: 86400 }
+                max_offline_seconds: { type: integer, minimum: 60, maximum: 3600 }
+                expected_version: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchObject'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /v1/budgets/status:
+    get:
+      tags:
+      - Budgets
+      summary: Budget usage for the current UTC day and month (account, projects, agent profiles), split by cost kind
+      parameters:
+      - { name: project_id, in: query, required: false, schema: { type: string } }
+      - { name: agent_profile_id, in: query, required: false, schema: { type: string } }
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchObject'
+        '404':
+          $ref: '#/components/responses/Error'
+  /v1/budgets/events:
+    get:
+      tags:
+      - Budgets
+      summary: Budget events, newest first (reservations, settlements, thresholds, cancellations, policy exceptions)
+      parameters:
+      - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 200 } }
+      - { name: cursor, in: query, required: false, schema: { type: string } }
+      - { name: project_id, in: query, required: false, schema: { type: string } }
+      - { name: job_id, in: query, required: false, schema: { type: string } }
+      - { name: type, in: query, required: false, schema: { type: string } }
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchPage'
+        '400':
+          $ref: '#/components/responses/Error'
+  /v1/projects/{projectId}/budget-policy:
+    get:
+      tags:
+      - Budgets
+      summary: Project budget policy
+      parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchObject'
+        '404':
+          $ref: '#/components/responses/Error'
+    put:
+      tags:
+      - Budgets
+      summary: Update the project budget policy; a cost-limit exception needs a reason and is audited
+      parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                daily_limit_usd: { type: [number, 'null'], minimum: 0, maximum: 1000000 }
+                monthly_limit_usd: { type: [number, 'null'], minimum: 0, maximum: 1000000 }
+                require_hard_cost_limit: { type: boolean }
+                cost_limit_exception: { type: boolean }
+                cost_limit_exception_reason: { type: [string, 'null'], maxLength: 500 }
+                max_job_duration_seconds: { type: [integer, 'null'], minimum: 60, maximum: 86400 }
+                expected_version: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchObject'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /v1/agent-profiles/{agentProfileId}/budget:
+    get:
+      tags:
+      - Budgets
+      summary: Agent profile spending limits
+      parameters:
+      - $ref: '#/components/parameters/AgentProfileId'
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchObject'
+        '404':
+          $ref: '#/components/responses/Error'
+    put:
+      tags:
+      - Budgets
+      summary: Update agent profile daily / monthly spending limits (audited)
+      parameters:
+      - $ref: '#/components/parameters/AgentProfileId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                daily_limit_usd: { type: [number, 'null'], minimum: 0, maximum: 1000000 }
+                monthly_limit_usd: { type: [number, 'null'], minimum: 0, maximum: 1000000 }
+                expected_version: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchObject'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /v1/jobs/{jobId}/budget:
+    get:
+      tags:
+      - Budgets
+      summary: The job's cost kind, assigned limits, hard-limit policy (and exception) and reservations
+      parameters:
+      - $ref: '#/components/parameters/JobId'
+      responses:
+        '200':
+          $ref: '#/components/responses/OrchObject'
+        '404':
+          $ref: '#/components/responses/Error'
 components:
   securitySchemes:
     apiKey:

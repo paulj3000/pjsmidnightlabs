@@ -425,6 +425,10 @@ interface ExecDraft {
   max_duration_seconds: string;
   max_output_bytes: string;
   acknowledge_unverified: boolean;
+  /** v0.5.1 budgets: per-job limits; cost kind only for the custom provider. */
+  max_cost_usd: string;
+  max_tokens: string;
+  cost_kind: string;
 }
 
 /** Parameters accepted by each command template (mirrors the backend schema). */
@@ -448,6 +452,9 @@ function execDraft(p?: ExecutionProfile): ExecDraft {
     max_duration_seconds: String(p?.max_duration_seconds ?? 3600),
     max_output_bytes: String(p?.max_output_bytes ?? 5_000_000),
     acknowledge_unverified: p?.acknowledge_unverified ?? false,
+    max_cost_usd: p?.max_cost_usd != null ? String(p.max_cost_usd) : '',
+    max_tokens: p?.max_tokens != null ? String(p.max_tokens) : '',
+    cost_kind: p?.cost_kind ?? '',
   };
 }
 
@@ -502,6 +509,18 @@ export function ExecutionProfileForm({
     if (!Number.isInteger(output) || output < 1)
       issues.push('Maximum output must be a positive number of bytes.');
     if (blocked) issues.push('Acknowledge that the Copilot CLI integration is unverified.');
+    let maxCost: number | null = null;
+    if (d.max_cost_usd.trim()) {
+      maxCost = Number(d.max_cost_usd);
+      if (!Number.isFinite(maxCost) || maxCost <= 0 || maxCost > 10000)
+        issues.push('Maximum cost per job must be between 0 and 10,000 USD.');
+    }
+    let maxTokens: number | null = null;
+    if (d.max_tokens.trim()) {
+      maxTokens = Number(d.max_tokens);
+      if (!Number.isInteger(maxTokens) || maxTokens < 1 || maxTokens > 100_000_000)
+        issues.push('Maximum tokens per job must be a whole number between 1 and 100,000,000.');
+    }
     setProblems(issues);
     if (issues.length) return;
     const input: ExecutionProfileInput = {
@@ -514,6 +533,11 @@ export function ExecutionProfileForm({
       max_output_bytes: output,
     };
     if (unverified) input.acknowledge_unverified = true;
+    // Budget fields are sent only when set (or cleared after being set), so older payloads stay unchanged.
+    if (maxCost != null || profile?.max_cost_usd != null) input.max_cost_usd = maxCost;
+    if (maxTokens != null || profile?.max_tokens != null) input.max_tokens = maxTokens;
+    if (d.provider === 'custom' && (d.cost_kind || profile?.cost_kind))
+      input.cost_kind = (d.cost_kind || null) as ExecutionProfile['cost_kind'];
     if (profile) input.expected_version = profile.version;
     setBusy(true);
     setError(null);
@@ -670,6 +694,35 @@ export function ExecutionProfileForm({
             value={d.max_output_bytes}
             onChange={(e) => set('max_output_bytes', e.target.value)}
           />
+          <Field
+            label="Maximum cost per job (USD)"
+            hint="Optional. Enforced only when the provider reports cost; otherwise reserved as an estimate."
+            inputMode="decimal"
+            value={d.max_cost_usd}
+            onChange={(e) => set('max_cost_usd', e.target.value)}
+          />
+          <Field
+            label="Maximum tokens per job"
+            hint="Optional. Enforced only when the provider reports tokens while running."
+            type="number"
+            min={1}
+            value={d.max_tokens}
+            onChange={(e) => set('max_tokens', e.target.value)}
+          />
+          {d.provider === 'custom' && (
+            <SelectField
+              label="Cost reported by the local command"
+              value={d.cost_kind}
+              onChange={(e) => set('cost_kind', e.target.value)}
+              hint="Declare only what the command really reports; the server cannot verify it."
+              options={[
+                { value: '', label: 'Unknown (default)' },
+                { value: 'provider_reported', label: 'Provider reported' },
+                { value: 'estimated', label: 'Estimated' },
+                { value: 'subscription', label: 'Subscription' },
+              ]}
+            />
+          )}
         </div>
       </div>
       <div className="flex flex-wrap gap-2">

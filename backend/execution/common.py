@@ -133,6 +133,13 @@ JOB_TRANSITIONS: dict[str, frozenset[str]] = {
     "completed": frozenset(),
     "cancelled": frozenset(),
 }
+# v0.5.1 cost enforcement contract (docs/orchestrator/budgets.md). ``limits.cost_enforcement`` in the job
+# assignment and the optional completion ``usage.cost_kind`` use COST_KINDS; a lease renewal answered with
+# ``cancel: true`` carries one of CANCEL_REASONS.
+COST_KINDS = ("provider_reported", "estimated", "subscription", "unknown")
+CANCEL_REASONS = ("budget_exhausted", "time_limit", "emergency_stop", "execution_stopped", "cancel_requested")
+DEFAULT_MAX_OFFLINE_SECONDS = 300
+MAX_OFFLINE_SECONDS = 3600
 RECONCILE_RESOLUTIONS = ("mark_failed", "retry", "mark_completed_manually", "cancel")
 LOG_STREAMS = ("stdout", "stderr", "event")
 LOG_LEVELS = ("debug", "info", "warning", "error")

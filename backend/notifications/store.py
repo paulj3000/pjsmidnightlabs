@@ -63,6 +63,8 @@ NOTIFICATION_TYPES = (
     "sync.failed",
     "milestone.at_risk",
     "rule.notify",
+    "budget.warning",  # v0.5.1 budgets: a warning threshold was crossed
+    "budget.exhausted",  # v0.5.1 budgets: a budget is exhausted or a job was cancelled for a limit
 )
 SEVERITIES = ("info", "warning", "critical")
 SEVERITY_RANK = {"info": 0, "warning": 1, "critical": 2}

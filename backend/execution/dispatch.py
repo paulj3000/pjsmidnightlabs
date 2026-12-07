@@ -21,7 +21,7 @@ from shared import db
 from shared.errors import ApiError, conflict
 from shared.responses import ok
 
-from . import bridge, eligibility, jobs, jobstore, keys, profiles
+from . import bridge, budgets, eligibility, jobs, jobstore, keys, profiles
 from .clock import now_iso
 from .common import is_id
 from .jobstore import SLOT_HOST, Update
@@ -49,6 +49,7 @@ def job_level_reasons(account_id: str, job: dict[str, Any], settings: dict[str, 
         *eligibility.project_reasons(policy, job),
         *eligibility.agent_reasons(agent, execution, job),
         *eligibility.approval_reasons(job, needs),
+        *budgets.job_reasons(account_id, job),  # v0.5.1: hard-limit policy and exhausted budgets
     ]
     if job.get("status") not in DISPATCHABLE:
         reasons.insert(0, f"The job is {str(job.get('status')).replace('_', ' ')}, not queued.")

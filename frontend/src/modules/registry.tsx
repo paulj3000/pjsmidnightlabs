@@ -136,6 +136,10 @@ export const MODULES: AppModule[] = [
         element: page(() => import('../pages/app/infrastructure/ExecutionSettings')),
       },
       {
+        path: 'infrastructure/budgets',
+        element: page(() => import('../pages/app/infrastructure/Budgets')),
+      },
+      {
         path: 'infrastructure/hosts/:hostId',
         element: page(() => import('../pages/app/infrastructure/HostDetail')),
       },

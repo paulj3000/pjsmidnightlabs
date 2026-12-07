@@ -276,6 +276,15 @@ export const ORCHESTRATOR_DOCS: MarkdownHelpDoc[] = [
     load: () => import('../../../../../docs/orchestrator/costs.md?raw'),
   },
   {
+    path: 'orchestrator/budgets',
+    file: 'budgets.md',
+    label: 'Budgets and cost enforcement',
+    title: 'Budgets and cost enforcement',
+    description:
+      'Job, agent, project and account limits; what each provider can enforce and what is only estimated.',
+    load: () => import('../../../../../docs/orchestrator/budgets.md?raw'),
+  },
+  {
     path: 'orchestrator/migration',
     file: 'migration.md',
     label: 'Migration',

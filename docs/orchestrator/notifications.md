@@ -17,6 +17,8 @@ v0.5 adds **stored notifications** created by subsystems and rules; both appear 
 | `host.offline` | Host health evaluator (once per online → offline transition) | warning |
 | `task.blocked`, `task.ready_for_qa`, `qa.failed`, `defect.critical`, `github.check_failed`, `github.merge_conflict`, `sync.failed`, `milestone.at_risk` | Rules with the `notify` action (and the computed v0.3 warnings) | per rule |
 | `rule.notify` | A `notify` rule without a specific type | per rule |
+| `budget.warning` | A budget crossed a warning threshold (once per threshold per UTC bucket) — v0.5.1 | warning |
+| `budget.exhausted` | A budget reached 100 %, or a job was cancelled on lease renewal for a budget limit — v0.5.1 | critical |
 
 Severities: `info`, `warning`, `critical`.
 

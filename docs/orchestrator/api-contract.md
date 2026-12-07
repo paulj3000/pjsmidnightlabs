@@ -171,9 +171,64 @@ Notifications v2 (`notifications/*`, backward compatible with v0.3 computed noti
 Stored: `ACCT#<a>#NTF` / `N#<ulid>` with `dedupe_key` (`NTFKEY#<hash>` conditional put, 1-hour window), TTL 90 days.
 Types: `job.started, job.completed, job.failed, agent.heartbeat_lost, host.offline, job.awaiting_approval,
 job.recovery_required, task.blocked, task.ready_for_qa, qa.failed, defect.critical, github.check_failed,
-github.merge_conflict, sync.failed, milestone.at_risk`. Flood control: at most 100 stored per account per hour.
+github.merge_conflict, sync.failed, milestone.at_risk, rule.notify, budget.warning, budget.exhausted` (the two
+`budget.*` types are v0.5.1). Flood control: at most 100 stored per account per hour.
 
 Project command center (`execution/command_center.py`): `GET /v1/projects/{projectId}/command-center` →
 requirements summary, backlog/active tasks, agents and hosts, active jobs, repositories/branches/PRs, builds,
 QA results, open defects, regression recommendations, milestones, readiness, recent activity, attention items.
 Bounded and composed from existing services.
+
+## C. v0.5.1 cost enforcement (additive; see [budgets.md](budgets.md))
+
+Host-facing changes (all additive; older hosts keep working):
+
+* `JobAssignment.limits` is always the full object below (computed at claim; the stored `job.limits` remains
+  part of the approved execution hash):
+  `{max_duration_seconds, max_offline_seconds, max_output_bytes, max_tokens: int|null, max_cost_usd: number|null,
+  cost_enforcement: "provider_reported"|"estimated"|"subscription"|"unknown", budget_reservation_id: str|null}`.
+  `max_duration_seconds` is the job's limit bounded by the account and project budget policies;
+  `max_offline_seconds` (default 300, 60–3600) is how long a managed job may keep running without a successful
+  lease renewal. `max_tokens` / `max_cost_usd` can only be enforced locally when the provider reports them while
+  running.
+* `POST /v1/orchestrator/jobs/{jobId}/lease` accepts `usage?: {provider_reported?: {cost_usd?, input_tokens?,
+  output_tokens?, total_tokens?, ...}, estimated?: {...}, elapsed_seconds?, cost_kind?}` and answers
+  `{lease_expires_at, cancel_requested, status, cancel: bool, cancel_reason: str|null}`. `cancel_reason` is one of
+  `budget_exhausted` (provider-reported cost/tokens reached the job limit, or reported spend pushed a shared
+  budget over its limit), `time_limit` (server-side: `now - started_at > max_duration_seconds`, or the reported
+  `elapsed_seconds`), `emergency_stop`, `execution_stopped` (account/project/host execution turned off) or
+  `cancel_requested` (user cancel). On `cancel: true` the host stops the job's process tree and completes it as
+  `cancelled` (with `side_effects_possible` when the agent had started). Estimated numbers never cancel a job.
+* `complete.usage` keeps its shape and may add `cost_kind` (same enum) and `elapsed_seconds`.
+* Claim: the claim transaction also reserves the job's budget (see below); a claim refused only by a budget
+  condition leaves the job queued and is skipped (the host sees fewer jobs, never an error).
+
+Dashboard routes (Cognito; all under the caller's account; foreign ids → 404; writes audited):
+
+| Method | Path | Body → Response |
+| --- | --- | --- |
+| GET | `/v1/budgets/settings` | → `BudgetSettings` (defaults when unset, `version: 1`) |
+| PUT | `/v1/budgets/settings` | `{daily_limit_usd?, monthly_limit_usd?, warning_thresholds?, require_hard_cost_limit?, default_job_estimate_usd?, max_job_duration_seconds?, max_offline_seconds?, expected_version?}` → `BudgetSettings` |
+| GET | `/v1/projects/{projectId}/budget-policy` | → `ProjectBudgetPolicy` |
+| PUT | `/v1/projects/{projectId}/budget-policy` | `{daily_limit_usd?, monthly_limit_usd?, require_hard_cost_limit?, cost_limit_exception?, cost_limit_exception_reason?, max_job_duration_seconds?, expected_version?}` (a true exception requires a reason; granting/revoking is audited) |
+| GET | `/v1/agent-profiles/{agentProfileId}/budget` | → `{agent_profile_id, daily_limit_usd, monthly_limit_usd, version}` |
+| PUT | `/v1/agent-profiles/{agentProfileId}/budget` | `{daily_limit_usd?, monthly_limit_usd?, expected_version?}` |
+| GET | `/v1/budgets/status` | `project_id?`, `agent_profile_id?` → `{timezone: "UTC", day, month, day_resets_at, month_resets_at, account, projects, agent_profiles, providers, cost_kinds}`; every scope has `day` and `month` buckets `{limit_usd, committed_usd, provider_reported_usd, estimated_usd, reserved_usd, remaining_usd, percent_used, exhausted, includes_estimates, jobs: {reserved, settled, released, subscription, unknown}, tokens_reported}` |
+| GET | `/v1/budgets/events` | `limit` ≤ 200, `cursor`, `project_id?`, `job_id?`, `type?` → newest first `{event_id, type, at, ...}` |
+| GET | `/v1/jobs/{jobId}/budget` | → `{cost_kind, cost_kind_label, hard_cost_enforcement, provider_note, limits (as assigned), policy: {hard_limit_required, satisfied, problems, policy_exception, policy_exception_reason}, reservations: [...], status_reasons}` |
+
+Money is USD with up to 6 decimals; `null` limit = no limit. `daily_limit_usd` must not exceed
+`monthly_limit_usd`. Thresholds: 1–5 integer percentages (default `[50, 80, 100]`).
+
+Execution profiles add `max_cost_usd?` (0–10000), `max_tokens?` (1–100,000,000) and, for `custom` only,
+`cost_kind?`. A job's `limits.max_cost_usd` is the lower of the agent and execution profile values;
+`limits.max_tokens` comes from the execution profile.
+
+Errors: `POST /v1/jobs/{jobId}/submit` → `409 hard_cost_limit_unsupported` (details list each reason) when the
+project or account requires a hard cost limit and the job cannot satisfy it, unless the project has an audited
+`cost_limit_exception`. Dispatch / dispatch preview / claim add the same reasons and exhausted-budget reasons
+(`409 not_dispatchable` on dispatch).
+
+Data (`ACCT#<a>#BUDGET`): `SETTINGS`, `PROJPOLICY#<project_id>`, `AGENTLIMIT#<agent_profile_id>`,
+`CTR#D#<YYYY-MM-DD>#<scope>#<owner_id>`, `CTR#M#<YYYY-MM>#<scope>#<owner_id>`, `RES#<job_id>#<attempt:04d>`,
+`EVT#<ulid>` (TTL 90 days), `GUARD#<counter sk>#<threshold>`. No new index.

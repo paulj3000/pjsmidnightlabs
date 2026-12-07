@@ -8,6 +8,7 @@ import type { AuthService } from '../auth/types';
 import { AppRoutes } from '../App';
 import type { PmlApi } from '../services/api';
 import { fakeQaApi } from './qaFixtures';
+import { fakeBudgetsApi } from './budgetsFixtures';
 import { fakeOrchestratorApi } from './orchestratorFixtures';
 import { fakeIntegrationsApi, fakeWorkApi } from './workFixtures';
 import type { Account, Agent, DashboardSummary, Message } from '../types/api';
@@ -148,6 +149,7 @@ export function fakeApi(overrides: Partial<PmlApi> = {}): PmlApi {
     work: fakeWorkApi(),
     integrations: fakeIntegrationsApi(),
     orchestrator: fakeOrchestratorApi(),
+    budgets: fakeBudgetsApi(),
     getAccount: vi.fn().mockResolvedValue(sampleAccount()),
     updateAccount: notImplemented(),
     getDashboard: vi.fn().mockResolvedValue(sampleDashboard()),

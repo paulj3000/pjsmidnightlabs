@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router';
 import { ConfirmDialog } from '../../../components/orchestrator/ConfirmDialog';
 import { ExecutionBanners } from '../../../components/orchestrator/ExecutionBanners';
 import { ExecutionLog } from '../../../components/orchestrator/ExecutionLog';
+import { JobBudgetPanel } from '../../../components/orchestrator/JobBudgetPanel';
 import { AgentReportedBadge, JobStatusBadge } from '../../../components/orchestrator/OrchestratorBadges';
 import {
   ACTIVE_STATUSES,
@@ -90,6 +91,7 @@ export default function JobDetail() {
           <Summary job={job} />
           <LinkedTask job={job} />
           <UsageSection result={job.result} />
+          <JobBudgetPanel jobId={job.job_id} refreshKey={`${job.status}:${job.attempt}`} />
         </div>
       </div>
       <ExecutionLog

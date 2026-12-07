@@ -48,6 +48,7 @@ from .common import (
     AGENT_ROLES,
     BRANCH_STRATEGIES,
     COMMAND_TEMPLATES,
+    COST_KINDS,
     ENV_DENYLIST,
     ENV_NAME_RE,
     MAX_LOG_BYTES_PER_ATTEMPT,
@@ -89,6 +90,9 @@ EXEC_FIELDS = {
     "max_duration_seconds",
     "max_output_bytes",
     "acknowledge_unverified",
+    "max_cost_usd",  # v0.5.1 budgets (additive)
+    "max_tokens",
+    "cost_kind",
     "expected_version",
 }
 AGENT_FIELDS = {
@@ -234,6 +238,9 @@ def public_execution_profile(item: dict[str, Any]) -> dict[str, Any]:
         "max_duration_seconds": int(item.get("max_duration_seconds", DEFAULT_DURATION_SECONDS)),
         "max_output_bytes": int(item.get("max_output_bytes", DEFAULT_OUTPUT_BYTES)),
         "acknowledge_unverified": bool(item.get("acknowledge_unverified", False)),
+        "max_cost_usd": plain(item.get("max_cost_usd")),
+        "max_tokens": plain(item.get("max_tokens")),
+        "cost_kind": item.get("cost_kind"),
         "unverified": item.get("provider") in UNVERIFIED_PROVIDERS,
         "simulated": item.get("provider") == "simulated",
         "version": int(item.get("version", 1)),
@@ -273,6 +280,7 @@ def validate_execution_profile(payload: Any, current: dict[str, Any] | None = No
     if creating or "max_output_bytes" in payload:
         value = integer(payload, "max_output_bytes", issues, minimum=1024, maximum=MAX_LOG_BYTES_PER_ATTEMPT)
         out["max_output_bytes"] = value or DEFAULT_OUTPUT_BYTES
+    _budget_fields(payload, provider, out, issues)
     ack = boolean(payload, "acknowledge_unverified", issues)
     if ack is not None:
         out["acknowledge_unverified"] = ack
@@ -286,6 +294,35 @@ def validate_execution_profile(payload: Any, current: dict[str, Any] | None = No
         out["expected_version"] = expected_version(payload, issues)
     issues.raise_if_any()
     return out
+
+
+def _budget_fields(payload: dict, provider: str | None, out: dict[str, Any], issues: Issues) -> None:
+    """v0.5.1 budgets: per-job ``max_cost_usd`` / ``max_tokens`` and, for ``custom`` only, the cost kind the
+    local command reports (``unknown`` when not configured). See docs/orchestrator/budgets.md."""
+    if "max_cost_usd" in payload:
+        value = payload.get("max_cost_usd")
+        if value is None:
+            out["max_cost_usd"] = None
+        elif isinstance(value, bool) or not isinstance(value, int | float) or not 0 < value <= 10000:
+            issues.add("max_cost_usd", "must be null or a number between 0 and 10000")
+        else:
+            out["max_cost_usd"] = Decimal(str(round(float(value), 2)))
+    if "max_tokens" in payload:
+        value = payload.get("max_tokens")
+        if value is None:
+            out["max_tokens"] = None
+        elif isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 100_000_000:
+            issues.add("max_tokens", "must be null or an integer between 1 and 100000000")
+        else:
+            out["max_tokens"] = value
+    if "cost_kind" in payload:
+        value = payload.get("cost_kind")
+        if value is not None and value not in COST_KINDS:
+            issues.add("cost_kind", "must be null or one of: " + ", ".join(COST_KINDS))
+        elif value is not None and provider != "custom":
+            issues.add("cost_kind", "can only be configured for the custom provider")
+        else:
+            out["cost_kind"] = value
 
 
 def get_execution_profile(account_id: str, profile_id: str, *, consistent: bool = False) -> dict[str, Any]:

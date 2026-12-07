@@ -244,6 +244,10 @@ export interface ExecutionProfile {
   max_duration_seconds: number;
   max_output_bytes: number;
   acknowledge_unverified?: boolean;
+  /** v0.5.1 budgets (docs/orchestrator/budgets.md). */
+  max_cost_usd?: number | null;
+  max_tokens?: number | null;
+  cost_kind?: 'provider_reported' | 'estimated' | 'subscription' | 'unknown' | null;
   version: number;
 }
 

@@ -26,7 +26,7 @@ from qa.settings import plain
 from shared import db
 from shared.errors import conflict, not_found
 
-from . import bridge, eligibility, jobs, jobstore, keys, profiles
+from . import bridge, budgets, eligibility, jobs, jobstore, keys, profiles
 from .clock import after, now_iso
 from .common import HOST_OUTCOMES, LEASED_STATUSES, check_id
 from .jobstore import SLOT_AGENT, SLOT_HOST, Update
@@ -90,6 +90,7 @@ def job_reasons(
         *eligibility.agent_reasons(agent, cache[exec_key], job),
         *eligibility.approval_reasons(job, needs),
         *eligibility.host_reasons(host, job, agent, status=host_status),
+        *budgets.job_reasons(account_id, job, cache),  # v0.5.1 budgets
     ]
 
 
@@ -115,7 +116,7 @@ def assignment(job: dict[str, Any], lease_seconds: int) -> dict[str, Any]:
         "prompt": job["prompt"],
         "prompt_hash": job["prompt_hash"],
         "acceptance_criteria": list(job.get("acceptance_criteria") or []),
-        "limits": plain(dict(job.get("limits") or {})),
+        "limits": budgets.assignment_limits(job["account_id"], job),  # v0.5.1: contract §limits
         "env_allowlist": list(job.get("env_allowlist") or []),
     }
 
@@ -183,12 +184,17 @@ def try_claim(
             )
         ),
     ]
+    budget_start = len(items)
+    items.extend(budgets.claim_items(account_id, job, attempt))  # v0.5.1: atomic budget reservation
     try:
         db.dynamodb_client().transact_write_items(TransactItems=items)
     except ClientError as exc:
         if exc.response.get("Error", {}).get("Code") != "TransactionCanceledException":
             raise
         codes = jobstore.cancellation_codes(exc)
+        if budgets.claim_failed(codes, budget_start) and "ConditionalCheckFailed" not in codes[:budget_start]:
+            budgets.refused_claim(account_id, job)
+            return "budget_exhausted", None
         if len(codes) > 1 and codes[1] == "ConditionalCheckFailed" and codes[0] != "ConditionalCheckFailed":
             return "host_full", None
         if len(codes) > 2 and codes[2] == "ConditionalCheckFailed" and codes[0] != "ConditionalCheckFailed":
@@ -281,9 +287,10 @@ def renew_lease(account_id: str, host_id: str, job_id: str, payload: Any) -> dic
     payload = body_object(payload)
     issues = Issues()
     for key in payload:
-        if key not in ("lease_id", "fence", "status", "stage"):
+        if key not in ("lease_id", "fence", "status", "stage", "usage"):
             issues.add(str(key)[:64], "unknown field")
     lease_id, fence, _ = _lease_fields(payload, issues)
+    usage = budgets.parse_usage(payload.get("usage"), issues, renewal=True)
     requested = choice(payload, "status", ("starting", "running"), issues)
     stage = payload.get("stage")
     if stage is not None and (not isinstance(stage, str) or len(stage) > 64):
@@ -304,6 +311,10 @@ def renew_lease(account_id: str, host_id: str, job_id: str, payload: Any) -> dic
     cancel = bool(job.get("cancel_requested")) or current == "cancelling" or bool(kill)
     if kill and to_status != "cancelling":
         to_status = "cancelling"
+    # v0.5.1 budgets: running usage, job cost/token limits, shared budgets and the server-side time limit.
+    budget_reason = budgets.on_lease_renewal(account_id, {**job, "status": to_status}, usage, stopping=cancel)
+    if budget_reason:
+        cancel, to_status = True, "cancelling"
     expires = after(int(settings.get("lease_seconds", 300)))
     at = now_iso()
     upd = Update(account_id, job, check_status=False)
@@ -334,9 +345,13 @@ def renew_lease(account_id: str, host_id: str, job_id: str, payload: Any) -> dic
         )
     if cancel:
         upd.set(cancel_requested=True)
+    if budget_reason:
+        upd.set(cancel_reason=budget_reason, cancel_requested_at=at)
     try:
         if to_status != current:
             reason = ("stopped: " + "; ".join(kill)) if to_status == "cancelling" and kill else None
+            if budget_reason:
+                reason = f"stopped: {budget_reason.replace('_', ' ')}"
             jobs.transition(account_id, job, to_status, f"host:{host_id}", reason=reason, update=upd, extra=extra)
         else:
             if extra:
@@ -347,7 +362,22 @@ def renew_lease(account_id: str, host_id: str, job_id: str, payload: Any) -> dic
         if getattr(exc, "status", None) == 409:
             raise stale_lease() from exc
         raise
-    return {"lease_expires_at": expires, "cancel_requested": cancel, "status": to_status}
+    cancel_reason = budget_reason or job.get("cancel_reason") or _cancel_reason(settings, kill, cancel)
+    return {
+        "lease_expires_at": expires,
+        "cancel_requested": cancel,
+        "status": to_status,
+        "cancel": cancel,  # v0.5.1 contract: the host must stop the job and complete it as cancelled
+        "cancel_reason": cancel_reason if cancel else None,
+    }
+
+
+def _cancel_reason(settings: dict[str, Any], kill: list[str], cancel: bool) -> str | None:
+    if not cancel:
+        return None
+    if settings.get("emergency_stop"):
+        return "emergency_stop"
+    return "execution_stopped" if kill else "cancel_requested"
 
 
 # ---------------------------------------------------------------- completion
@@ -398,36 +428,6 @@ def _links(payload: dict, issues: Issues) -> tuple[list[dict], list[dict]]:
                     break
                 prs.append({"repository": repo, "number": number})
     return commits, prs
-
-
-def _usage(value: Any, issues: Issues) -> dict[str, Any] | None:
-    if value is None:
-        return None
-    if not isinstance(value, dict) or set(value) - {"provider_reported", "estimated"}:
-        issues.add("usage", "must be {provider_reported?, estimated?}")
-        return None
-    out: dict[str, Any] = {}
-    for kind, numbers in value.items():
-        if numbers is None:
-            continue
-        if not isinstance(numbers, dict) or len(numbers) > 20:
-            issues.add(f"usage.{kind}", "must be an object of at most 20 numbers")
-            return None
-        clean: dict[str, Any] = {}
-        for name, number in numbers.items():
-            if (
-                not isinstance(name, str)
-                or not name.replace("_", "").isalnum()
-                or len(name) > 64
-                or isinstance(number, bool)
-                or not isinstance(number, int | float)
-                or number < 0
-            ):
-                issues.add(f"usage.{kind}", "keys must be simple names and values non-negative numbers")
-                return None
-            clean[name] = number
-        out[kind] = clean
-    return out
 
 
 def _small_object(value: Any, name: str, issues: Issues, limit: int = 2048) -> dict | None:
@@ -483,7 +483,7 @@ def _complete_payload(payload: Any) -> dict[str, Any]:
 
     if branch is not None and (not isinstance(branch, str) or not BRANCH_RE.match(branch)):
         issues.add("branch", "must be a valid branch name")
-    usage = _usage(payload.get("usage"), issues)
+    usage = budgets.parse_usage(payload.get("usage"), issues)  # v0.5.1: + cost_kind, elapsed_seconds
     side = payload.get("side_effects_possible", False)
     if not isinstance(side, bool):
         issues.add("side_effects_possible", "must be true or false")

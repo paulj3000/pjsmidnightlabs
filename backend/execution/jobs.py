@@ -35,7 +35,7 @@ from shared.pagination import decode_offset_cursor, encode_cursor, parse_limit
 from shared.responses import ok
 from shared.timeutil import iso, parse_iso
 
-from . import bridge, jobstore, keys, profiles, prompts
+from . import bridge, budgets, jobstore, keys, profiles, prompts
 from .clock import now, now_iso
 from .common import (
     JOB_STATUSES,
@@ -182,6 +182,7 @@ def after_transition(
         )
     except Exception as exc:
         log(logger, logging.WARNING, "job activity not recorded", job_id=job.get("job_id"), error=type(exc).__name__)
+    budgets.on_transition(account_id, job, from_status, to_status)  # v0.5.1: reserve events / settle (fail-safe)
     kind = NOTIFY.get(to_status)
     if reason and reason.startswith("lease expired") and to_status in ("queued", "failed"):
         kind = ("agent.heartbeat_lost", "warning")
@@ -359,8 +360,7 @@ def create_job(account_id: str, project_id: str, task_id: str, payload: Any, act
         ),
         "max_output_bytes": int(execution.get("max_output_bytes", profiles.DEFAULT_OUTPUT_BYTES)),
     }
-    if agent.get("max_cost_usd") is not None:
-        limits["max_cost_usd"] = agent["max_cost_usd"]
+    limits.update(budgets.job_limit_fields(agent, execution))  # v0.5.1: max_cost_usd / max_tokens
     env = sorted(set(execution.get("env_allowlist") or []) | set(agent.get("env_refs") or []))
     job_id = new_id("job")
     at = now_iso()
@@ -515,6 +515,7 @@ def submit_job(account_id: str, job_id: str, actor: str) -> dict[str, Any]:
     if job.get("status") != "draft":
         raise _invalid(job.get("status"), "submitted")
     settings, policy, agent = _policy_bundle(account_id, job)
+    budgets.check_submit(account_id, job)  # v0.5.1: 409 when a required hard cost limit cannot be enforced
     needs = requires_approval(settings, policy, agent)
     upd = Update(account_id, job).set(submitted_at=now_iso(), requires_approval=needs)
     if needs:
