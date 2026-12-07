@@ -88,7 +88,7 @@ def usage_items(account_id: str) -> list[dict]:
 def test_health_is_data_free_and_versioned(aws, no_provider_calls):
     resp, data = call("GET /v1/ai/health", sub=None)
     assert resp["statusCode"] == 200
-    assert data == {"success": True, "data": {"status": "ok", "service": "ai", "api_version": "v1", "release": "0.5.2"}}
+    assert data == {"success": True, "data": {"status": "ok", "service": "ai", "api_version": "v1", "release": "0.6.0"}}
     assert no_provider_calls == []
 
 
@@ -116,7 +116,13 @@ def test_status_rechecks_claims(aws, overrides, code):
 
 
 def test_unknown_route_is_404_in_standard_envelope(aws):
-    for key in ("GET /v1/ai/providers", "POST /v1/ai/status", "GET /v1/ai/{proxy+}", "ANY /{proxy+}"):
+    for key in (
+        "GET /v1/ai/secrets",
+        "POST /v1/ai/status",
+        "PATCH /v1/ai/settings",
+        "GET /v1/ai/{proxy+}",
+        "ANY /{proxy+}",
+    ):
         resp, data = call(key)
         assert resp["statusCode"] == 404, key
         assert data == {
@@ -132,9 +138,35 @@ def test_missing_route_key_is_404(aws):
 
 
 def test_route_table_is_explicit(aws):
-    assert set(ai_handler.ROUTES) == {"GET /v1/ai/health", "GET /v1/ai/status"}
-    assert all("{" not in key and "ANY" not in key for key in ai_handler.ROUTES)
-    assert ai_handler.ROUTES["GET /v1/ai/status"].authenticated is True
+    assert set(ai_handler.ROUTES) == {
+        "GET /v1/ai/health",
+        "GET /v1/ai/status",
+        "GET /v1/ai/settings",
+        "PUT /v1/ai/settings",
+        "GET /v1/ai/providers",
+        "GET /v1/ai/providers/{provider}/credentials",
+        "PUT /v1/ai/providers/{provider}/credentials",
+        "DELETE /v1/ai/providers/{provider}/credentials",
+        "POST /v1/ai/providers/{provider}/test",
+        "GET /v1/ai/routes",
+        "PUT /v1/ai/routes",
+        "GET /v1/ai/budgets",
+        "PUT /v1/ai/budgets",
+        "GET /v1/ai/usage",
+        "GET /v1/ai/features",
+        "POST /v1/ai/runs",
+        "GET /v1/ai/runs",
+        "GET /v1/ai/runs/{runId}",
+        "GET /v1/ai/runs/{runId}/body",
+        "GET /v1/ai/projects/{projectId}/knowledge",
+        "POST /v1/ai/projects/{projectId}/knowledge",
+        "GET /v1/ai/projects/{projectId}/knowledge/{docId}",
+        "PUT /v1/ai/projects/{projectId}/knowledge/{docId}",
+        "DELETE /v1/ai/projects/{projectId}/knowledge/{docId}",
+    }
+    assert all("ANY" not in key and "proxy+" not in key for key in ai_handler.ROUTES)
+    assert ai_handler.ROUTES["GET /v1/ai/health"].authenticated is False
+    assert all(route.authenticated for key, route in ai_handler.ROUTES.items() if key != "GET /v1/ai/health")
 
 
 def test_status_defaults_disabled_and_not_configured(aws, monkeypatch, no_provider_calls):
@@ -149,7 +181,8 @@ def test_status_defaults_disabled_and_not_configured(aws, monkeypatch, no_provid
     assert status["providers"] == [] and status["provider_status"] == "not_configured"
     assert status["bedrock_enabled"] is False and status["queue_configured"] is False
     assert status["limits"]["paid_calls"] == "disabled" and "budget" in status["limits"]["budget_boundary"]
-    assert status["usage"] == {"refused_requests": 0, "cost_usd": 0}
+    assert status["usage"] == {"refused_requests": 0, "cost_usd": 0, "cost_kind": "estimated"}
+    assert status["account_enabled"] is False and status["mode"] == "advisory"
     assert no_provider_calls == []
 
 
@@ -279,13 +312,13 @@ def test_worker_refuses_when_disabled_and_acks(aws, monkeypatch, no_provider_cal
     assert no_provider_calls == []
 
 
-def test_worker_refuses_with_no_provider_when_enabled(aws, monkeypatch, no_provider_calls):
+def test_worker_refuses_unsupported_kind_when_enabled(aws, monkeypatch, no_provider_calls):
     monkeypatch.setenv("PML_AI_ENABLED", "true")
     monkeypatch.setenv("PML_AI_BEDROCK_ENABLED", "true")
     account = make_account("user-a")
     assert ai_worker.handler(sqs_event([record(envelope(account["account_id"]))]), None) == {"batchItemFailures": []}
     (item,) = usage_items(account["account_id"])
-    assert item["reason"] == "no_provider"
+    assert item["reason"] == "unsupported_kind"
     assert no_provider_calls == []
 
 

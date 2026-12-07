@@ -168,9 +168,17 @@ set on every simulated run, usage record and API response; the UI must show the 
 | `ai_request_too_expensive` | 409 | The conservative estimate exceeds the per-request maximum. |
 | `ai_price_unknown` | 409 | Paid model without a configured price: hard limits cannot be enforced, so the call is refused. |
 | `ai_concurrency_limit` | 429 | The account already has the maximum number of queued/running runs. |
-| `ai_output_invalid` | run error | The output failed schema/evidence validation after one repair attempt. |
+| `ai_scheduled_disabled` | 409 | `trigger="scheduled"` while the account or the feature does not allow scheduled runs. |
+| `ai_queue_unavailable` | 503 | The AI queue refused the message; the run is closed as failed (nothing executes). |
+| `ai_output_invalid` | run error (502) | The output failed schema/evidence validation after one repair attempt. |
 | `ai_provider_error` | run error | The provider failed (after bounded retries and allowed fallbacks). |
 | `ai_context_unavailable` | run error | A `required=True` context need could not be loaded. |
+| `ai_credentials_missing` | run error | The provider's credential was revoked after the run was queued. |
+| `ai_provider_not_allowed` | run error | Provider test of a provider the account has not allowed. |
+| `ai_timeout` | run error | The worker deadline left no time for another provider call (its reservation is released). |
+| `ai_call_limit` | run error | More than 4 provider calls in one run (retries, repair and fallbacks included). |
+| `ai_expired` | run error | The run stayed queued for 30 minutes (lost message); closed without executing. |
+| `ai_internal_error` | run error | Unexpected engine error; open reservations are settled or released, the run closed. |
 | `ai_interrupted` | run error | A worker stopped mid-run; the reservation is settled conservatively and the run is **not** retried automatically (no duplicate paid calls). |
 
 ## 3. Context (`ContextNeed`)
@@ -187,8 +195,10 @@ set on every simulated run, usage record and API response; the UI must show the 
 for `defects`). Every item becomes a **context item** with a stable `ref` (`task:tsk_…`, `requirement:req_…`,
 `defect:def_…`, `doc:kdoc_…`, `project:prj_…`, `snapshot:<kind>` for single-object snapshots). Refs are what
 `evidence_refs` must cite. All items are redacted again (secret masking) and wrapped as untrusted data. When the
-estimated size exceeds `max_context_tokens`, items are dropped from the end of the lowest-priority need first and the
-provenance records `truncated: true`; the prompt tells the model the data is partial.
+estimated size exceeds `max_context_tokens`, items are dropped from the end of the **last-listed** need first (list
+needs in priority order) and the provenance records `truncated: true`; the prompt tells the model the data is partial.
+A `context_builder` receives the authenticated account only (`ContextRequest.account_id`) and must not read other
+accounts; its items are redacted, at most 200 are kept and their refs must match `^[a-z_]+:[A-Za-z0-9_.:>-]{1,160}$`.
 
 ## 4. Output schemas (strict subset)
 
@@ -202,8 +212,10 @@ Write schemas that every provider can enforce natively (the Bedrock subset, whic
   providers that reject them and enforces them itself during validation.
 
 `register_feature` rejects a schema outside the subset. Validation (`ai_engine.schema.validate`) runs on every
-structured response; a failure triggers exactly **one** repair call (the errors are sent back, the data blocks are not
-re-sent), then a typed `ai_output_invalid` failure. Unvalidated content is never stored as `output`.
+structured response; a failure triggers exactly **one** repair call (the original messages, data blocks included and
+still delimited, plus the previous reply and the validation errors as paths and messages), then a typed
+`ai_output_invalid` failure. The repair call is a separate budget reservation. Unvalidated content is never stored as
+`output`.
 
 ## 5. What the engine guarantees to a feature (and what it never does)
 
@@ -239,10 +251,10 @@ def test_status(aws):
 
 * `SimulationInput` gives the feature its validated `input`, the context `refs` and a deterministic `seed`; return a
   schema-valid dict that cites only those refs.
-* Failure injection for tests: `ai_engine.testing.simulate(mode=...)` with `invalid_once`, `invalid_always`,
-  `provider_error`, `rate_limited`, `markup`, `injection_echo`.
-* Evaluation cases go in `backend/ai_engine/evals/cases/*.json` (see `docs/ai/evaluation.md`); CI runs them against
-  the simulated provider only.
+* Failure injection for tests: `with ai_engine.testing.simulate(mode):` with `invalid_once`, `invalid_always`,
+  `provider_error`, `rate_limited`, `tool_call`, `no_usage`.
+* Evaluation datasets go in `backend/ai_engine/evals/datasets/*.json` (see `docs/ai/evaluation.md`); CI runs them
+  against the simulated provider only.
 
 ## 7. Versioning and change control
 

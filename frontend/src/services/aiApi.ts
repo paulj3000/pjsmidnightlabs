@@ -1,4 +1,8 @@
-/** v0.5.2 AI API client: a separate base URL, the same Cognito session as the core API. */
+/**
+ * AI API client: a separate base URL, the same Cognito session as the core API. v0.6 adds engine routes under
+ * /v1/ai/* (settings, providers, budgets, runs, knowledge; see docs/api/openapi.yaml, tag AI); feature modules add
+ * typed calls here as they ship UI.
+ */
 import type { AiStatus } from '../types/ai';
 import { ApiError, type ApiClient } from './apiClient';
 
