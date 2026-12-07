@@ -22,6 +22,7 @@ from activity.service import list_audit, query_activity
 from api_keys.service import create_key, list_keys, revoke_key, rotate_key
 from correlation import service as correlation
 from dashboard import queries
+from execution.routes import V5_ROUTES
 from github import client as gh
 from github import service as github
 from integrations.routes import INTEGRATION_ROUTES
@@ -371,8 +372,8 @@ for _qa_key, _qa_fn in QA_ROUTES.items():
     if _qa_key in ROUTES:
         raise RuntimeError(f"QA route {_qa_key} collides with a dashboard route")
     ROUTES[_qa_key] = _qa_fn
-# v0.4: Task Manager and integration engine routes (see work/routes.py, integrations/routes.py).
-for _v4_key, _v4_fn in (*WORK_ROUTES.items(), *INTEGRATION_ROUTES.items()):
+# v0.4/v0.5: Task Manager, integration engine and remote orchestration routes.
+for _v4_key, _v4_fn in (*WORK_ROUTES.items(), *INTEGRATION_ROUTES.items(), *V5_ROUTES.items()):
     if _v4_key in ROUTES:
         raise RuntimeError(f"v0.4 route {_v4_key} collides with an existing dashboard route")
     ROUTES[_v4_key] = _v4_fn

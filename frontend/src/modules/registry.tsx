@@ -100,7 +100,80 @@ export const MODULES: AppModule[] = [
     group: 'primary',
     routes: [
       { path: 'agents', element: page(() => import('../pages/app/Agents')) },
+      { path: 'agents/profiles', element: page(() => import('../pages/app/agents/AgentProfiles')) },
+      {
+        path: 'agents/profiles/:agentProfileId',
+        element: page(() => import('../pages/app/agents/AgentProfileDetail')),
+      },
+      {
+        path: 'agents/execution-profiles',
+        element: page(() => import('../pages/app/agents/ExecutionProfiles')),
+      },
+      {
+        path: 'agents/execution-profiles/:executionProfileId',
+        element: page(() => import('../pages/app/agents/ExecutionProfileDetail')),
+      },
       { path: 'agents/:agentId', element: page(() => import('../pages/app/AgentDetail')) },
+    ],
+  },
+  {
+    id: 'infrastructure',
+    label: 'Infrastructure',
+    to: '/infrastructure',
+    icon: '▤',
+    group: 'primary',
+    routes: [
+      {
+        path: 'infrastructure',
+        element: page(() => import('../pages/app/infrastructure/InfrastructureOverview')),
+      },
+      {
+        path: 'infrastructure/enroll',
+        element: page(() => import('../pages/app/infrastructure/EnrollHost')),
+      },
+      {
+        path: 'infrastructure/settings',
+        element: page(() => import('../pages/app/infrastructure/ExecutionSettings')),
+      },
+      {
+        path: 'infrastructure/hosts/:hostId',
+        element: page(() => import('../pages/app/infrastructure/HostDetail')),
+      },
+    ],
+  },
+  {
+    id: 'orchestrator',
+    label: 'Orchestrator',
+    to: '/orchestrator',
+    icon: '⟳',
+    group: 'primary',
+    routes: [
+      {
+        path: 'orchestrator',
+        element: page(() => import('../pages/app/orchestrator/OrchestratorDashboard')),
+      },
+      { path: 'orchestrator/jobs/new', element: page(() => import('../pages/app/orchestrator/NewJob')) },
+      {
+        path: 'orchestrator/jobs/:jobId',
+        element: page(() => import('../pages/app/orchestrator/JobDetail')),
+      },
+      {
+        path: 'orchestrator/prompts',
+        element: page(() => import('../pages/app/orchestrator/PromptTemplates')),
+      },
+      {
+        path: 'orchestrator/prompts/:templateId',
+        element: page(() => import('../pages/app/orchestrator/PromptTemplateDetail')),
+      },
+      { path: 'orchestrator/rules', element: page(() => import('../pages/app/orchestrator/Rules')) },
+      {
+        path: 'orchestrator/rules/:ruleId',
+        element: page(() => import('../pages/app/orchestrator/RuleDetail')),
+      },
+      {
+        path: 'orchestrator/recommendations',
+        element: page(() => import('../pages/app/orchestrator/Recommendations')),
+      },
     ],
   },
   {
