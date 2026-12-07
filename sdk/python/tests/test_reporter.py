@@ -46,6 +46,36 @@ def test_status_without_data(server):
     assert server.requests[0]["body"] == {"agent": "LAI-15", "message": "Idle", "status": "idle"}
 
 
+def test_report_with_context(server):
+    git = {"repository": "demo-org/web", "branch": "feature/login", "pull_request": 1}
+    assert fast(server).report(
+        "Web-1", "Implementing login", status="working", context={"assignment": "WEB-12", "git": git, "host": None}
+    )
+    assert server.requests[0]["body"] == {
+        "agent": "Web-1",
+        "message": "Implementing login",
+        "status": "working",
+        "assignment": "WEB-12",
+        "git": git,
+    }
+
+
+def test_unknown_context_field_is_permanent(server):
+    result = fast(server).report("Web-1", "m", context={"account_id": "acct_x"})
+    assert not result.ok and result.permanent and "account_id" in (result.error or "")
+    assert server.requests == []
+
+
+def test_heartbeat(server):
+    assert fast(server).heartbeat("Web-1", status="working", context={"session_id": "s-1"})
+    assert server.requests[0]["body"] == {
+        "agent": "Web-1",
+        "event": "heartbeat",
+        "status": "working",
+        "session_id": "s-1",
+    }
+
+
 def test_invalid_status_is_permanent(server):
     r = fast(server)
     assert r.report("a", "m", status="").permanent

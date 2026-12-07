@@ -298,7 +298,7 @@ describe('Agent detail', () => {
     expect(screen.getAllByText(/Offline/).length).toBeGreaterThan(0);
     expect(screen.getByText(/Reported: working/)).toBeInTheDocument();
     const warnings = screen.getAllByTestId('warning');
-    expect(warnings.some((w) => w.getAttribute('data-code') === 'branch_not_found')).toBe(true);
+    expect(warnings.some((w) => w.getAttribute('data-code') === 'insufficient_information')).toBe(true);
     expect(screen.getByRole('heading', { name: 'GitHub' })).toBeInTheDocument();
     expect(screen.getAllByText(/Add jump physics/).length).toBeGreaterThan(0);
   });

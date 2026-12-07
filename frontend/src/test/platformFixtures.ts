@@ -321,7 +321,7 @@ export const sampleAgentCorrelation = (overrides: Partial<AgentCorrelation> = {}
     },
     warnings: [
       {
-        code: 'branch_not_found',
+        code: 'insufficient_information',
         severity: 'warning',
         message: 'Branch feature/jump was not found in demo-org/web.',
         agent_id: AGENT_ID,

@@ -17,6 +17,23 @@ Branch: `claude/pml-v2-platform-vhwdic` (mirrored to `feature/pml-v2-platform`).
 | 10 | Tailwind CSS v4 styling | Done | (this commit) |
 | 11 | **First Amplify build + live verification** | **Pending (owner pushes / checks the build)** | — |
 
+## v0.2 — project management and GitHub integration
+
+Branch: `feature/v0.2-project-github-management`.
+
+| # | Phase | Status |
+| --- | --- | --- |
+| 1 | Platform single table, activity and audit log | Done |
+| 2 | Enhanced agent manager (heartbeats, context, status vs connectivity, executions) | Done |
+| 3 | Project manager (CRUD, archive, links, settings, metadata) | Done |
+| 4 | GitHub manager (App auth, connect flow, sync, webhooks, DLQ, reconcile, revocation) | Done |
+| 5 | Correlation, warnings, overview | Done |
+| 6 | Infrastructure (additive resources, IAM, alarms, retention, settings) + CDK tests | Done |
+| 7 | React modules (navigation, projects, GitHub, activity, agent correlation, settings) + Vitest | Done |
+| 8 | Local fake GitHub, Playwright end-to-end, SDK `context`/`heartbeat` | Done |
+| 9 | Documentation, ADRs, CHANGELOG | Done |
+| 10 | **Live AWS deployment check, real GitHub App registration and owner QA** | **Pending (owner)** |
+
 ## Deferred / out of scope
-Billing, Stripe, Trello/GitHub sync, AI features, remote commands, WebSockets, OpenSearch, MFA, SES setup, custom
+Billing, Stripe, Trello, GitHub write actions (autonomous merges/deploys), full QA platform, AI project management, AI features, remote commands, WebSockets, OpenSearch, MFA, SES setup, custom
 domains, WAF. See the final report for recommended next steps.

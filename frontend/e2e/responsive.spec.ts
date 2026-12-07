@@ -29,7 +29,7 @@ test('v0.2 modules are reachable and usable on mobile', async ({ page }) => {
       .click();
     await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
     // No horizontal page overflow at phone width.
-    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    const overflow = await page.evaluate<number>('document.documentElement.scrollWidth - window.innerWidth');
     expect(overflow).toBeLessThanOrEqual(1);
   }
 });

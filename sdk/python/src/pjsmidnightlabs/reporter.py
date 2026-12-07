@@ -39,6 +39,7 @@ PERMANENT_STATUSES = {400, 401, 403, 404, 405, 413, 415, 422}
 MAX_AGENT_LENGTH = 128
 MAX_MESSAGE_LENGTH = 8192
 MAX_STATUS_LENGTH = 64
+CONTEXT_FIELDS = frozenset({"project_id", "assignment", "session_id", "host", "ai", "git", "execution", "metadata"})
 MAX_BODY_BYTES = 32 * 1024
 USER_AGENT = "pjsmidnightlabs-python/2.0.0"
 
@@ -150,16 +151,39 @@ class Reporter:
         data: dict[str, Any] | None = None,
         *,
         status: str | None = None,
+        context: dict[str, Any] | None = None,
         idempotency_key: str | None = None,
     ) -> ReportResult:
         """Send a report. Never raises unless ``raise_errors=True``.
 
-        ``status`` (e.g. ``"running"``) is sent as a top-level field beside ``data``.
+        ``status`` (e.g. ``"working"``) is sent as a top-level field beside ``data``. ``context`` carries the
+        optional v0.2 fields (``project_id``, ``assignment``, ``session_id``, ``host``, ``ai``, ``git``,
+        ``execution``, ``metadata``), sent as top-level fields; the server validates them.
         """
         try:
-            return self._report(agent, message, data, idempotency_key, status=status)
+            return self._report(agent, message, data, idempotency_key, status=status, context=context)
         except Exception as exc:  # pragma: no cover - last-resort safety net
             logger.warning("Pjs Midnight Labs report failed unexpectedly: %s", type(exc).__name__)
+            if self.raise_errors:
+                raise
+            return ReportResult(ok=False, error="unexpected error")
+
+    def heartbeat(
+        self,
+        agent: str,
+        *,
+        status: str | None = None,
+        context: dict[str, Any] | None = None,
+        message: str | None = None,
+    ) -> ReportResult:
+        """Send a heartbeat: proves the agent is alive without adding a message to its history.
+
+        Send one more often than the account's heartbeat warning threshold (default 5 minutes).
+        """
+        try:
+            return self._report(agent, message, None, None, status=status, context=context, event="heartbeat")
+        except Exception as exc:  # pragma: no cover - last-resort safety net
+            logger.warning("Pjs Midnight Labs heartbeat failed unexpectedly: %s", type(exc).__name__)
             if self.raise_errors:
                 raise
             return ReportResult(ok=False, error="unexpected error")
@@ -238,18 +262,37 @@ class Reporter:
             raise RuntimeError(f"Pjs Midnight Labs report failed: {result.error}")
         return result
 
-    def _build_body(self, agent: Any, message: Any, data: Any, status: Any = None) -> str:
+    def _build_body(
+        self,
+        agent: Any,
+        message: Any,
+        data: Any,
+        status: Any = None,
+        context: Any = None,
+        event: str = "message",
+    ) -> str:
         if not isinstance(agent, str) or not agent.strip():
             raise _PermanentFailure("agent must be a non-empty string")
         if len(agent.strip()) > MAX_AGENT_LENGTH:
             raise _PermanentFailure(f"agent must be at most {MAX_AGENT_LENGTH} characters")
         if not isinstance(message, str) or not message.strip():
             message = str(message) if message is not None and str(message).strip() else None
-            if message is None:
+            if message is None and event != "heartbeat":
                 raise _PermanentFailure("message must be a non-empty string")
-        if len(message) > MAX_MESSAGE_LENGTH:
+        if message is not None and len(message) > MAX_MESSAGE_LENGTH:
             message = message[: MAX_MESSAGE_LENGTH - 1] + "…"
-        payload: dict[str, Any] = {"agent": agent.strip(), "message": message}
+        payload: dict[str, Any] = {"agent": agent.strip()}
+        if message is not None:
+            payload["message"] = message
+        if event != "message":
+            payload["event"] = event
+        if context is not None:
+            if not isinstance(context, dict):
+                raise _PermanentFailure("context must be a dict")
+            unknown = sorted(set(context) - CONTEXT_FIELDS)
+            if unknown:
+                raise _PermanentFailure(f"unknown context fields: {', '.join(map(str, unknown))}")
+            payload.update({k: v for k, v in context.items() if v is not None})
         if status is not None:
             if not isinstance(status, str) or not status.strip():
                 raise _PermanentFailure("status must be a non-empty string")
@@ -277,13 +320,15 @@ class Reporter:
         key: str | None,
         *,
         status: str | None = None,
+        context: dict[str, Any] | None = None,
+        event: str = "message",
     ) -> ReportResult:
         if not self.enabled:
             return ReportResult(ok=False, error="reporting disabled")
         if self._config_error:
             return self._fail(ReportResult(ok=False, error=self._config_error, permanent=True))
         try:
-            body = self._build_body(agent, message, data, status)
+            body = self._build_body(agent, message, data, status, context, event)
         except _PermanentFailure as exc:
             logger.warning("Pjs Midnight Labs report rejected locally: %s", exc)
             return self._fail(ReportResult(ok=False, error=str(exc), permanent=True))
