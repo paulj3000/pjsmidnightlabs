@@ -114,7 +114,8 @@ describe('route protection', () => {
     const auth = await signedInMockAuth();
     const user = userEvent.setup();
     renderApp('/dashboard', { auth, api: fakeApi() });
-    await user.click(await screen.findByRole('button', { name: 'Sign out' }));
+    await user.click(await screen.findByRole('button', { name: 'Open user menu' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Sign out' }));
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/signin'));
     expect(await auth.getAccessToken()).toBeNull();
   });

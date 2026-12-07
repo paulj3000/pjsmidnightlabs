@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router';
 import { useAuth } from '../auth/useAuth';
 import { Brand } from '../components/Brand';
+import { SiteFooter } from '../components/SiteFooter';
+import { UserMenu } from '../components/UserMenu';
 import { MODULES } from '../modules/registry';
 
 const PRIMARY = MODULES.filter((m) => m.group === 'primary');
@@ -41,12 +43,7 @@ export function AppLayout() {
         </button>
         <Brand to="/dashboard" />
         <div className="ml-auto flex min-w-0 items-center gap-3">
-          <span className="text-muted max-w-[220px] truncate max-lg:hidden" title={user?.email}>
-            {user?.email}
-          </span>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void handleSignOut()}>
-            Sign out
-          </button>
+          {user && <UserMenu user={user} onSignOut={() => void handleSignOut()} />}
         </div>
       </header>
       <nav
@@ -108,9 +105,12 @@ export function AppLayout() {
           aria-hidden="true"
         />
       )}
-      <main id="main" className="min-w-0 px-[clamp(1rem,3vw,2rem)] py-6 [grid-area:main]">
-        <Outlet />
-      </main>
+      <div className="flex min-w-0 flex-col [grid-area:main]">
+        <main id="main" className="min-w-0 flex-1 px-[clamp(1rem,3vw,2rem)] py-6">
+          <Outlet />
+        </main>
+        <SiteFooter />
+      </div>
     </div>
   );
 }
