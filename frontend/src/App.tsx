@@ -1,11 +1,13 @@
 import { lazy, Suspense } from 'react';
-import { Route, Routes } from 'react-router';
+import { Navigate, Route, Routes } from 'react-router';
 import { DocsLayout } from './pages/public/docs/DocsLayout';
+import { QA_DOCS } from './pages/public/docs/qaDocs';
 import { RequireAuth } from './auth/RequireAuth';
 import { Loading } from './components/States';
 import { AppLayout } from './layouts/AppLayout';
 import { PublicLayout } from './layouts/PublicLayout';
 import { ApiProvider } from './services/ApiContext';
+import { RealtimeProvider } from './services/RealtimeProvider';
 import type { PmlApi } from './services/api';
 import Home from './pages/public/Home';
 import SignIn from './pages/public/SignIn';
@@ -19,6 +21,12 @@ import { MODULES } from './modules/registry';
 const DocsHome = lazy(() => import('./pages/public/docs/DocsHome'));
 const DocsIntegration = lazy(() => import('./pages/public/docs/Integration'));
 const GitHubIntegration = lazy(() => import('./pages/public/docs/GitHubIntegration'));
+const Notifications = lazy(() => import('./pages/app/Notifications'));
+// Quality Assurance help pages: one lazy chunk per document, all rendered by the generic MarkdownDoc.
+const QA_DOC_PAGES = QA_DOCS.map((doc) => ({
+  path: doc.path,
+  Page: lazy(() => import('./pages/public/docs/QaDocPage').then((m) => m.loadQaDocPage(doc))),
+}));
 
 export function AppRoutes({ api }: { api?: PmlApi }) {
   return (
@@ -35,19 +43,26 @@ export function AppRoutes({ api }: { api?: PmlApi }) {
             <Route index element={<DocsHome />} />
             <Route path="integration" element={<DocsIntegration />} />
             <Route path="github-integration" element={<GitHubIntegration />} />
+            {QA_DOC_PAGES.map(({ path, Page }) => (
+              <Route key={path} path={path} element={<Page />} />
+            ))}
+            <Route path="qa-automated" element={<Navigate to="/docs/qa/automated" replace />} />
           </Route>
         </Route>
         <Route element={<RequireAuth />}>
           <Route
             element={
               <ApiProvider api={api}>
-                <AppLayout />
+                <RealtimeProvider>
+                  <AppLayout />
+                </RealtimeProvider>
               </ApiProvider>
             }
           >
             {MODULES.flatMap((m) =>
               m.routes.map(({ path, element: Page }) => <Route key={path} path={path} element={<Page />} />),
             )}
+            <Route path="notifications" element={<Notifications />} />
           </Route>
         </Route>
         <Route element={<PublicLayout />}>

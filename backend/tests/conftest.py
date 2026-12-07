@@ -78,6 +78,13 @@ def aws(monkeypatch) -> Iterator[dict[str, Any]]:
         monkeypatch.setenv("DLQ_URL", dlq_url)
         monkeypatch.setenv("GITHUB_QUEUE_URL", gh_queue_url)
         monkeypatch.setenv("GITHUB_DLQ_URL", gh_dlq_url)
+        qa_dlq_url = sqs.create_queue(QueueName="pjsmidnightlabs-qa-reports-dlq")["QueueUrl"]
+        qa_queue_url = sqs.create_queue(QueueName="pjsmidnightlabs-qa-reports")["QueueUrl"]
+        monkeypatch.setenv("QA_QUEUE_URL", qa_queue_url)
+        monkeypatch.setenv("QA_DLQ_URL", qa_dlq_url)
+        s3 = boto3.client("s3", region_name="us-west-1")
+        s3.create_bucket(Bucket="pml-test-qa-evidence", CreateBucketConfiguration={"LocationConstraint": "us-west-1"})
+        monkeypatch.setenv("QA_EVIDENCE_BUCKET", "pml-test-qa-evidence")
         create_tables(boto3.client("dynamodb", region_name="us-west-1"), get_settings())
         yield {
             "sqs": sqs,
@@ -85,5 +92,9 @@ def aws(monkeypatch) -> Iterator[dict[str, Any]]:
             "dlq_url": dlq_url,
             "github_queue_url": gh_queue_url,
             "github_dlq_url": gh_dlq_url,
+            "qa_queue_url": qa_queue_url,
+            "qa_dlq_url": qa_dlq_url,
+            "s3": s3,
+            "qa_bucket": "pml-test-qa-evidence",
         }
         db.reset_clients()

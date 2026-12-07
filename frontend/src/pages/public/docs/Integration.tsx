@@ -39,7 +39,7 @@ export default function Integration() {
         <li>
           Send a report with the key in the <code>X-API-Key</code> header.
         </li>
-        <li>Watch your agent appear on the dashboard (it refreshes every 60 seconds).</li>
+        <li>Watch your agent appear on the dashboard (it updates live as reports arrive).</li>
       </ol>
 
       <h2 id="protocol">The reporting API</h2>

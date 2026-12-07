@@ -3,6 +3,8 @@ import { amplifyOutputs, configFromOutputs, type OutputsConfig } from './amplify
 export interface AppConfig {
   apiUrl: string;
   reportApiUrl: string;
+  /** WebSocket URL for live updates (wss://…); empty means polling only. */
+  realtimeUrl: string;
   region: string;
   userPoolId: string;
   userPoolClientId: string;
@@ -26,6 +28,7 @@ export function buildConfig(env: ImportMetaEnv, outputs: OutputsConfig): AppConf
       trimSlash(outputs.reportApiUrl) ||
       trimSlash(env.VITE_REPORT_API_URL) ||
       (apiUrl ? `${apiUrl}/v1/report` : ''),
+    realtimeUrl: trimSlash(outputs.realtimeUrl) || trimSlash(env.VITE_REALTIME_URL),
     region: (outputs.region || env.VITE_AWS_REGION || '').trim(),
     userPoolId: (outputs.userPoolId || env.VITE_COGNITO_USER_POOL_ID || '').trim(),
     userPoolClientId: (outputs.userPoolClientId || env.VITE_COGNITO_USER_POOL_CLIENT_ID || '').trim(),

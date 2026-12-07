@@ -2,6 +2,7 @@ import type {
   ActivityEvent,
   AgentCorrelation,
   GitHubStatus,
+  NotificationList,
   PlatformAgent,
   PlatformOverview,
   Project,
@@ -338,4 +339,26 @@ export const sampleAgentCorrelation = (overrides: Partial<AgentCorrelation> = {}
 export const page = <T>(items: T[], next: string | null = null) => ({
   data: { items },
   pagination: { limit: 25, next_cursor: next },
+});
+
+export const sampleNotifications = (overrides: Partial<NotificationList> = {}): NotificationList => ({
+  items: [
+    {
+      notification_id: 'ntf_000000000000000000000001',
+      code: 'pr_checks_failing',
+      severity: 'error',
+      message: 'Pull request #42 in demo-org/web has failing checks.',
+      repo_id: REPO_ID,
+      pr_number: 42,
+    },
+    {
+      notification_id: 'ntf_000000000000000000000002',
+      code: 'agent_blocked',
+      severity: 'warning',
+      message: 'Builder reported that it is blocked.',
+    },
+  ],
+  count: 2,
+  dismissed_count: 0,
+  ...overrides,
 });

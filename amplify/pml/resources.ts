@@ -3,17 +3,19 @@ import { fileURLToPath } from 'node:url';
 import { CfnOutput, Duration, RemovalPolicy, Stack } from 'aws-cdk-lib';
 import * as apigwv2 from 'aws-cdk-lib/aws-apigatewayv2';
 import { HttpJwtAuthorizer } from 'aws-cdk-lib/aws-apigatewayv2-authorizers';
-import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
+import { HttpLambdaIntegration, WebSocketLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
 import * as cloudwatch from 'aws-cdk-lib/aws-cloudwatch';
 import * as cwActions from 'aws-cdk-lib/aws-cloudwatch-actions';
 import type * as cognito from 'aws-cdk-lib/aws-cognito';
 import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as events from 'aws-cdk-lib/aws-events';
 import * as targets from 'aws-cdk-lib/aws-events-targets';
+import * as iam from 'aws-cdk-lib/aws-iam';
 import * as kms from 'aws-cdk-lib/aws-kms';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import { SqsEventSource } from 'aws-cdk-lib/aws-lambda-event-sources';
 import * as logs from 'aws-cdk-lib/aws-logs';
+import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
 import * as sns from 'aws-cdk-lib/aws-sns';
 import * as subscriptions from 'aws-cdk-lib/aws-sns-subscriptions';
@@ -74,6 +76,79 @@ const DASHBOARD_ROUTES: Array<[apigwv2.HttpMethod, string]> = [
   [apigwv2.HttpMethod.GET, '/v1/github/repositories/{repoId}/{resource}'],
 ];
 
+/**
+ * Dashboard routes added from v0.3 on (notifications, real-time tickets, QA Manager). Same Cognito JWT
+ * authorizer and dashboard function as DASHBOARD_ROUTES, but through one API-scoped Lambda permission
+ * instead of one permission per route, which keeps the dashboard function's resource policy far below
+ * Lambda's 20 KB limit. backend/tests/test_qa_routes.py checks both lists against the handler's routes.
+ */
+const DASHBOARD_ROUTES_V3: Array<[apigwv2.HttpMethod, string]> = [
+  [apigwv2.HttpMethod.GET, '/v1/notifications'],
+  [apigwv2.HttpMethod.POST, '/v1/notifications/{notificationId}/dismiss'],
+  [apigwv2.HttpMethod.POST, '/v1/realtime/ticket'],
+  [apigwv2.HttpMethod.GET, '/v1/qa/overview'],
+  [apigwv2.HttpMethod.GET, '/v1/qa/projects/{projectId}/summary'],
+  [apigwv2.HttpMethod.GET, '/v1/qa/agents/{agentId}'],
+  [apigwv2.HttpMethod.GET, '/v1/qa/projects/{projectId}/settings'],
+  [apigwv2.HttpMethod.PUT, '/v1/qa/projects/{projectId}/settings'],
+  [apigwv2.HttpMethod.GET, '/v1/qa/projects/{projectId}/plans'],
+  [apigwv2.HttpMethod.POST, '/v1/qa/projects/{projectId}/plans'],
+  [apigwv2.HttpMethod.GET, '/v1/qa/projects/{projectId}/plans/{planId}'],
+  [apigwv2.HttpMethod.PATCH, '/v1/qa/projects/{projectId}/plans/{planId}'],
+  [apigwv2.HttpMethod.POST, '/v1/qa/projects/{projectId}/plans/{planId}/archive'],
+  [apigwv2.HttpMethod.POST, '/v1/qa/projects/{projectId}/plans/{planId}/duplicate'],
+  [apigwv2.HttpMethod.PUT, '/v1/qa/projects/{projectId}/plans/{planId}/cases'],
+  [apigwv2.HttpMethod.GET, '/v1/qa/projects/{projectId}/cases'],
+  [apigwv2.HttpMethod.POST, '/v1/qa/projects/{projectId}/cases'],
+  [apigwv2.HttpMethod.POST, '/v1/qa/projects/{projectId}/cases/import'],
+  [apigwv2.HttpMethod.GET, '/v1/qa/projects/{projectId}/cases/export'],
+  [apigwv2.HttpMethod.GET, '/v1/qa/projects/{projectId}/cases/{caseId}'],
+  [apigwv2.HttpMethod.PATCH, '/v1/qa/projects/{projectId}/cases/{caseId}'],
+  [apigwv2.HttpMethod.POST, '/v1/qa/projects/{projectId}/cases/{caseId}/archive'],
+  [apigwv2.HttpMethod.GET, '/v1/qa/projects/{projectId}/cases/{caseId}/versions'],
+  [apigwv2.HttpMethod.GET, '/v1/qa/projects/{projectId}/cases/{caseId}/versions/{version}'],
+  [apigwv2.HttpMethod.GET, '/v1/qa/projects/{projectId}/runs'],
+  [apigwv2.HttpMethod.POST, '/v1/qa/projects/{projectId}/runs'],
+  [apigwv2.HttpMethod.GET, '/v1/qa/projects/{projectId}/runs/{runId}'],
+  [apigwv2.HttpMethod.PATCH, '/v1/qa/projects/{projectId}/runs/{runId}'],
+  [apigwv2.HttpMethod.POST, '/v1/qa/projects/{projectId}/runs/{runId}/complete'],
+  [apigwv2.HttpMethod.GET, '/v1/qa/projects/{projectId}/runs/{runId}/executions/{caseId}'],
+  [apigwv2.HttpMethod.PUT, '/v1/qa/projects/{projectId}/runs/{runId}/executions/{caseId}'],
+  [apigwv2.HttpMethod.POST, '/v1/qa/projects/{projectId}/runs/{runId}/executions/{caseId}/finalize'],
+  [apigwv2.HttpMethod.POST, '/v1/qa/projects/{projectId}/runs/{runId}/executions/{caseId}/correct'],
+  [apigwv2.HttpMethod.GET, '/v1/qa/projects/{projectId}/defects'],
+  [apigwv2.HttpMethod.POST, '/v1/qa/projects/{projectId}/defects'],
+  [apigwv2.HttpMethod.GET, '/v1/qa/projects/{projectId}/defects/{defectId}'],
+  [apigwv2.HttpMethod.PATCH, '/v1/qa/projects/{projectId}/defects/{defectId}'],
+  [apigwv2.HttpMethod.POST, '/v1/qa/projects/{projectId}/defects/{defectId}/retest'],
+  [apigwv2.HttpMethod.GET, '/v1/qa/projects/{projectId}/defects/{defectId}/github'],
+  [apigwv2.HttpMethod.GET, '/v1/qa/projects/{projectId}/defects/{defectId}/issue-draft'],
+  [apigwv2.HttpMethod.GET, '/v1/qa/projects/{projectId}/evidence'],
+  [apigwv2.HttpMethod.POST, '/v1/qa/projects/{projectId}/evidence/uploads'],
+  [apigwv2.HttpMethod.POST, '/v1/qa/projects/{projectId}/evidence/{evidenceId}/complete'],
+  [apigwv2.HttpMethod.POST, '/v1/qa/projects/{projectId}/evidence/{evidenceId}/download'],
+  [apigwv2.HttpMethod.DELETE, '/v1/qa/projects/{projectId}/evidence/{evidenceId}'],
+  [apigwv2.HttpMethod.GET, '/v1/qa/projects/{projectId}/automated/reports'],
+  [apigwv2.HttpMethod.GET, '/v1/qa/projects/{projectId}/automated/reports/{reportId}'],
+  [apigwv2.HttpMethod.GET, '/v1/qa/projects/{projectId}/automated/reports/{reportId}/results'],
+  [apigwv2.HttpMethod.GET, '/v1/qa/projects/{projectId}/automated/summary'],
+  [apigwv2.HttpMethod.GET, '/v1/qa/projects/{projectId}/regression/rules'],
+  [apigwv2.HttpMethod.POST, '/v1/qa/projects/{projectId}/regression/rules'],
+  [apigwv2.HttpMethod.PATCH, '/v1/qa/projects/{projectId}/regression/rules/{ruleId}'],
+  [apigwv2.HttpMethod.DELETE, '/v1/qa/projects/{projectId}/regression/rules/{ruleId}'],
+  [apigwv2.HttpMethod.GET, '/v1/qa/projects/{projectId}/regression/recommendations'],
+  [apigwv2.HttpMethod.POST, '/v1/qa/projects/{projectId}/regression/recommendations'],
+  [apigwv2.HttpMethod.GET, '/v1/qa/projects/{projectId}/regression/recommendations/{recId}'],
+  [apigwv2.HttpMethod.POST, '/v1/qa/projects/{projectId}/regression/recommendations/{recId}/decision'],
+  [apigwv2.HttpMethod.GET, '/v1/qa/projects/{projectId}/releases'],
+  [apigwv2.HttpMethod.POST, '/v1/qa/projects/{projectId}/releases'],
+  [apigwv2.HttpMethod.GET, '/v1/qa/projects/{projectId}/releases/{rcId}'],
+  [apigwv2.HttpMethod.PATCH, '/v1/qa/projects/{projectId}/releases/{rcId}'],
+  [apigwv2.HttpMethod.POST, '/v1/qa/projects/{projectId}/releases/{rcId}/assess'],
+  [apigwv2.HttpMethod.GET, '/v1/qa/projects/{projectId}/releases/{rcId}/assessments'],
+  [apigwv2.HttpMethod.POST, '/v1/qa/projects/{projectId}/releases/{rcId}/decision'],
+];
+
 /** DynamoDB actions on the platform table for code that reads and writes projects, activity and GitHub data. */
 const PLATFORM_RW = [
   'dynamodb:GetItem',
@@ -125,6 +200,16 @@ export class PmlResources extends Construct {
   readonly apiUrl: string;
   readonly reportUrl: string;
   readonly githubWebhookUrl: string;
+  // v0.3: QA Manager and real-time notifications
+  readonly qaEvidenceBucket: s3.Bucket;
+  readonly qaQueue: sqs.Queue;
+  readonly qaDeadLetterQueue: sqs.Queue;
+  readonly qaIngestionFunction: lambda.Function;
+  readonly qaProcessorFunction: lambda.Function;
+  readonly realtimeFunction: lambda.Function;
+  readonly webSocketApi: apigwv2.WebSocketApi;
+  readonly qaReportUrl: string;
+  readonly realtimeUrl: string;
 
   constructor(scope: Construct, id: string, props: PmlResourcesProps) {
     super(scope, id);
@@ -251,6 +336,52 @@ export class PmlResources extends Construct {
         maxReceiveCount: 5,
       },
       removalPolicy: RemovalPolicy.DESTROY,
+    });
+
+    // v0.3: automated QA reports. A separate queue so large report bursts never delay agent reports.
+    this.qaDeadLetterQueue = new sqs.Queue(this, 'QaReportsDeadLetterQueue', {
+      queueName: name('pjsmidnightlabs-qa-reports-dlq'),
+      retentionPeriod: Duration.days(14),
+      encryption: sqs.QueueEncryption.SQS_MANAGED,
+      enforceSSL: true,
+      removalPolicy: RemovalPolicy.DESTROY,
+    });
+    this.qaQueue = new sqs.Queue(this, 'QaReportsQueue', {
+      queueName: name('pjsmidnightlabs-qa-reports'),
+      visibilityTimeout: Duration.seconds(360), // 6x the QA processor timeout
+      retentionPeriod: Duration.days(4),
+      receiveMessageWaitTime: Duration.seconds(20),
+      encryption: sqs.QueueEncryption.SQS_MANAGED,
+      enforceSSL: true,
+      deadLetterQueue: { queue: this.qaDeadLetterQueue, maxReceiveCount: 5 },
+      removalPolicy: RemovalPolicy.DESTROY,
+    });
+
+    // ------------------------------------------------------------------ S3 (v0.3)
+    // Private bucket for QA evidence and large uploaded test reports. Objects live under
+    // acct/<account>/projects/<project>/... and are only reached through short-lived pre-signed URLs/POSTs
+    // issued by the Lambdas. The name is generated (bucket names are global). The QA processor deletes
+    // uploaded report artifacts once processed; the lifecycle rule below is the retention backstop.
+    // Not emptied automatically: a non-production stack with objects left must be emptied before deletion.
+    this.qaEvidenceBucket = new s3.Bucket(this, 'QaEvidenceBucket', {
+      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+      encryption: s3.BucketEncryption.S3_MANAGED,
+      enforceSSL: true,
+      versioned: false,
+      objectOwnership: s3.ObjectOwnership.BUCKET_OWNER_ENFORCED,
+      removalPolicy: keep,
+      cors: [
+        {
+          allowedMethods: [s3.HttpMethods.POST, s3.HttpMethods.GET],
+          allowedOrigins: s.allowedOrigins,
+          allowedHeaders: ['*'],
+          maxAge: 3000,
+        },
+      ],
+      lifecycleRules: [
+        { id: 'expire-qa-objects', prefix: 'acct/', expiration: Duration.days(s.qaEvidenceRetentionDays) },
+        { id: 'abort-incomplete-multipart-uploads', abortIncompleteMultipartUploadAfter: Duration.days(1) },
+      ],
     });
 
     // ------------------------------------------------------------------ GitHub App credentials
@@ -458,6 +589,111 @@ export class PmlResources extends Construct {
       ],
     });
 
+    // ---- v0.3: QA Manager
+    const qaObjects = 'acct/*';
+    // Object reads only (no s3:List*/GetBucket*): a role must never enumerate other tenants' keys.
+    const qaObjectRead = new iam.PolicyStatement({
+      actions: ['s3:GetObject'],
+      resources: [this.qaEvidenceBucket.arnForObjects(qaObjects)],
+    });
+    // POST /v1/qa/reports and /v1/qa/reports/uploads: API-key authenticated inside the function, like /v1/report.
+    this.qaIngestionFunction = makeFunction('QaIngestionFunction', 'qa-ingestion', {
+      handler: 'qa.ingest.handler',
+      description: 'POST /v1/qa/reports - authenticates API keys, validates and enqueues automated test reports',
+      env: {
+        QA_QUEUE_URL: this.qaQueue.queueUrl,
+        QA_EVIDENCE_BUCKET: this.qaEvidenceBucket.bucketName,
+      },
+    });
+    this.apiKeysTable.grant(this.qaIngestionFunction, 'dynamodb:GetItem', 'dynamodb:UpdateItem');
+    this.accountsTable.grant(
+      this.qaIngestionFunction,
+      'dynamodb:GetItem',
+      'dynamodb:UpdateItem',
+      'dynamodb:PutItem',
+      'dynamodb:DeleteItem',
+    );
+    // Project lookup, report and upload records.
+    this.platformTable.grant(this.qaIngestionFunction, 'dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:UpdateItem');
+    this.qaQueue.grant(this.qaIngestionFunction, 'sqs:SendMessage');
+    // Pre-signed POSTs for large reports are signed with this role, so it needs PutObject (acct/* only).
+    this.qaEvidenceBucket.grantPut(this.qaIngestionFunction, qaObjects);
+
+    this.qaProcessorFunction = makeFunction('QaProcessorFunction', 'qa-processor', {
+      handler: 'qa.processor.handler',
+      description: 'Consumes queued automated test reports and stores normalized results',
+      memory: 512,
+      timeout: 60,
+      env: {
+        QA_DLQ_URL: this.qaDeadLetterQueue.queueUrl,
+        QA_EVIDENCE_BUCKET: this.qaEvidenceBucket.bucketName,
+      },
+    });
+    this.platformTable.grant(this.qaProcessorFunction, ...PLATFORM_RW, 'dynamodb:BatchWriteItem');
+    this.accountsTable.grant(this.qaProcessorFunction, 'dynamodb:GetItem');
+    this.apiKeysTable.grant(this.qaProcessorFunction, 'dynamodb:GetItem');
+    this.qaProcessorFunction.addToRolePolicy(qaObjectRead);
+    this.qaEvidenceBucket.grantDelete(this.qaProcessorFunction, qaObjects);
+    this.qaDeadLetterQueue.grant(this.qaProcessorFunction, 'sqs:SendMessage');
+    this.qaProcessorFunction.addEventSource(
+      new SqsEventSource(this.qaQueue, {
+        batchSize: 5,
+        maxBatchingWindow: Duration.seconds(2),
+        reportBatchItemFailures: true,
+        maxConcurrency: s.qaProcessorMaxConcurrency,
+      }),
+    );
+
+    // Dashboard: pre-signed evidence uploads/downloads and evidence deletion (acct/* only).
+    this.dashboardFunction.addEnvironment('QA_EVIDENCE_BUCKET', this.qaEvidenceBucket.bucketName);
+    this.dashboardFunction.addEnvironment('QA_EVIDENCE_RETENTION_DAYS', String(s.qaEvidenceRetentionDays));
+    this.qaEvidenceBucket.grantPut(this.dashboardFunction, qaObjects);
+    this.dashboardFunction.addToRolePolicy(qaObjectRead);
+    this.qaEvidenceBucket.grantDelete(this.dashboardFunction, qaObjects);
+
+    // ------------------------------------------------------------------ WebSocket API (v0.3)
+    // Real-time change hints (no customer data on the socket; see backend/realtime/service.py).
+    // $connect has no authorizer: the function consumes a single-use ticket issued by POST /v1/realtime/ticket.
+    this.realtimeFunction = makeFunction('RealtimeFunction', 'realtime', {
+      handler: 'realtime.service.ws_handler',
+      description: 'WebSocket $connect/$disconnect/$default - binds ticket-authenticated connections to accounts',
+      timeout: 10,
+    });
+    this.platformTable.grant(
+      this.realtimeFunction,
+      'dynamodb:GetItem',
+      'dynamodb:PutItem',
+      'dynamodb:DeleteItem',
+      'dynamodb:Query',
+    );
+    const realtimeIntegration = new WebSocketLambdaIntegration('RealtimeIntegration', this.realtimeFunction);
+    this.webSocketApi = new apigwv2.WebSocketApi(this, 'RealtimeApi', {
+      apiName: prod ? 'pjsmidnightlabs-prod-realtime' : undefined,
+      description: 'Pjs Midnight Labs real-time change notifications',
+      connectRouteOptions: { integration: realtimeIntegration },
+      disconnectRouteOptions: { integration: realtimeIntegration },
+      defaultRouteOptions: { integration: realtimeIntegration },
+    });
+    const realtimeStage = new apigwv2.WebSocketStage(this, 'RealtimeStage', {
+      webSocketApi: this.webSocketApi,
+      stageName: 'prod',
+      autoDeploy: true,
+      throttle: { rateLimit: 50, burstLimit: 100 },
+    });
+    // Every function that records activity or dismisses notifications publishes change hints.
+    for (const fn of [
+      this.dashboardFunction,
+      this.processorFunction,
+      this.githubProcessorFunction,
+      this.qaProcessorFunction,
+    ]) {
+      fn.addEnvironment('REALTIME_ENDPOINT', realtimeStage.callbackUrl);
+      this.webSocketApi.grantManageConnections(fn);
+    }
+    // Publishing reads the account's connections and removes ones that are gone.
+    this.platformTable.grant(this.processorFunction, 'dynamodb:DeleteItem');
+    this.realtimeUrl = realtimeStage.url;
+
     // ------------------------------------------------------------------ HTTP API
     this.httpApi = new apigwv2.HttpApi(this, 'HttpApi', {
       apiName: prod ? 'pjsmidnightlabs-prod' : undefined,
@@ -525,9 +761,32 @@ export class PmlResources extends Construct {
       });
     }
 
+    // v0.3: automated QA report ingestion (API keys are authenticated inside the function, like /v1/report).
+    const qaIngestionIntegration = new HttpLambdaIntegration('QaIngestionIntegration', this.qaIngestionFunction);
+    for (const routePath of ['/v1/qa/reports', '/v1/qa/reports/uploads']) {
+      this.httpApi.addRoutes({
+        path: routePath,
+        methods: [apigwv2.HttpMethod.POST],
+        integration: qaIngestionIntegration,
+        authorizer: new apigwv2.HttpNoneAuthorizer(),
+      });
+    }
+    const dashboardIntegrationV3 = new HttpLambdaIntegration('DashboardIntegrationV3', this.dashboardFunction, {
+      scopePermissionToRoute: false,
+    });
+    for (const [method, routePath] of DASHBOARD_ROUTES_V3) {
+      this.httpApi.addRoutes({
+        path: routePath,
+        methods: [method],
+        integration: dashboardIntegrationV3,
+        authorizer: jwt,
+      });
+    }
+
     this.apiUrl = this.httpApi.apiEndpoint;
     this.reportUrl = `${this.httpApi.apiEndpoint}/v1/report`;
     this.githubWebhookUrl = `${this.httpApi.apiEndpoint}/v1/github/webhook`;
+    this.qaReportUrl = `${this.httpApi.apiEndpoint}/v1/qa/reports`;
 
     // ------------------------------------------------------------------ Monitoring
     this.alarmTopic = new sns.Topic(this, 'AlarmTopic', {
@@ -677,6 +936,27 @@ export class PmlResources extends Construct {
       'Many GitHub webhook deliveries failed signature validation (misconfigured secret or forged requests).',
     );
 
+    // ---- v0.3: QA Manager and real-time notifications
+    alarm(
+      'QaDeadLetterQueueAlarm',
+      'qa-dlq-not-empty',
+      this.qaDeadLetterQueue.metricApproximateNumberOfMessagesVisible({
+        period: fiveMinutes,
+        statistic: 'Maximum',
+      }),
+      0,
+      1,
+      'Automated QA reports have been dead-lettered and need investigation.',
+    );
+    alarm(
+      'QaProcessorErrorsAlarm',
+      'qa-processor-errors',
+      this.qaProcessorFunction.metricErrors({ period: fiveMinutes }),
+      0,
+      1,
+    );
+    alarm('RealtimeErrorsAlarm', 'realtime-errors', this.realtimeFunction.metricErrors({ period: fiveMinutes }), 0, 1);
+
     // Operator-facing values (CloudFormation console). Not part of amplify_outputs.json,
     // which is bundled into the public website.
     const outputs: Record<string, string> = {
@@ -693,6 +973,11 @@ export class PmlResources extends Construct {
       EventsDeadLetterQueueUrl: this.deadLetterQueue.queueUrl,
       AlarmTopicArn: this.alarmTopic.topicArn,
       ReportUrl: this.reportUrl,
+      QaReportUrl: this.qaReportUrl,
+      QaReportsQueueUrl: this.qaQueue.queueUrl,
+      QaReportsDeadLetterQueueUrl: this.qaDeadLetterQueue.queueUrl,
+      QaEvidenceBucketName: this.qaEvidenceBucket.bucketName,
+      RealtimeUrl: this.realtimeUrl,
     };
     for (const [key, value] of Object.entries(outputs)) {
       new CfnOutput(this, key, { value });

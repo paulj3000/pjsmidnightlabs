@@ -1,6 +1,8 @@
 import { useEffect } from 'react';
 import { useLocation } from 'react-router';
+import { GitHubAppValues } from '../../../components/GitHubAppValues';
 import { Markdown } from '../../../components/Markdown';
+import { config } from '../../../config';
 import { headings } from '../../../utils/markdown';
 import { useDocumentTitle } from '../../../hooks/useDocumentTitle';
 // The help page is the repository document itself (single source of truth), bundled at build time.
@@ -33,6 +35,7 @@ export default function GitHubIntegration() {
           ))}
         </ul>
       </nav>
+      <GitHubAppValues apiUrl={config.apiUrl} origin={window.location.origin} />
       <Markdown source={setupGuide} linkMap={LINKS} skipTitle />
     </article>
   );

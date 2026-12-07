@@ -24,7 +24,9 @@ from correlation import service as correlation
 from dashboard import queries
 from github import client as gh
 from github import service as github
+from notifications import service as notifications
 from projects import service as projects
+from qa.routes import QA_ROUTES
 from shared.auth import Principal, claims_from_event, principal_from_claims
 from shared.config import Settings, get_settings
 from shared.errors import ApiError, bad_request, forbidden, not_found, unavailable
@@ -77,7 +79,7 @@ class Context:
         if self.account.get("status", "active") != "active":
             raise forbidden("This account is suspended.", "account_suspended")
 
-    def json_body(self) -> Any:
+    def json_body(self, max_bytes: int = MAX_BODY_BYTES) -> Any:
         body = self.event.get("body")
         if body is None or body == "":
             return {}
@@ -86,7 +88,7 @@ class Context:
                 body = base64.b64decode(body, validate=True).decode("utf-8")
             except (binascii.Error, ValueError, UnicodeDecodeError) as exc:
                 raise bad_request("Request body must be UTF-8 JSON.", "invalid_json") from exc
-        if len(body.encode("utf-8")) > MAX_BODY_BYTES:
+        if len(body.encode("utf-8")) > max_bytes:
             raise ApiError(413, "payload_too_large", "Request body is too large.")
         return parse_json_body(body)
 
@@ -173,6 +175,20 @@ def revoke_key_route(ctx: Context):
 
 def overview_route(ctx: Context):
     return ok(correlation.platform_dashboard(ctx.account_id, ctx.prefs, ctx.params))
+
+
+def notifications_route(ctx: Context):
+    return ok(notifications.list_notifications(ctx.account_id, ctx.prefs))
+
+
+def dismiss_notification_route(ctx: Context):
+    return ok(notifications.dismiss(ctx.account_id, ctx.path("notificationId"), ctx.actor))
+
+
+def realtime_ticket_route(ctx: Context):
+    from realtime.service import issue_ticket
+
+    return ok(issue_ticket(ctx.account_id), status=201)
 
 
 def agent_correlation_route(ctx: Context):
@@ -319,6 +335,9 @@ ROUTES: dict[str, Callable[[Context], dict]] = {
     "DELETE /v1/api-keys/{keyId}": revoke_key_route,
     # v0.2
     "GET /v1/overview": overview_route,
+    "GET /v1/notifications": notifications_route,
+    "POST /v1/realtime/ticket": realtime_ticket_route,
+    "POST /v1/notifications/{notificationId}/dismiss": dismiss_notification_route,
     "GET /v1/agents/{agentId}/correlation": agent_correlation_route,
     "GET /v1/agents/{agentId}/executions": agent_executions_route,
     "GET /v1/projects": list_projects_route,
@@ -345,6 +364,11 @@ ROUTES: dict[str, Callable[[Context], dict]] = {
     "GET /v1/github/repositories/{repoId}/pulls/{number}": pull_request_route,
     "GET /v1/github/repositories/{repoId}/{resource}": repository_resource_route,
 }
+# v0.3: QA Manager routes (see qa/routes.py).
+for _qa_key, _qa_fn in QA_ROUTES.items():
+    if _qa_key in ROUTES:
+        raise RuntimeError(f"QA route {_qa_key} collides with a dashboard route")
+    ROUTES[_qa_key] = _qa_fn
 
 
 def handler(event, context):

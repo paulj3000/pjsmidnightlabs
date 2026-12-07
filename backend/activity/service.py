@@ -118,6 +118,7 @@ def record_activity(
     ).lower()[:2000]
     if not dedupe_key:
         db.platform_table().put_item(Item=item, ConditionExpression="attribute_not_exists(sk)")
+        _notify(account_id, item["type"])
         return event_id
     guard = {
         "pk": item["pk"],
@@ -147,7 +148,15 @@ def record_activity(
             if codes and codes[0] == "ConditionalCheckFailed":
                 return None
         raise
+    _notify(account_id, item["type"])
     return event_id
+
+
+def _notify(account_id: str, activity_type: str) -> None:
+    """Push a change hint to the account's open dashboards (best-effort, see realtime.service)."""
+    from realtime.service import publish_for_activity
+
+    publish_for_activity(account_id, activity_type)
 
 
 _ser = TypeSerializer()

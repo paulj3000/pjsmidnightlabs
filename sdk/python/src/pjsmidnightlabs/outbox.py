@@ -16,6 +16,7 @@ class OutboxItem:
     body: str
     idempotency_key: str
     attempts: int
+    endpoint: str | None = None  # None = the reporter's ``api_url`` (``/v1/report``)
 
 
 class Outbox:
@@ -52,23 +53,29 @@ class Outbox:
                     failed_at REAL NOT NULL
                 )"""
             )
+            # v2.1: QA reports go to another endpoint. Additive migration of existing outboxes.
+            columns = {row[1] for row in self._conn.execute("PRAGMA table_info(outbox)").fetchall()}
+            if "endpoint" not in columns:
+                self._conn.execute("ALTER TABLE outbox ADD COLUMN endpoint TEXT")
 
-    def add(self, body: str, idempotency_key: str) -> bool:
+    def add(self, body: str, idempotency_key: str, endpoint: str | None = None) -> bool:
         with self._lock:
             (count,) = self._conn.execute("SELECT COUNT(*) FROM outbox").fetchone()
             if count >= self.max_items:
                 return False
             now = time.time()
             self._conn.execute(
-                "INSERT OR IGNORE INTO outbox (idempotency_key, body, next_attempt_at, created_at) VALUES (?, ?, ?, ?)",
-                (idempotency_key, body, now, now),
+                "INSERT OR IGNORE INTO outbox (idempotency_key, body, next_attempt_at, created_at, endpoint) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (idempotency_key, body, now, now, endpoint),
             )
             return True
 
     def due(self, limit: int = 50) -> list[OutboxItem]:
         with self._lock:
             rows = self._conn.execute(
-                "SELECT id, body, idempotency_key, attempts FROM outbox WHERE next_attempt_at <= ? ORDER BY id LIMIT ?",
+                "SELECT id, body, idempotency_key, attempts, endpoint FROM outbox WHERE next_attempt_at <= ? "
+                "ORDER BY id LIMIT ?",
                 (time.time(), limit),
             ).fetchall()
         return [OutboxItem(*row) for row in rows]

@@ -18,6 +18,11 @@ end-to-end without an AWS account.
   be sent to ``POST /v1/github/webhook`` signed with ``LOCAL_WEBHOOK_SECRET``.
   Use ``--no-fake-github`` to see the "not configured" state instead.
 
+* QA automated reports: ``POST /v1/qa/reports`` and ``POST /v1/qa/reports/uploads``
+  run the QA ingestion handler; accepted reports are drained through the QA
+  processor right away. Pre-signed upload URLs are rewritten to a local
+  ``/__local_s3/<bucket>`` endpoint that stores the object in the in-memory S3.
+
 Usage:  python scripts/local_api.py [--port 8787] [--no-fake-github]
 """
 
@@ -52,6 +57,8 @@ os.environ.pop("AWS_PROFILE", None)
 ALLOWED_ORIGINS = {"http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:4173", "http://127.0.0.1:4173"}
 DEV_TOKEN = re.compile(r"^dev:([A-Za-z0-9_.@+-]{1,128}):([^\s:]{1,254})$")
 FAKE_PREFIX = "/__fake_github"
+LOCAL_S3_PREFIX = "/__local_s3/"
+QA_BUCKET = "pml-local-qa-evidence"
 LOCAL_WEBHOOK_SECRET = "local-webhook-secret-0123456789"
 DEMO_INSTALLATION = 1001
 DEMO_CODE = "local-dev-code"
@@ -127,7 +134,14 @@ def build_app():
     os.environ["QUEUE_URL"] = sqs.create_queue(QueueName="pjsmidnightlabs-agent-events")["QueueUrl"]
     os.environ["GITHUB_DLQ_URL"] = sqs.create_queue(QueueName="pjsmidnightlabs-github-events-dlq")["QueueUrl"]
     os.environ["GITHUB_QUEUE_URL"] = sqs.create_queue(QueueName="pjsmidnightlabs-github-events")["QueueUrl"]
+    os.environ["QA_DLQ_URL"] = sqs.create_queue(QueueName="pjsmidnightlabs-qa-reports-dlq")["QueueUrl"]
+    os.environ["QA_QUEUE_URL"] = sqs.create_queue(QueueName="pjsmidnightlabs-qa-reports")["QueueUrl"]
+    region = os.environ["AWS_DEFAULT_REGION"]
+    boto3.client("s3").create_bucket(Bucket=QA_BUCKET, CreateBucketConfiguration={"LocationConstraint": region})
+    os.environ["QA_EVIDENCE_BUCKET"] = QA_BUCKET
     create_tables(boto3.client("dynamodb"), get_settings())
+    from qa import ingest as qa_ingest
+    from qa import processor as qa_processor
 
     def drain_queue(url: str, consumer) -> None:
         for _ in range(50):
@@ -146,8 +160,40 @@ def build_app():
     def drain() -> None:
         drain_queue(os.environ["QUEUE_URL"], processor.handler)
         drain_queue(os.environ["GITHUB_QUEUE_URL"], github_processor.handler)
+        drain_queue(os.environ["QA_QUEUE_URL"], qa_processor.handler)
 
-    return {"dashboard": dashboard, "ingestion": ingestion, "webhook": webhook, "drain": drain}
+    return {
+        "dashboard": dashboard,
+        "ingestion": ingestion,
+        "qa_ingest": qa_ingest,
+        "webhook": webhook,
+        "drain": drain,
+    }
+
+
+def store_local_upload(content_type: str, raw: bytes) -> tuple[int, str]:
+    """Accept a pre-signed-POST style multipart upload and store it in the in-memory S3 (development only)."""
+    from email.parser import BytesParser
+    from email.policy import HTTP
+
+    import boto3
+
+    if not content_type.lower().startswith("multipart/form-data"):
+        return 400, "expected multipart/form-data"
+    message = BytesParser(policy=HTTP).parsebytes(b"Content-Type: " + content_type.encode() + b"\r\n\r\n" + raw)
+    fields: dict[str, str] = {}
+    data: bytes | None = None
+    for part in message.iter_parts():
+        name = part.get_param("name", header="content-disposition")
+        if name == "file":
+            data = part.get_payload(decode=True) or b""
+        elif name:
+            fields[name] = (part.get_payload(decode=True) or b"").decode("utf-8", "replace")
+    key = fields.get("key", "")
+    if data is None or not re.fullmatch(r"acct/[\w-]+/projects/prj_[0-9a-z]{26}/qa-reports/upl_[0-9a-z]{26}", key):
+        return 400, "missing file or invalid key"
+    boto3.client("s3").put_object(Bucket=QA_BUCKET, Key=key, Body=data, ServerSideEncryption="AES256")
+    return 204, ""
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -208,6 +254,11 @@ class Handler(BaseHTTPRequestHandler):
         if self.command == "GET" and parts.path.startswith(FAKE_PREFIX):
             return self._fake_github_page(parts)
         length = int(self.headers.get("Content-Length") or 0)
+        if self.command == "POST" and parts.path == f"{LOCAL_S3_PREFIX}{QA_BUCKET}":
+            if length > 50 * 1024 * 1024:
+                return self._send(413, "")
+            status, message = store_local_upload(self.headers.get("Content-Type", ""), self.rfile.read(length))
+            return self._send(status, message)
         body = self.rfile.read(min(length, 1_048_576)).decode("utf-8", "replace") if length else None
         headers = {k.lower(): v for k, v in self.headers.items()}
         query = dict(parse_qsl(parts.query)) or None
@@ -225,6 +276,17 @@ class Handler(BaseHTTPRequestHandler):
             resp = ingestion.handler(event, None)
             if resp["statusCode"] == 202:
                 drain()
+            return self._send(resp["statusCode"], resp["body"], resp["headers"])
+        if self.command == "POST" and parts.path in ("/v1/qa/reports", "/v1/qa/reports/uploads"):
+            event["routeKey"] = f"POST {parts.path}"
+            resp = self.app["qa_ingest"].handler(event, None)
+            if resp["statusCode"] == 202:
+                drain()
+            elif resp["statusCode"] == 201:
+                payload = json.loads(resp["body"])
+                host = self.headers.get("Host", "127.0.0.1")
+                payload["upload"]["url"] = f"http://{host}{LOCAL_S3_PREFIX}{QA_BUCKET}"
+                resp["body"] = json.dumps(payload)
             return self._send(resp["statusCode"], resp["body"], resp["headers"])
         if self.command == "POST" and parts.path == "/v1/github/webhook":
             event["routeKey"] = "POST /v1/github/webhook"

@@ -80,6 +80,15 @@ def _sanitize(value: Any, depth: int = 0) -> Any:
     return str(value)
 
 
+def _derive_qa_url(api_url: str) -> str:
+    if not api_url:
+        return ""
+    base = api_url.rstrip("/")
+    if base.endswith("/v1/report"):
+        return base[: -len("/v1/report")] + "/v1/qa/reports"
+    return base + "/v1/qa/reports"
+
+
 def _mask(key: str | None) -> str:
     if not key:
         return "<none>"
@@ -100,6 +109,8 @@ class Reporter:
         outbox_path: Path of an optional SQLite outbox (e.g. ``~/.pml/outbox.sqlite3``).
         raise_errors: Raise ``RuntimeError`` on failure instead of returning a failed result.
         enabled: Set False (or ``PML_DISABLED=1``) to turn reporting into a no-op.
+        qa_api_url: QA report endpoint (``.../v1/qa/reports``). Defaults to ``$PML_QA_API_URL`` or is
+            derived from ``api_url`` (``.../v1/report`` → ``.../v1/qa/reports``).
     """
 
     def __init__(
@@ -116,8 +127,10 @@ class Reporter:
         raise_errors: bool = False,
         enabled: bool | None = None,
         max_queue_size: int = 10_000,
+        qa_api_url: str | None = None,
     ) -> None:
         self.api_url = (api_url or os.environ.get("PML_API_URL") or "").strip()
+        self.qa_api_url = (qa_api_url or os.environ.get("PML_QA_API_URL") or "").strip() or _derive_qa_url(self.api_url)
         self._api_key = (api_key or os.environ.get("PML_API_KEY") or "").strip()
         self.timeout = timeout
         self.max_retries = max(0, max_retries)
@@ -209,7 +222,7 @@ class Reporter:
             return 0
         delivered = 0
         for item in self.outbox.due(limit):
-            result = self._send_with_retries(item.body, item.idempotency_key, retries=0)
+            result = self._send_with_retries(item.body, item.idempotency_key, retries=0, url=item.endpoint)
             if result.ok:
                 self.outbox.done(item.id)
                 delivered += 1
@@ -243,6 +256,32 @@ class Reporter:
 
     def __repr__(self) -> str:
         return f"Reporter(api_url={self.api_url!r}, api_key={_mask(self._api_key)!r}, background={self.background})"
+
+    # ------------------------------------------------------------------ QA reports (automated test results)
+
+    def qa_report(self, suite: str, results: Any = None, **kwargs: Any) -> ReportResult:
+        """Send an automated test report (JSON). See ``pjsmidnightlabs.qa.qa_report`` for all arguments."""
+        from . import qa
+
+        return qa.qa_report(self, suite, results, **kwargs)
+
+    def qa_report_junit(self, path_or_xml: Any, suite: str, **kwargs: Any) -> ReportResult:
+        """Send a JUnit XML report (a file path or the XML text); large files use the upload flow."""
+        from . import qa
+
+        return qa.qa_report_junit(self, path_or_xml, suite, **kwargs)
+
+    def report_suite_failure(self, suite: str, message: str, **kwargs: Any) -> ReportResult:
+        """Report that a whole suite could not run (one ``error`` result)."""
+        from . import qa
+
+        return qa.report_suite_failure(self, suite, message, **kwargs)
+
+    def qa_session(self, suite: str, **kwargs: Any) -> Any:
+        """Start a ``QASession`` that accumulates results and sends them as one report."""
+        from . import qa
+
+        return qa.QASession(self, suite, **kwargs)
 
     # ------------------------------------------------------------------ internals
 
@@ -332,10 +371,12 @@ class Reporter:
         except _PermanentFailure as exc:
             logger.warning("Pjs Midnight Labs report rejected locally: %s", exc)
             return self._fail(ReportResult(ok=False, error=str(exc), permanent=True))
-        key = key or str(uuid.uuid4())
+        return self._deliver(body, key or str(uuid.uuid4()))
 
+    def _deliver(self, body: str, key: str, url: str | None = None) -> ReportResult:
+        """Send a built body now, or hand it to the outbox / background worker (same rules for every endpoint)."""
         if self.outbox:
-            if not self.outbox.add(body, key):
+            if not self.outbox.add(body, key, url):
                 return self._fail(ReportResult(ok=False, error="outbox full", idempotency_key=key))
             if self._worker:
                 self._wake.set()
@@ -345,13 +386,13 @@ class Reporter:
 
         if self._worker:
             try:
-                self._queue.put_nowait(({"body": body}, key))
+                self._queue.put_nowait(({"body": body, "url": url}, key))
             except queue.Full:
                 logger.warning("Pjs Midnight Labs report dropped: background queue full")
                 return self._fail(ReportResult(ok=False, error="queue full", idempotency_key=key))
             return ReportResult(ok=False, queued=True, idempotency_key=key)
 
-        result = self._send_with_retries(body, key, self.max_retries)
+        result = self._send_with_retries(body, key, self.max_retries, url=url)
         return result if result.ok else self._fail(result)
 
     def _backoff(self, attempt: int, retry_after: float | None = None) -> float:
@@ -360,9 +401,9 @@ class Reporter:
         cap = min(self.backoff_max, self.backoff_base * (2 ** max(0, attempt - 1)))
         return random.uniform(0, cap)  # noqa: S311 - jitter, not cryptography
 
-    def _send_once(self, body: str, key: str) -> tuple[ReportResult, float | None]:
+    def _send_once(self, body: str, key: str, url: str | None = None) -> tuple[ReportResult, float | None]:
         request = urllib.request.Request(  # noqa: S310 - URL scheme validated in _validate_config
-            self.api_url,
+            url or self.api_url,
             data=body.encode("utf-8"),
             method="POST",
             headers={
@@ -375,15 +416,17 @@ class Reporter:
         try:
             with urllib.request.urlopen(request, timeout=self.timeout) as resp:  # noqa: S310
                 payload = json.loads(resp.read(65536) or b"{}")
-                return (
-                    ReportResult(
-                        ok=True,
-                        message_id=payload.get("message_id"),
-                        status_code=resp.status,
-                        idempotency_key=key,
-                    ),
-                    None,
+                result = ReportResult(
+                    ok=True,
+                    message_id=payload.get("message_id"),
+                    status_code=resp.status,
+                    idempotency_key=key,
                 )
+                if url and url != self.api_url and isinstance(payload, dict):
+                    # QA endpoints: report_id / upload details are returned in ``extra``.
+                    result.extra = payload
+                    result.message_id = payload.get("report_id") or payload.get("message_id")
+                return result, None
         except urllib.error.HTTPError as exc:
             code = exc.code
             try:
@@ -404,11 +447,11 @@ class Reporter:
         except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
             return ReportResult(ok=False, error=f"network error: {type(exc).__name__}", idempotency_key=key), None
 
-    def _send_with_retries(self, body: str, key: str, retries: int) -> ReportResult:
+    def _send_with_retries(self, body: str, key: str, retries: int, url: str | None = None) -> ReportResult:
         attempt = 0
         while True:
             attempt += 1
-            result, retry_after = self._send_once(body, key)
+            result, retry_after = self._send_once(body, key, url)
             result.attempts = attempt
             if result.ok or result.permanent or attempt > retries or self._stop.is_set():
                 if not result.ok:
@@ -436,7 +479,7 @@ class Reporter:
                 if item is None:
                     return
                 payload, key = item
-                self._send_with_retries(payload["body"], key, self.max_retries)
+                self._send_with_retries(payload["body"], key, self.max_retries, url=payload.get("url"))
             except Exception:  # pragma: no cover - worker must never die
                 logger.warning("Pjs Midnight Labs background publish failed unexpectedly")
             finally:

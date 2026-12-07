@@ -13,7 +13,13 @@ everything else (agents, projects, activity) works normally.
 
 ## 0. Deploy first
 
-Deploy the backend (Amplify build of the branch) before registering the App. The deployment creates:
+Deploy the backend (Amplify build of the branch) before registering the App.
+
+> **Shortcut:** the help page at `/docs/github-integration` on your deployed site (and the GitHub page while the
+> App is not configured) shows the exact **Homepage URL**, **Callback URL** and **Webhook URL** for that
+> deployment, each with a copy button. Open it on the domain users will sign in from.
+
+The deployment creates:
 
 | Value | Where to find it |
 | --- | --- |

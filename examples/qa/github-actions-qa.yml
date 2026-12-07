@@ -1,0 +1,71 @@
+# Example GitHub Actions workflow: run tests, then send the JUnit results to the
+# Pjs Midnight Labs QA Manager. Copy to .github/workflows/qa.yml in your repository.
+#
+# Repository settings → Secrets and variables → Actions:
+#   secret   PML_API_KEY      ingestion API key (preferably scoped to the project)
+#   variable PML_QA_API_URL   https://<api-id>.execute-api.<region>.amazonaws.com/v1/qa/reports
+#   variable PML_PROJECT_ID   only needed when the key is not project-scoped
+#
+# The key is only read from the secret into an environment variable; it is never echoed.
+# The report is sent even when tests fail (`if: always()`); the workflow's own conclusion is
+# sent separately and never replaces the test results.
+name: qa
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install
+        run: pip install -r requirements-dev.txt
+
+      - name: Unit tests
+        id: tests
+        run: python -m pytest -q --junitxml=reports/junit.xml
+
+      # Option A: the Python SDK (handles retries, idempotency and large-file uploads).
+      - name: Send QA report (SDK)
+        if: always() && hashFiles('reports/junit.xml') != ''
+        env:
+          PML_API_KEY: ${{ secrets.PML_API_KEY }}
+          PML_QA_API_URL: ${{ vars.PML_QA_API_URL }}
+          PML_API_URL: ${{ vars.PML_QA_API_URL }}
+          PML_PROJECT_ID: ${{ vars.PML_PROJECT_ID }}
+        run: |
+          pip install ./sdk/python   # or: pip install pjsmidnightlabs
+          python - <<'PY'
+          import os
+          from pjsmidnightlabs import Reporter
+          result = Reporter(max_retries=5).qa_report_junit(
+              "reports/junit.xml",
+              suite="unit",
+              framework="pytest",
+              project_id=os.environ.get("PML_PROJECT_ID") or None,
+              workflow={"conclusion": "${{ steps.tests.outcome }}"},
+              from_github_env=True,
+          )
+          print("queued" if result.ok else f"not sent: {result.error}")
+          PY
+
+      # Option B: plain curl + jq (no Python needed).
+      # - name: Send QA report (curl)
+      #   if: always() && hashFiles('reports/junit.xml') != ''
+      #   env:
+      #     PML_API_KEY: ${{ secrets.PML_API_KEY }}
+      #     PML_QA_API_URL: ${{ vars.PML_QA_API_URL }}
+      #     PML_PROJECT_ID: ${{ vars.PML_PROJECT_ID }}
+      #     WORKFLOW_CONCLUSION: ${{ steps.tests.outcome }}
+      #   run: ./examples/qa/send-junit.sh reports/junit.xml unit pytest

@@ -9,6 +9,7 @@ import {
   sampleActivity,
   sampleAgentCorrelation,
   sampleGitHubStatus,
+  sampleNotifications,
   sampleProject,
   samplePullRequest,
   sampleRepository,
@@ -38,13 +39,83 @@ describe('Navigation', () => {
     }
   });
 
-  it('shows the platform overview on the dashboard with attention items', async () => {
+  it('shows the platform overview with recent activity where "Needs attention" used to be', async () => {
     renderApp('/dashboard', { auth: await signedInMockAuth(), api: fakeApi() });
     const region = await screen.findByRole('region', { name: 'Platform overview' });
     expect(within(region).getByText('Agents online').nextSibling).toHaveTextContent('1');
-    const attention = screen.getByRole('region', { name: 'Needs attention' });
-    expect(within(attention).getAllByTestId('warning')).toHaveLength(1);
-    expect(within(attention).getByText(/failing checks/)).toBeInTheDocument();
+    // Attention items now live in the notifications inbox, not on the dashboard.
+    expect(screen.queryByRole('region', { name: 'Needs attention' })).not.toBeInTheDocument();
+    const activity = screen.getByRole('region', { name: 'Recent activity' });
+    const builds = screen.getByRole('region', { name: 'Latest builds' });
+    // Recent activity shares the two-column row with Latest builds (first column).
+    expect(activity.parentElement).toBe(builds.parentElement);
+    expect(activity.compareDocumentPosition(builds) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
+describe('Notifications inbox', () => {
+  it('shows a count pill next to the avatar and links to /notifications', async () => {
+    const user = userEvent.setup();
+    renderApp('/dashboard', { auth: await signedInMockAuth(), api: fakeApi() });
+    const inbox = await screen.findByRole('link', { name: 'Notifications (2 unread)' });
+    expect(within(inbox).getByTestId('notification-count')).toHaveTextContent('2');
+    // The inbox sits to the right of the user menu.
+    const menu = screen.getByRole('button', { name: 'Open user menu' });
+    expect(menu.compareDocumentPosition(inbox) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await user.click(inbox);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Notifications' })).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent('/notifications');
+    expect(await screen.findAllByTestId('warning')).toHaveLength(2);
+  });
+
+  it('hides the pill when nothing needs attention', async () => {
+    const api = fakeApi({
+      listNotifications: vi.fn().mockResolvedValue({ items: [], count: 0, dismissed_count: 0 }),
+    });
+    renderApp('/notifications', { auth: await signedInMockAuth(), api });
+    expect(await screen.findByText(/all caught up/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Notifications' })).toBeInTheDocument();
+    expect(screen.queryByTestId('notification-count')).not.toBeInTheDocument();
+  });
+
+  it('dismisses a notification and refreshes the inbox count', async () => {
+    const list = vi
+      .fn()
+      .mockResolvedValueOnce(sampleNotifications())
+      .mockResolvedValueOnce(sampleNotifications())
+      .mockResolvedValue(
+        sampleNotifications({ items: sampleNotifications().items.slice(1), count: 1, dismissed_count: 1 }),
+      );
+    const dismiss = vi
+      .fn()
+      .mockResolvedValue({ notification_id: 'ntf_000000000000000000000001', dismissed: true });
+    const api = fakeApi({ listNotifications: list, dismissNotification: dismiss });
+    const user = userEvent.setup();
+    renderApp('/notifications', { auth: await signedInMockAuth(), api });
+    expect(await screen.findAllByTestId('warning')).toHaveLength(2);
+    await user.click(screen.getByRole('button', { name: /Dismiss: Pull request #42/ }));
+    expect(dismiss).toHaveBeenCalledWith('ntf_000000000000000000000001');
+    expect(screen.getAllByTestId('warning')).toHaveLength(1);
+    expect(screen.queryByText(/Pull request #42/)).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole('link', { name: /Notifications \(1 unread\)/ })).getByTestId(
+          'notification-count',
+        ),
+      ).toHaveTextContent('1'),
+    );
+  });
+
+  it('restores an item when dismissing fails', async () => {
+    const api = fakeApi({
+      dismissNotification: vi.fn().mockRejectedValue(new ApiError(503, 'service_unavailable', 'Try later')),
+    });
+    const user = userEvent.setup();
+    renderApp('/notifications', { auth: await signedInMockAuth(), api });
+    expect(await screen.findAllByTestId('warning')).toHaveLength(2);
+    await user.click(screen.getByRole('button', { name: /Dismiss: Builder/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Could not dismiss/);
+    expect(screen.getAllByTestId('warning')).toHaveLength(2);
   });
 });
 

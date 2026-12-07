@@ -15,6 +15,7 @@ import type {
   Execution,
   GitHubInstallation,
   GitHubStatus,
+  NotificationList,
   PlatformOverview,
   Project,
   ProjectInput,
@@ -26,10 +27,13 @@ import type {
   RepositorySummary,
 } from '../types/platform';
 import type { ApiClient, ApiResult } from './apiClient';
+import { createQaApi, type QaApi } from './qaApi';
 
 export type Query = Record<string, string | number | undefined | null>;
 
 export interface PmlApi {
+  /** v0.3 QA Manager. */
+  qa: QaApi;
   getAccount(signal?: AbortSignal): Promise<Account>;
   updateAccount(patch: { display_name?: string; preferences?: Partial<Preferences> }): Promise<Account>;
   getDashboard(query: Query, signal?: AbortSignal): Promise<DashboardSummary>;
@@ -49,6 +53,10 @@ export interface PmlApi {
 
   // ---- v0.2: overview, agents
   getOverview(query: Query, signal?: AbortSignal): Promise<PlatformOverview>;
+  listNotifications(signal?: AbortSignal): Promise<NotificationList>;
+  /** Single-use ticket for opening the live-updates WebSocket. */
+  getRealtimeTicket(): Promise<{ ticket: string; expires_in: number }>;
+  dismissNotification(notificationId: string): Promise<{ notification_id: string; dismissed: boolean }>;
   getAgentCorrelation(agentId: string, signal?: AbortSignal): Promise<AgentCorrelation>;
   listAgentExecutions(agentId: string, signal?: AbortSignal): Promise<Execution[]>;
 
@@ -103,6 +111,7 @@ const enc = encodeURIComponent;
 
 export function createApi(client: ApiClient): PmlApi {
   return {
+    qa: createQaApi(client),
     getAccount: async (signal) => (await client.request<Account>('/v1/account', { signal })).data,
     updateAccount: async (patch) =>
       (await client.request<Account>('/v1/account', { method: 'PATCH', body: patch })).data,
@@ -135,6 +144,21 @@ export function createApi(client: ApiClient): PmlApi {
     revokeApiKey: async (keyId) =>
       (await client.request<ApiKey>(`/v1/api-keys/${enc(keyId)}`, { method: 'DELETE' })).data,
 
+    getRealtimeTicket: async () =>
+      (
+        await client.request<{ ticket: string; expires_in: number }>('/v1/realtime/ticket', {
+          method: 'POST',
+        })
+      ).data,
+    listNotifications: async (signal) =>
+      (await client.request<NotificationList>('/v1/notifications', { signal })).data,
+    dismissNotification: async (notificationId) =>
+      (
+        await client.request<{ notification_id: string; dismissed: boolean }>(
+          `/v1/notifications/${enc(notificationId)}/dismiss`,
+          { method: 'POST' },
+        )
+      ).data,
     getOverview: async (query, signal) =>
       (await client.request<PlatformOverview>('/v1/overview', { query, signal })).data,
     getAgentCorrelation: async (agentId, signal) =>

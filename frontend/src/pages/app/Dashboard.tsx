@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 import { ActivityItem } from '../../components/ActivityTimeline';
 import { FreshnessBadge, StatusBadge } from '../../components/Badges';
 import { MessageCard } from '../../components/MessageCard';
-import { ConclusionBadge, ExternalLink, FILTER_ROW, StatTile, WarningList } from '../../components/Platform';
+import { ConclusionBadge, ExternalLink, FILTER_ROW, StatTile } from '../../components/Platform';
 import { RefreshBar } from '../../components/RefreshBar';
 import { EmptyState, ErrorState, Loading } from '../../components/States';
 import { useAutoRefresh } from '../../hooks/useAutoRefresh';
@@ -279,7 +279,6 @@ function PlatformOverviewSection({
   if (error && !data) return <ErrorState title="Overview unavailable" message={errorMessage(error)} />;
   if (!data) return null;
   const t = data.totals;
-  const agentNames = Object.fromEntries(data.options.agents.map((a) => [a.agent_id, a.agent_name]));
   return (
     <>
       <div className={FILTER_ROW} role="search" aria-label="Dashboard filters">
@@ -346,9 +345,20 @@ function PlatformOverviewSection({
         />
       </section>
       <div className="grid grid-cols-1 gap-x-5 xl:grid-cols-2">
-        <section className="card" aria-labelledby="attention-heading">
-          <h2 id="attention-heading">Needs attention</h2>
-          <WarningList warnings={data.attention} agentNames={agentNames} />
+        <section className="card" aria-labelledby="dash-activity-heading">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+            <h2 id="dash-activity-heading">Recent activity</h2>
+            <Link to="/activity">View all activity →</Link>
+          </div>
+          {data.recent_activity.length === 0 ? (
+            <p className="text-muted">No activity yet.</p>
+          ) : (
+            <ol className="m-0 flex list-none flex-col gap-2 p-0">
+              {data.recent_activity.map((e) => (
+                <ActivityItem key={e.event_id} event={e} />
+              ))}
+            </ol>
+          )}
         </section>
         <section className="card" aria-labelledby="builds-heading">
           <h2 id="builds-heading">Latest builds</h2>
@@ -373,21 +383,6 @@ function PlatformOverviewSection({
           )}
         </section>
       </div>
-      <section className="card" aria-labelledby="dash-activity-heading">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-          <h2 id="dash-activity-heading">Recent activity</h2>
-          <Link to="/activity">View all activity →</Link>
-        </div>
-        {data.recent_activity.length === 0 ? (
-          <p className="text-muted">No activity yet.</p>
-        ) : (
-          <ol className="m-0 flex list-none flex-col gap-2 p-0">
-            {data.recent_activity.map((e) => (
-              <ActivityItem key={e.event_id} event={e} />
-            ))}
-          </ol>
-        )}
-      </section>
     </>
   );
 }

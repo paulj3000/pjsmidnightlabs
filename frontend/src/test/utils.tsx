@@ -7,12 +7,14 @@ import { createMockAuth } from '../auth/mockAuth';
 import type { AuthService } from '../auth/types';
 import { AppRoutes } from '../App';
 import type { PmlApi } from '../services/api';
+import { fakeQaApi } from './qaFixtures';
 import type { Account, Agent, DashboardSummary, Message } from '../types/api';
 import {
   page,
   sampleActivity,
   sampleAgentCorrelation,
   sampleGitHubStatus,
+  sampleNotifications,
   sampleOverview,
   sampleProject,
   sampleProjectOverview,
@@ -140,6 +142,7 @@ export const sampleAccount = (overrides: Partial<Account> = {}): Account => ({
 export function fakeApi(overrides: Partial<PmlApi> = {}): PmlApi {
   const notImplemented = () => vi.fn().mockRejectedValue(new Error('not mocked'));
   return {
+    qa: fakeQaApi(),
     getAccount: vi.fn().mockResolvedValue(sampleAccount()),
     updateAccount: notImplemented(),
     getDashboard: vi.fn().mockResolvedValue(sampleDashboard()),
@@ -165,6 +168,9 @@ export function fakeApi(overrides: Partial<PmlApi> = {}): PmlApi {
     rotateApiKey: notImplemented(),
     revokeApiKey: notImplemented(),
     getOverview: vi.fn().mockResolvedValue(sampleOverview()),
+    getRealtimeTicket: vi.fn().mockResolvedValue({ ticket: 'test-ticket', expires_in: 60 }),
+    listNotifications: vi.fn().mockResolvedValue(sampleNotifications()),
+    dismissNotification: vi.fn().mockResolvedValue({ notification_id: 'ntf_0', dismissed: true }),
     getAgentCorrelation: vi.fn().mockResolvedValue(sampleAgentCorrelation()),
     listAgentExecutions: vi.fn().mockResolvedValue([]),
     listProjects: vi.fn().mockResolvedValue({

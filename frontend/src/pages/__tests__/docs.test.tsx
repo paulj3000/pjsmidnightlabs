@@ -1,3 +1,4 @@
+import { gitHubAppValues } from '../../utils/githubAppValues';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
@@ -6,6 +7,7 @@ import { Markdown } from '../../components/Markdown';
 import { gravatarUrl } from '../../utils/gravatar';
 import { parseBlocks, slugify } from '../../utils/markdown';
 import { fakeApi, renderApp, signedInMockAuth } from '../../test/utils';
+import { QA_DOCS } from '../public/docs/qaDocs';
 
 describe('Documentation', () => {
   it('has a docs home linking to the guides, reachable from the footer', async () => {
@@ -18,6 +20,27 @@ describe('Documentation', () => {
     const nav = screen.getByRole('navigation', { name: 'Documentation' });
     await user.click(within(nav).getByRole('link', { name: 'GitHub integration' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'GitHub integration' })).toBeInTheDocument();
+  });
+
+  it('shows copyable GitHub App URLs computed for this deployment', async () => {
+    renderApp('/docs/github-integration', { auth: createMockAuth() });
+    const panel = await screen.findByRole('region', { name: 'Values for this deployment' });
+    const origin = window.location.origin;
+    expect(within(panel).getByText(origin, { selector: 'code' })).toBeInTheDocument();
+    expect(within(panel).getByText(`${origin}/github/callback`)).toBeInTheDocument();
+    expect(within(panel).getByRole('button', { name: 'Copy Callback URL' })).toBeInTheDocument();
+    // The test build has no API URL, so the webhook value explains why it is missing instead of guessing.
+    expect(within(panel).getByText(/no API URL configured/)).toBeInTheDocument();
+  });
+
+  it('builds the webhook URL from the deployment API URL', () => {
+    const values = gitHubAppValues('https://api.example.com', 'https://pjsmidnightlabs.com');
+    expect(Object.fromEntries(values.map((v) => [v.field, v.value]))).toEqual({
+      'Homepage URL': 'https://pjsmidnightlabs.com',
+      'Callback URL': 'https://pjsmidnightlabs.com/github/callback',
+      'Webhook URL': 'https://api.example.com/v1/github/webhook',
+      'Setup URL': '',
+    });
   });
 
   it('renders the GitHub App setup guide as a help page', async () => {
@@ -112,5 +135,40 @@ describe('User menu', () => {
     const url = await gravatarUrl('  Owner@Example.com ');
     expect(url).toBe(await gravatarUrl('owner@example.com'));
     expect(url).toMatch(/^https:\/\/gravatar\.com\/avatar\/[0-9a-f]{64}\?s=80&d=404$/);
+  });
+});
+
+describe('Quality Assurance documentation', () => {
+  it.each(QA_DOCS.map((d) => [`/docs/${d.path}`, d.title]))('renders %s', async (path, title) => {
+    renderApp(path, { auth: createMockAuth() });
+    expect(await screen.findByRole('heading', { level: 1, name: title })).toBeInTheDocument();
+    // The repository document's own title is replaced by the page heading, and its sections are rendered.
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(screen.getAllByRole('heading', { level: 2 }).length).toBeGreaterThan(1);
+  });
+
+  it('lists the QA guides on the docs home and in the side navigation', async () => {
+    const user = userEvent.setup();
+    renderApp('/docs', { auth: createMockAuth() });
+    const section = await screen.findByRole('region', { name: 'Quality Assurance' });
+    expect(within(section).getAllByRole('link')).toHaveLength(QA_DOCS.length);
+    const nav = screen.getByRole('navigation', { name: 'Documentation' });
+    await user.click(within(nav).getByRole('link', { name: 'Release readiness' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Release readiness' })).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/docs\/qa\/readiness$/);
+    expect(screen.getByRole('heading', { level: 3, name: /owner_approval/ })).toBeInTheDocument();
+  });
+
+  it('links between QA documents inside the help pages', async () => {
+    renderApp('/docs/qa', { auth: createMockAuth() });
+    await screen.findByRole('heading', { level: 1, name: 'QA Manager' });
+    const table = screen.getAllByRole('table')[0];
+    expect(within(table).getByRole('link', { name: 'Defects' })).toHaveAttribute('href', '/docs/qa/defects');
+  });
+
+  it('keeps the automated reporting guide link from the QA pages working', async () => {
+    renderApp('/docs/qa-automated', { auth: createMockAuth() });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Automated results' })).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/docs\/qa\/automated$/);
   });
 });

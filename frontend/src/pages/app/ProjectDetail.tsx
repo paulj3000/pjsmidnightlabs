@@ -18,6 +18,7 @@ import {
   Tabs,
   WarningList,
 } from '../../components/Platform';
+import { ProjectQaTab } from '../../components/qa/ProjectQaTab';
 import { RefreshBar } from '../../components/RefreshBar';
 import { EmptyState, ErrorState, Loading, Notice } from '../../components/States';
 import { useAutoRefresh } from '../../hooks/useAutoRefresh';
@@ -43,6 +44,7 @@ const TABS = [
   'pull-requests',
   'issues',
   'builds',
+  'qa',
   'activity',
   'settings',
 ] as const;
@@ -102,6 +104,7 @@ export default function ProjectDetail() {
           { id: 'pull-requests', label: 'Pull Requests', count: s.open_pull_requests },
           { id: 'issues', label: 'Issues', count: s.open_issues },
           { id: 'builds', label: 'Builds' },
+          { id: 'qa', label: 'QA' },
           { id: 'activity', label: 'Activity' },
           { id: 'settings', label: 'Settings' },
         ]}
@@ -113,6 +116,7 @@ export default function ProjectDetail() {
       {tab === 'pull-requests' && <PullRequestsTab data={data} />}
       {tab === 'issues' && <IssuesTab data={data} />}
       {tab === 'builds' && <BuildsTab data={data} />}
+      {tab === 'qa' && <ProjectQaTab projectId={projectId} />}
       {tab === 'activity' && <ActivityTimeline scope={{ project_id: projectId }} title="Project activity" />}
       {tab === 'settings' && <SettingsTab project={p} onSaved={state.refresh} />}
     </div>

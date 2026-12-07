@@ -53,6 +53,8 @@ backend.addOutput({
       api_url: pml.apiUrl,
       report_url: pml.reportUrl,
       github_webhook_url: pml.githubWebhookUrl,
+      qa_report_url: pml.qaReportUrl,
+      realtime_url: pml.realtimeUrl,
     },
   },
 });

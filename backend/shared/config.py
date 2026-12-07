@@ -60,6 +60,17 @@ class Settings:
     audit_retention_days: int = 730
     github_data_retention_days: int = 180
     max_webhook_bytes: int = 5 * 1024 * 1024
+    # v0.3: QA Manager
+    qa_evidence_bucket: str = ""
+    qa_queue_url: str = ""
+    qa_dlq_url: str = ""
+    qa_evidence_max_bytes: int = 25 * 1024 * 1024
+    qa_evidence_retention_days: int = 365
+    qa_report_inline_max_bytes: int = 200 * 1024
+    qa_report_upload_max_bytes: int = 20 * 1024 * 1024
+    qa_report_rate_limit_per_minute: int = 60
+    qa_results_per_report_max: int = 5000
+    qa_report_retention_days: int = 180
 
     @property
     def is_local(self) -> bool:
@@ -103,6 +114,16 @@ def get_settings() -> Settings:
         audit_retention_days=_int("AUDIT_RETENTION_DAYS", 730, 30, 3650),
         github_data_retention_days=_int("GITHUB_DATA_RETENTION_DAYS", 180, 7, 3650),
         max_webhook_bytes=_int("MAX_WEBHOOK_BYTES", 5 * 1024 * 1024, 1024, 26 * 1024 * 1024),
+        qa_evidence_bucket=env.get("QA_EVIDENCE_BUCKET", ""),
+        qa_queue_url=env.get("QA_QUEUE_URL", ""),
+        qa_dlq_url=env.get("QA_DLQ_URL", ""),
+        qa_evidence_max_bytes=_int("QA_EVIDENCE_MAX_BYTES", 25 * 1024 * 1024, 1024, 100 * 1024 * 1024),
+        qa_evidence_retention_days=_int("QA_EVIDENCE_RETENTION_DAYS", 365, 1, 3650),
+        qa_report_inline_max_bytes=_int("QA_REPORT_INLINE_MAX_BYTES", 200 * 1024, 1024, 230 * 1024),
+        qa_report_upload_max_bytes=_int("QA_REPORT_UPLOAD_MAX_BYTES", 20 * 1024 * 1024, 1024, 50 * 1024 * 1024),
+        qa_report_rate_limit_per_minute=_int("QA_REPORT_RATE_LIMIT_PER_MINUTE", 60, 1, 10000),
+        qa_results_per_report_max=_int("QA_RESULTS_PER_REPORT_MAX", 5000, 10, 20000),
+        qa_report_retention_days=_int("QA_REPORT_RETENTION_DAYS", 180, 7, 3650),
     )
 
 
