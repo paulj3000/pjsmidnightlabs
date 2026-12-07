@@ -74,6 +74,35 @@ flowchart LR
 * Deployment: AWS Amplify Gen 2 — every push deploys the backend (`amplify/`) and then the website for that branch
   ([ADR-0010](adr/0010-amplify-gen2-backend.md), [deployment guide](../deployment/amplify.md)). `main` is production.
 
+## v0.5.1: security, reliability and production readiness
+
+v0.5.1 adds no new table and no new subsystem. It hardens v0.5:
+
+* **Owner decisions** ([ADR-0029](adr/0029-v051-owner-decisions.md)):
+  * no execution of agent jobs as root, simulated jobs included, with no bypass (dedicated non-root user `pmlsim` for
+    root-only sandboxes and demos, `pml` in the container image, unprivileged CI);
+  * simulated prompt echo only for synthetic test data, with simulated output unmistakably labelled;
+  * integration secrets under `pjsmidnightlabs/<env>/integrations/*`, with IAM scoped to one environment and least
+    privilege per function.
+* **Budgets** with atomic reservations in the claim transaction, cost kinds (provider reported, estimated,
+  subscription, unknown) and cancellation on lease renewal (`backend/execution/budgets.py`,
+  [budgets](../orchestrator/budgets.md)).
+* **Disconnected-host safety and resource limits** enforced on the host: watchdog, offline bound, process-tree
+  termination, systemd scope or rlimits, reported per limit as enforced, unsupported, unavailable or not configured
+  ([runtime safety](../orchestrator/runtime-safety.md)).
+* **Concurrency** verified against DynamoDB Local with real handlers from racing threads and processes (no real AWS
+  run) ([concurrency](../orchestrator/concurrency.md)).
+* **Reliable workflow rules**: a transactional outbox, durable executions, retries, dead letters and an atomic rule
+  limit, processed by the existing every-minute maintenance function.
+* **WIP limits and task-branch associations** in the Task Manager (`docs/work/wip-limits.md`,
+  `docs/work/branches.md`).
+* **Optional SES email notifications** (off by default, [email](../notifications/email.md)), a **readiness page**
+  ([readiness](../operations/readiness.md)), **SDK 2.1** structured context, and provider capability reporting.
+* **v0.6 preparation:** a read-only, tenant-scoped context service with no routes and no model calls
+  ([AI context interfaces](ai-context-interfaces.md)).
+* Findings and technical debt: [architecture review v0.5.1](review-v0.5.1.md). Production deployment findings:
+  [verification v0.5.1](../deployment/verification-v0.5.1.md).
+
 Decisions are recorded in [adr/](adr/). Database design: [database.md](database.md) (v0.2 entities:
 [entities.md](entities.md)). Module and status design:
 [designs.md](designs.md).

@@ -1,0 +1,2163 @@
+[
+  {
+    "title": "QA-01.1 Sign up, confirm, sign in and sign out",
+    "feature": "QA-01 Authentication and accounts",
+    "priority": "critical",
+    "test_type": "end_to_end",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-01",
+      "accounts",
+      "smoke"
+    ],
+    "steps": [
+      {
+        "instruction": "Open the site and choose Sign up. Register the new address with a 12+ character password.",
+        "expected_result": "A confirmation code e-mail arrives and the confirmation page opens."
+      },
+      {
+        "instruction": "Enter the confirmation code.",
+        "expected_result": "You are signed in and the Dashboard opens."
+      },
+      {
+        "instruction": "Reload the browser on /agents.",
+        "expected_result": "Still signed in; the page loads (SPA deep link works)."
+      },
+      {
+        "instruction": "Sign out from the user menu (bottom item).",
+        "expected_result": "You return to the public site."
+      },
+      {
+        "instruction": "Open /dashboard directly.",
+        "expected_result": "You are redirected to Sign in."
+      }
+    ],
+    "expected_result": "The account lifecycle works end to end and protected pages require sign-in.",
+    "estimated_minutes": 8,
+    "preconditions": "The deployed site (https://pjsmidnightlabs.com or the branch URL under test). Two e-mail inboxes you control: a primary test account and a second isolation account. A desktop browser and a phone.\n\nCase: Signed out. A new e-mail address that has never been used on this deployment.",
+    "source_paths": [
+      "frontend/src/auth/",
+      "frontend/src/pages/public/",
+      "amplify/auth/"
+    ],
+    "description": "Owner QA QA-01.1 (Authentication and accounts). Status until executed: Not run.\nRequired configuration: Cognito user pool deployed by Amplify. Cognito e-mail sending configured (Cognito default sender or SES).\nEvidence to capture: Screenshot of the Dashboard after first sign-in; the browser URL after the redirect to Sign in.\nPass/fail criteria: Pass when every step matches its expected result. Fail on any of these: a protected page is reachable while signed out, an error message reveals whether an e-mail exists, or account B sees any data of account A.\nCleanup: Keep both test accounts for the other QA areas. Delete them in Cognito only after the full owner QA run is finished.\nPotential risks: Low. Sign-up creates real Cognito users and sends real e-mails. Use addresses you own. Never use a customer's e-mail address.\nDocumentation: docs/security/security.md, docs/qa/owner-qa-checklist.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-01.2 Wrong password, unconfirmed account and password reset",
+    "feature": "QA-01 Authentication and accounts",
+    "priority": "high",
+    "test_type": "functional",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-01",
+      "accounts"
+    ],
+    "steps": [
+      {
+        "instruction": "Sign in with the confirmed account and a wrong password.",
+        "expected_result": "A generic error is shown that does not say whether the e-mail exists."
+      },
+      {
+        "instruction": "Sign in with the unconfirmed account.",
+        "expected_result": "You are taken to the confirmation page; Resend code sends a new code."
+      },
+      {
+        "instruction": "Use Forgot password for the confirmed account and complete the reset with the e-mailed code.",
+        "expected_result": "The new password works; the old one no longer works."
+      }
+    ],
+    "expected_result": "Authentication errors are generic, and the confirmation and reset flows work.",
+    "estimated_minutes": 8,
+    "preconditions": "The deployed site (https://pjsmidnightlabs.com or the branch URL under test). Two e-mail inboxes you control: a primary test account and a second isolation account. A desktop browser and a phone.\n\nCase: One confirmed account and one registered but unconfirmed account.",
+    "source_paths": [
+      "frontend/src/auth/",
+      "frontend/src/pages/public/"
+    ],
+    "description": "Owner QA QA-01.2 (Authentication and accounts). Status until executed: Not run.\nRequired configuration: Cognito user pool deployed by Amplify. Cognito e-mail sending configured (Cognito default sender or SES).\nEvidence to capture: Screenshot of the wrong-password message; the time the reset e-mail was received.\nPass/fail criteria: Pass when every step matches its expected result. Fail on any of these: a protected page is reachable while signed out, an error message reveals whether an e-mail exists, or account B sees any data of account A.\nCleanup: Keep both test accounts for the other QA areas. Delete them in Cognito only after the full owner QA run is finished.\nPotential risks: Low. Sign-up creates real Cognito users and sends real e-mails. Use addresses you own. Never use a customer's e-mail address.\nDocumentation: docs/security/security.md, docs/qa/owner-qa-checklist.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-01.3 Account settings and long-lived session",
+    "feature": "QA-01 Authentication and accounts",
+    "priority": "medium",
+    "test_type": "functional",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-01",
+      "accounts"
+    ],
+    "steps": [
+      {
+        "instruction": "Settings: change the display name, date format and freshness threshold, then save.",
+        "expected_result": "The values persist after a reload."
+      },
+      {
+        "instruction": "Change the password from Settings.",
+        "expected_result": "The change succeeds; sign in again with the new password."
+      },
+      {
+        "instruction": "Leave the Dashboard open for more than one hour, then interact with it.",
+        "expected_result": "The data still loads without signing in again (silent token refresh)."
+      }
+    ],
+    "expected_result": "Settings persist and sessions refresh silently.",
+    "estimated_minutes": 75,
+    "preconditions": "The deployed site (https://pjsmidnightlabs.com or the branch URL under test). Two e-mail inboxes you control: a primary test account and a second isolation account. A desktop browser and a phone.\n\nCase: Signed in with the primary test account.",
+    "source_paths": [
+      "backend/accounts/",
+      "frontend/src/pages/app/AccountSettings.tsx"
+    ],
+    "description": "Owner QA QA-01.3 (Authentication and accounts). Status until executed: Not run.\nRequired configuration: Cognito user pool deployed by Amplify. Cognito e-mail sending configured (Cognito default sender or SES).\nEvidence to capture: Screenshot of saved settings; a note of the time the tab was left open.\nPass/fail criteria: Pass when every step matches its expected result. Fail on any of these: a protected page is reachable while signed out, an error message reveals whether an e-mail exists, or account B sees any data of account A.\nCleanup: Keep both test accounts for the other QA areas. Delete them in Cognito only after the full owner QA run is finished.\nPotential risks: Low. Sign-up creates real Cognito users and sends real e-mails. Use addresses you own. Never use a customer's e-mail address.\nDocumentation: docs/security/security.md, docs/qa/owner-qa-checklist.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-01.4 Account isolation for agents, messages and API keys",
+    "feature": "QA-01 Authentication and accounts",
+    "priority": "critical",
+    "test_type": "security",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-01",
+      "accounts",
+      "isolation"
+    ],
+    "steps": [
+      {
+        "instruction": "As B, open Agents, Messages and API keys.",
+        "expected_result": "None of A's agents, messages or keys are listed."
+      },
+      {
+        "instruction": "As B, paste the URL of one of A's agents and one of A's messages.",
+        "expected_result": "Both show 'not found'; no data of A is shown."
+      }
+    ],
+    "expected_result": "Tenant isolation holds for v0.1 data.",
+    "estimated_minutes": 6,
+    "preconditions": "The deployed site (https://pjsmidnightlabs.com or the branch URL under test). Two e-mail inboxes you control: a primary test account and a second isolation account. A desktop browser and a phone.\n\nCase: Account A has at least one agent, one message and one API key. Account B is signed in in a private window.",
+    "source_paths": [
+      "backend/dashboard/",
+      "backend/shared/"
+    ],
+    "description": "Owner QA QA-01.4 (Authentication and accounts). Status until executed: Not run.\nRequired configuration: Cognito user pool deployed by Amplify. Cognito e-mail sending configured (Cognito default sender or SES).\nEvidence to capture: Screenshots of B's 'not found' pages with the URLs visible.\nPass/fail criteria: Pass when every step matches its expected result. Fail on any of these: a protected page is reachable while signed out, an error message reveals whether an e-mail exists, or account B sees any data of account A.\nCleanup: Keep both test accounts for the other QA areas. Delete them in Cognito only after the full owner QA run is finished.\nPotential risks: Low. Sign-up creates real Cognito users and sends real e-mails. Use addresses you own. Never use a customer's e-mail address.\nDocumentation: docs/security/security.md, docs/qa/owner-qa-checklist.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-02.1 Create, list, rotate and revoke an API key",
+    "feature": "QA-02 API keys and agent reporting",
+    "priority": "critical",
+    "test_type": "security",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-02",
+      "reporting",
+      "smoke"
+    ],
+    "steps": [
+      {
+        "instruction": "Create a key named 'qa-key-1'.",
+        "expected_result": "The full key (pml_live_…) is shown once with a copy button."
+      },
+      {
+        "instruction": "Close the dialog and reload.",
+        "expected_result": "The list shows only the prefix, name, status, created and last used; never the full key."
+      },
+      {
+        "instruction": "Rotate the key with a grace period and send one report with the old key and one with the new key.",
+        "expected_result": "Both return 202 while the grace period lasts."
+      },
+      {
+        "instruction": "Revoke the new key and send a report with it.",
+        "expected_result": "The report returns 401."
+      }
+    ],
+    "expected_result": "API keys are shown once, rotate with a grace period and revoke immediately.",
+    "estimated_minutes": 10,
+    "preconditions": "QA-01 passed. A terminal with curl and Python 3.9+. The API URL from the Integration page.\n\nCase: Signed in. API keys page open.",
+    "source_paths": [
+      "backend/api_keys/",
+      "backend/authorizer/",
+      "frontend/src/pages/app/ApiKeys.tsx"
+    ],
+    "description": "Owner QA QA-02.1 (API keys and agent reporting). Status until executed: Not run.\nRequired configuration: None beyond a deployed environment. For the SDK case: `pip install` of `sdk/python` from the release commit.\nEvidence to capture: Screenshot of the key list (prefixes only); the curl status codes, with keys masked.\nPass/fail criteria: Pass when keys are shown once, revocation is immediate, every documented error code is returned, and both the lightweight report and the SDK 2.1 structured context are accepted. Fail if a full key is ever shown again or a revoked key is accepted.\nCleanup: Revoke the test keys you created, except one key kept for the later areas.\nPotential risks: Low. Keys are secrets. Do not paste them into QA evidence, defects or screenshots. Mask them first.\nDocumentation: docs/api/rest-api.md, docs/sdk/python.md, docs/orchestrator/integration-guide.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-02.2 Report validation, markup as text and live dashboard update",
+    "feature": "QA-02 API keys and agent reporting",
+    "priority": "critical",
+    "test_type": "functional",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-02",
+      "reporting",
+      "smoke"
+    ],
+    "steps": [
+      {
+        "instruction": "Send the curl example from the Integration page.",
+        "expected_result": "202 with a message_id. Within about 10 s the agent appears on Dashboard and Agents without a reload."
+      },
+      {
+        "instruction": "Send reports with: no key; invalid JSON; no message; a 40 KB body.",
+        "expected_result": "401, 400, 422 and 413 respectively."
+      },
+      {
+        "instruction": "Send a report whose message and data contain <script>alert(1)</script>.",
+        "expected_result": "The text is shown literally in the agent and message views; no script runs."
+      }
+    ],
+    "expected_result": "Reporting accepts valid reports, rejects invalid ones with the documented codes and renders untrusted text as plain text.",
+    "estimated_minutes": 10,
+    "preconditions": "QA-01 passed. A terminal with curl and Python 3.9+. The API URL from the Integration page.\n\nCase: A valid API key in $PML_API_KEY and the report URL in $PML_API_URL.",
+    "source_paths": [
+      "backend/ingestion/",
+      "backend/processor/",
+      "frontend/src/pages/app/Messages.tsx"
+    ],
+    "description": "Owner QA QA-02.2 (API keys and agent reporting). Status until executed: Not run.\nRequired configuration: None beyond a deployed environment. For the SDK case: `pip install` of `sdk/python` from the release commit.\nEvidence to capture: The curl status codes; a screenshot of the literal <script> text in the message view.\nPass/fail criteria: Pass when keys are shown once, revocation is immediate, every documented error code is returned, and both the lightweight report and the SDK 2.1 structured context are accepted. Fail if a full key is ever shown again or a revoked key is accepted.\nCleanup: Revoke the test keys you created, except one key kept for the later areas.\nPotential risks: Low. Keys are secrets. Do not paste them into QA evidence, defects or screenshots. Mask them first.\nDocumentation: docs/api/rest-api.md, docs/sdk/python.md, docs/orchestrator/integration-guide.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-02.3 Heartbeats and connectivity status",
+    "feature": "QA-02 API keys and agent reporting",
+    "priority": "high",
+    "test_type": "functional",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-02",
+      "reporting"
+    ],
+    "steps": [
+      {
+        "instruction": "Send {\"agent\": \"qa-heartbeat\", \"event\": \"heartbeat\"} once a minute for 3 minutes.",
+        "expected_result": "Connectivity is Online; no new message rows are created."
+      },
+      {
+        "instruction": "Stop the heartbeats for 16 minutes.",
+        "expected_result": "The agent becomes Late after about 5 minutes, then Offline, and a heartbeat_lost warning appears in the inbox."
+      },
+      {
+        "instruction": "Resume heartbeats.",
+        "expected_result": "The agent is Online again."
+      }
+    ],
+    "expected_result": "Connectivity follows heartbeats, separately from the reported status.",
+    "estimated_minutes": 25,
+    "preconditions": "QA-01 passed. A terminal with curl and Python 3.9+. The API URL from the Integration page.\n\nCase: A valid API key. Default heartbeat thresholds (warning 5 min, offline 15 min).",
+    "source_paths": [
+      "backend/processor/",
+      "backend/shared/agent_status.py"
+    ],
+    "description": "Owner QA QA-02.3 (API keys and agent reporting). Status until executed: Not run.\nRequired configuration: None beyond a deployed environment. For the SDK case: `pip install` of `sdk/python` from the release commit.\nEvidence to capture: Screenshots of the Online, Late and Offline states with timestamps.\nPass/fail criteria: Pass when keys are shown once, revocation is immediate, every documented error code is returned, and both the lightweight report and the SDK 2.1 structured context are accepted. Fail if a full key is ever shown again or a revoked key is accepted.\nCleanup: Revoke the test keys you created, except one key kept for the later areas.\nPotential risks: Low. Keys are secrets. Do not paste them into QA evidence, defects or screenshots. Mask them first.\nDocumentation: docs/api/rest-api.md, docs/sdk/python.md, docs/orchestrator/integration-guide.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-02.4 SDK 2.1 structured context and unchanged lightweight contract",
+    "feature": "QA-02 API keys and agent reporting",
+    "priority": "high",
+    "test_type": "integration",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-02",
+      "reporting",
+      "sdk"
+    ],
+    "steps": [
+      {
+        "instruction": "Run pml.report('qa-sdk', 'plain report', data={'k': 'v'}, status='working') without context.",
+        "expected_result": "202; the agent shows the message, status and data exactly as with SDK 2.0."
+      },
+      {
+        "instruction": "Run a report with context=ReportContext(...) naming a project, task, branch, commit, provider and a provider-reported cost.",
+        "expected_result": "202; the agent detail shows the structured context. Costs are labelled as provider reported."
+      },
+      {
+        "instruction": "Run an SDK 2.0-style script (agent, message, optional status and data only).",
+        "expected_result": "It works without modification."
+      }
+    ],
+    "expected_result": "SDK 2.1 adds optional structured context without changing the original reporting contract.",
+    "estimated_minutes": 15,
+    "preconditions": "QA-01 passed. A terminal with curl and Python 3.9+. The API URL from the Integration page.\n\nCase: Python 3.9+ with the SDK installed from sdk/python (version 2.1.0). PML_API_URL and PML_API_KEY set.",
+    "source_paths": [
+      "sdk/python/",
+      "backend/ingestion/"
+    ],
+    "description": "Owner QA QA-02.4 (API keys and agent reporting). Status until executed: Not run.\nRequired configuration: None beyond a deployed environment. For the SDK case: `pip install` of `sdk/python` from the release commit.\nEvidence to capture: Script output with the result ids; a screenshot of the agent detail.\nPass/fail criteria: Pass when keys are shown once, revocation is immediate, every documented error code is returned, and both the lightweight report and the SDK 2.1 structured context are accepted. Fail if a full key is ever shown again or a revoked key is accepted.\nCleanup: Revoke the test keys you created, except one key kept for the later areas.\nPotential risks: Low. Keys are secrets. Do not paste them into QA evidence, defects or screenshots. Mask them first.\nDocumentation: docs/api/rest-api.md, docs/sdk/python.md, docs/orchestrator/integration-guide.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-03.1 Create, edit, change status, archive and restore a project",
+    "feature": "QA-03 Project Manager",
+    "priority": "critical",
+    "test_type": "functional",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-03",
+      "projects",
+      "smoke"
+    ],
+    "steps": [
+      {
+        "instruction": "Create 'QA Pilot Project'.",
+        "expected_result": "The URL is /projects/prj_…; the status is Planning."
+      },
+      {
+        "instruction": "Create a second project with the same name in different letter case.",
+        "expected_result": "It is rejected."
+      },
+      {
+        "instruction": "Edit the description, owner, branches and URLs; enter an invalid URL.",
+        "expected_result": "Valid values are saved; the invalid URL shows a field error."
+      },
+      {
+        "instruction": "Move the status through every value.",
+        "expected_result": "Each change appears in Activity and in Settings → Audit log."
+      },
+      {
+        "instruction": "Archive the project, then show archived projects and restore it.",
+        "expected_result": "It is hidden from the default list and restored by changing its status."
+      }
+    ],
+    "expected_result": "The project lifecycle works and is audited.",
+    "estimated_minutes": 12,
+    "preconditions": "QA-01 passed. A test project name that does not exist yet.\n\nCase: Signed in. Projects page open.",
+    "source_paths": [
+      "backend/projects/",
+      "frontend/src/pages/app/Projects.tsx",
+      "frontend/src/pages/app/ProjectDetail.tsx"
+    ],
+    "description": "Owner QA QA-03.1 (Project Manager). Status until executed: Not run.\nRequired configuration: None.\nEvidence to capture: Screenshot of the audit log entries for the status changes.\nPass/fail criteria: Pass when projects can be created, edited, moved through every status, archived and restored, with every change audited, and an agent report never changes the project status. Fail on any lost update or missing audit entry.\nCleanup: Keep one project named 'QA Pilot Project' for later areas. Archive the other test projects.\nPotential risks: Low.\nDocumentation: docs/architecture/entities.md, docs/architecture/designs.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-03.2 Project tabs, command center and reports that do not change status",
+    "feature": "QA-03 Project Manager",
+    "priority": "high",
+    "test_type": "functional",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-03",
+      "projects"
+    ],
+    "steps": [
+      {
+        "instruction": "Open every project tab (Overview, Agents, Repositories, Branches, Pull Requests, Issues, Builds, Activity, Settings) and reload on each.",
+        "expected_result": "Every tab loads and its URL survives a reload."
+      },
+      {
+        "instruction": "Open the project's command center.",
+        "expected_result": "Requirements, tasks, agents, hosts, jobs, repositories, QA and attention items show bounded summaries without errors."
+      },
+      {
+        "instruction": "Send a report with status failed for the linked agent.",
+        "expected_result": "The agent shows failed; the project status does not change."
+      }
+    ],
+    "expected_result": "Project views load and agent reports never change project status.",
+    "estimated_minutes": 10,
+    "preconditions": "QA-01 passed. A test project name that does not exist yet.\n\nCase: A project with a linked agent (report with project_id).",
+    "source_paths": [
+      "backend/projects/",
+      "backend/execution/command_center.py"
+    ],
+    "description": "Owner QA QA-03.2 (Project Manager). Status until executed: Not run.\nRequired configuration: None.\nEvidence to capture: Screenshot of the command center; the project status before and after the report.\nPass/fail criteria: Pass when projects can be created, edited, moved through every status, archived and restored, with every change audited, and an agent report never changes the project status. Fail on any lost update or missing audit entry.\nCleanup: Keep one project named 'QA Pilot Project' for later areas. Archive the other test projects.\nPotential risks: Low.\nDocumentation: docs/architecture/entities.md, docs/architecture/designs.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-03.3 Project settings validation and project-scoped API key",
+    "feature": "QA-03 Project Manager",
+    "priority": "medium",
+    "test_type": "security",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-03",
+      "projects",
+      "isolation"
+    ],
+    "steps": [
+      {
+        "instruction": "Enter heartbeat thresholds outside their ranges, and an offline threshold below the warning threshold.",
+        "expected_result": "Both are rejected with field errors."
+      },
+      {
+        "instruction": "Send a report with the project-scoped key and another project's project_id.",
+        "expected_result": "403."
+      }
+    ],
+    "expected_result": "Settings are validated and project-scoped keys are pinned to their project.",
+    "estimated_minutes": 6,
+    "preconditions": "QA-01 passed. A test project name that does not exist yet.\n\nCase: A project and a project-scoped API key for it.",
+    "source_paths": [
+      "backend/projects/",
+      "backend/authorizer/"
+    ],
+    "description": "Owner QA QA-03.3 (Project Manager). Status until executed: Not run.\nRequired configuration: None.\nEvidence to capture: Screenshot of the field errors; the 403 response body.\nPass/fail criteria: Pass when projects can be created, edited, moved through every status, archived and restored, with every change audited, and an agent report never changes the project status. Fail on any lost update or missing audit entry.\nCleanup: Keep one project named 'QA Pilot Project' for later areas. Archive the other test projects.\nPotential risks: Low.\nDocumentation: docs/architecture/entities.md, docs/architecture/designs.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-04.1 Connect the GitHub App and reject a tampered state",
+    "feature": "QA-04 GitHub integration",
+    "priority": "critical",
+    "test_type": "security",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-04",
+      "github",
+      "smoke"
+    ],
+    "steps": [
+      {
+        "instruction": "Choose Connect GitHub and install the App on the test repositories only.",
+        "expected_result": "You return to /github/callback; 'Connected 1 GitHub installation' is shown."
+      },
+      {
+        "instruction": "Repeat with an edited (tampered or expired) state parameter in the callback URL.",
+        "expected_result": "The connection is rejected."
+      },
+      {
+        "instruction": "From account B, try to claim the same installation.",
+        "expected_result": "'already connected to another account'."
+      }
+    ],
+    "expected_result": "Only signed, fresh state values connect an installation, and each installation belongs to one account.",
+    "estimated_minutes": 10,
+    "preconditions": "A registered GitHub App with its secret filled in (docs/github/github-app-setup.md). A test GitHub account or organisation with at least two disposable repositories. Never use Learning Adventure Island, PJSStocks or another important production repository.\n\nCase: GitHub page shows 'Connect GitHub'.",
+    "source_paths": [
+      "backend/github/",
+      "frontend/src/pages/app/GitHubCallback.tsx"
+    ],
+    "description": "Owner QA QA-04.1 (GitHub integration). Status until executed: Not run.\nRequired configuration: Secret pjsmidnightlabs/<env>/github-app filled in. The App webhook URL points at this deployment.\nEvidence to capture: Screenshots of the success and rejection messages.\nPass/fail criteria: Pass when connect, track, sync, webhooks, purge and disconnect behave as documented and the App stays read-only. Fail if a tampered state is accepted, data of an untracked repository remains, or the App requests write permissions.\nCleanup: Untrack the test repositories and disconnect the installation if it was created only for QA. Uninstall the App from the test organisation if it is no longer needed.\nPotential risks: Medium. The App reads repository data. Install it only on test repositories ('Only select repositories').\nDocumentation: docs/github/github-app-setup.md, docs/github/webhooks.md, docs/github/testing-with-a-real-github-app.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-04.2 Track a repository, sync and receive webhooks",
+    "feature": "QA-04 GitHub integration",
+    "priority": "critical",
+    "test_type": "end_to_end",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-04",
+      "github"
+    ],
+    "steps": [
+      {
+        "instruction": "Track a test repository.",
+        "expected_result": "Status reaches Synced; branches, commits, pull requests, issues, builds and releases show data."
+      },
+      {
+        "instruction": "Push a commit, open and merge a pull request, and run a workflow.",
+        "expected_result": "The changes appear without Refresh within about a minute."
+      },
+      {
+        "instruction": "Redeliver one delivery from the App's Recent deliveries page.",
+        "expected_result": "It returns 2xx; no duplicate activity appears."
+      },
+      {
+        "instruction": "Press Refresh twice within 60 s.",
+        "expected_result": "The second request is refused with a cooldown message."
+      }
+    ],
+    "expected_result": "Initial sync, webhooks and redelivery work idempotently.",
+    "estimated_minutes": 20,
+    "preconditions": "A registered GitHub App with its secret filled in (docs/github/github-app-setup.md). A test GitHub account or organisation with at least two disposable repositories. Never use Learning Adventure Island, PJSStocks or another important production repository.\n\nCase: Installation connected.",
+    "source_paths": [
+      "backend/github/"
+    ],
+    "description": "Owner QA QA-04.2 (GitHub integration). Status until executed: Not run.\nRequired configuration: Secret pjsmidnightlabs/<env>/github-app filled in. The App webhook URL points at this deployment.\nEvidence to capture: Screenshot of the repository page; the App's delivery list with status codes.\nPass/fail criteria: Pass when connect, track, sync, webhooks, purge and disconnect behave as documented and the App stays read-only. Fail if a tampered state is accepted, data of an untracked repository remains, or the App requests write permissions.\nCleanup: Untrack the test repositories and disconnect the installation if it was created only for QA. Uninstall the App from the test organisation if it is no longer needed.\nPotential risks: Medium. The App reads repository data. Install it only on test repositories ('Only select repositories').\nDocumentation: docs/github/github-app-setup.md, docs/github/webhooks.md, docs/github/testing-with-a-real-github-app.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-04.3 Correlation warnings, untrack, purge and disconnect",
+    "feature": "QA-04 GitHub integration",
+    "priority": "high",
+    "test_type": "functional",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-04",
+      "github"
+    ],
+    "steps": [
+      {
+        "instruction": "Report status completed with a commit SHA that was never pushed.",
+        "expected_result": "A completed_without_push warning appears."
+      },
+      {
+        "instruction": "Untrack the repository.",
+        "expected_result": "Its synchronised data is purged."
+      },
+      {
+        "instruction": "Disconnect the installation.",
+        "expected_result": "Repositories are revoked; Activity shows the disconnect; the App's permissions on github.com are still read-only."
+      }
+    ],
+    "expected_result": "Correlation warnings appear and untrack and disconnect remove data.",
+    "estimated_minutes": 15,
+    "preconditions": "A registered GitHub App with its secret filled in (docs/github/github-app-setup.md). A test GitHub account or organisation with at least two disposable repositories. Never use Learning Adventure Island, PJSStocks or another important production repository.\n\nCase: A tracked repository and an agent that reports git fields for it.",
+    "source_paths": [
+      "backend/correlation/",
+      "backend/github/"
+    ],
+    "description": "Owner QA QA-04.3 (GitHub integration). Status until executed: Not run.\nRequired configuration: Secret pjsmidnightlabs/<env>/github-app filled in. The App webhook URL points at this deployment.\nEvidence to capture: Screenshot of the warning; the repository list after the purge.\nPass/fail criteria: Pass when connect, track, sync, webhooks, purge and disconnect behave as documented and the App stays read-only. Fail if a tampered state is accepted, data of an untracked repository remains, or the App requests write permissions.\nCleanup: Untrack the test repositories and disconnect the installation if it was created only for QA. Uninstall the App from the test organisation if it is no longer needed.\nPotential risks: Medium. The App reads repository data. Install it only on test repositories ('Only select repositories').\nDocumentation: docs/github/github-app-setup.md, docs/github/webhooks.md, docs/github/testing-with-a-real-github-app.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-05.1 Import, version and export test cases",
+    "feature": "QA-05 Quality Assurance Manager",
+    "priority": "critical",
+    "test_type": "functional",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-05",
+      "qa",
+      "smoke"
+    ],
+    "steps": [
+      {
+        "instruction": "Import docs/qa/v0.5.1-owner-qa-plans.json (format JSON).",
+        "expected_result": "The result reads '<N> created, 0 updated, 0 skipped' with no errors, where N is the number of cases in the file."
+      },
+      {
+        "instruction": "Edit the steps of one imported case.",
+        "expected_result": "Version 2 appears; version 1 is still viewable."
+      },
+      {
+        "instruction": "Export as CSV and open the file in a spreadsheet.",
+        "expected_result": "Cells that start with =, +, - or @ are prefixed with an apostrophe (no formulas run)."
+      }
+    ],
+    "expected_result": "Cases import, version and export safely.",
+    "estimated_minutes": 10,
+    "preconditions": "A project for the platform itself (for example 'Pjs Midnight Labs'). A project-scoped API key. A small JUnit XML file.\n\nCase: QA → Test Cases open with the platform project selected.",
+    "source_paths": [
+      "backend/qa/cases.py",
+      "frontend/src/pages/app/qa/"
+    ],
+    "description": "Owner QA QA-05.1 (Quality Assurance Manager). Status until executed: Not run.\nRequired configuration: None. Evidence uploads use the private QA evidence bucket deployed by Amplify.\nEvidence to capture: Screenshot of the import result; the exported CSV row of a formula-like cell.\nPass/fail criteria: Pass when imports, versions, runs, defects, evidence, automated results and release readiness follow the documented rules. In particular, skipped or blocked results never count as passed. Fail on any result counted as passed that is not 'passed'.\nCleanup: Archive the test cases and plans created only for this area. Keep the imported owner QA plans. Delete test evidence.\nPotential risks: Low. Never upload evidence that contains credentials.\nDocumentation: docs/qa-manager/overview.md, docs/qa-manager/test-cases.md, docs/qa-manager/manual-execution.md, docs/qa-manager/automated-results.md, docs/qa-manager/release-readiness.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-05.2 Plans, manual runs and result rules",
+    "feature": "QA-05 Quality Assurance Manager",
+    "priority": "critical",
+    "test_type": "functional",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-05",
+      "qa"
+    ],
+    "steps": [
+      {
+        "instruction": "Create a plan from three cases and start a run with environment staging and a commit SHA.",
+        "expected_result": "Every case is Not run."
+      },
+      {
+        "instruction": "Save progress and reload.",
+        "expected_result": "The step results are kept."
+      },
+      {
+        "instruction": "Try to finalize a case as passed while one of its steps is blocked.",
+        "expected_result": "Refused."
+      },
+      {
+        "instruction": "Finalize one case as failed and complete the run.",
+        "expected_result": "The pass rate excludes not run and not applicable; skipped and blocked never count as passed."
+      }
+    ],
+    "expected_result": "Manual execution enforces the result rules.",
+    "estimated_minutes": 15,
+    "preconditions": "A project for the platform itself (for example 'Pjs Midnight Labs'). A project-scoped API key. A small JUnit XML file.\n\nCase: Imported cases.",
+    "source_paths": [
+      "backend/qa/runs.py",
+      "backend/qa/plans.py"
+    ],
+    "description": "Owner QA QA-05.2 (Quality Assurance Manager). Status until executed: Not run.\nRequired configuration: None. Evidence uploads use the private QA evidence bucket deployed by Amplify.\nEvidence to capture: Screenshot of the completed run summary.\nPass/fail criteria: Pass when imports, versions, runs, defects, evidence, automated results and release readiness follow the documented rules. In particular, skipped or blocked results never count as passed. Fail on any result counted as passed that is not 'passed'.\nCleanup: Archive the test cases and plans created only for this area. Keep the imported owner QA plans. Delete test evidence.\nPotential risks: Low. Never upload evidence that contains credentials.\nDocumentation: docs/qa-manager/overview.md, docs/qa-manager/test-cases.md, docs/qa-manager/manual-execution.md, docs/qa-manager/automated-results.md, docs/qa-manager/release-readiness.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-05.3 Defects and evidence",
+    "feature": "QA-05 Quality Assurance Manager",
+    "priority": "high",
+    "test_type": "functional",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-05",
+      "qa"
+    ],
+    "steps": [
+      {
+        "instruction": "Create a defect from the failed execution.",
+        "expected_result": "Fields are prefilled; the key is DEF-<n>."
+      },
+      {
+        "instruction": "Try to close it directly, then to verify it without a retest.",
+        "expected_result": "Both are refused."
+      },
+      {
+        "instruction": "Upload a PNG to the defect, then try an .svg and an .html file.",
+        "expected_result": "The PNG is accepted and downloads as a file; .svg and .html are refused."
+      },
+      {
+        "instruction": "Record a passing retest, verify and close the defect.",
+        "expected_result": "Allowed in that order only."
+      }
+    ],
+    "expected_result": "Defect workflow and evidence rules hold.",
+    "estimated_minutes": 15,
+    "preconditions": "A project for the platform itself (for example 'Pjs Midnight Labs'). A project-scoped API key. A small JUnit XML file.\n\nCase: A failed case execution.",
+    "source_paths": [
+      "backend/qa/defects.py",
+      "backend/qa/"
+    ],
+    "description": "Owner QA QA-05.3 (Quality Assurance Manager). Status until executed: Not run.\nRequired configuration: None. Evidence uploads use the private QA evidence bucket deployed by Amplify.\nEvidence to capture: Defect history screenshot.\nPass/fail criteria: Pass when imports, versions, runs, defects, evidence, automated results and release readiness follow the documented rules. In particular, skipped or blocked results never count as passed. Fail on any result counted as passed that is not 'passed'.\nCleanup: Archive the test cases and plans created only for this area. Keep the imported owner QA plans. Delete test evidence.\nPotential risks: Low. Never upload evidence that contains credentials.\nDocumentation: docs/qa-manager/overview.md, docs/qa-manager/test-cases.md, docs/qa-manager/manual-execution.md, docs/qa-manager/automated-results.md, docs/qa-manager/release-readiness.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-05.4 Automated results and release readiness",
+    "feature": "QA-05 Quality Assurance Manager",
+    "priority": "high",
+    "test_type": "integration",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-05",
+      "qa"
+    ],
+    "steps": [
+      {
+        "instruction": "Send the JUnit file with examples/qa/send-junit.sh.",
+        "expected_result": "202; the report shows suites and results."
+      },
+      {
+        "instruction": "Send the same request twice with one Idempotency-Key.",
+        "expected_result": "The second answer is duplicate: true."
+      },
+      {
+        "instruction": "Create a release candidate with a full commit SHA and assess it.",
+        "expected_result": "Gates without evidence are incomplete or unknown, never passed."
+      },
+      {
+        "instruction": "Open a critical defect and assess again.",
+        "expected_result": "Status blocked; approval is refused."
+      }
+    ],
+    "expected_result": "Automated ingestion is idempotent and readiness never passes without evidence.",
+    "estimated_minutes": 20,
+    "preconditions": "A project for the platform itself (for example 'Pjs Midnight Labs'). A project-scoped API key. A small JUnit XML file.\n\nCase: A project-scoped API key and a small JUnit file.",
+    "source_paths": [
+      "backend/qa/ingest.py",
+      "backend/qa/processor.py",
+      "backend/qa/readiness.py"
+    ],
+    "description": "Owner QA QA-05.4 (Quality Assurance Manager). Status until executed: Not run.\nRequired configuration: None. Evidence uploads use the private QA evidence bucket deployed by Amplify.\nEvidence to capture: Report page screenshot; readiness assessment screenshot.\nPass/fail criteria: Pass when imports, versions, runs, defects, evidence, automated results and release readiness follow the documented rules. In particular, skipped or blocked results never count as passed. Fail on any result counted as passed that is not 'passed'.\nCleanup: Archive the test cases and plans created only for this area. Keep the imported owner QA plans. Delete test evidence.\nPotential risks: Low. Never upload evidence that contains credentials.\nDocumentation: docs/qa-manager/overview.md, docs/qa-manager/test-cases.md, docs/qa-manager/manual-execution.md, docs/qa-manager/automated-results.md, docs/qa-manager/release-readiness.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-06.1 Task lifecycle, evidence rule and version conflicts",
+    "feature": "QA-06 Task Manager",
+    "priority": "critical",
+    "test_type": "functional",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-06",
+      "tasks",
+      "smoke"
+    ],
+    "steps": [
+      {
+        "instruction": "Create a task with two acceptance criteria.",
+        "expected_result": "It gets the next TASK-<n> key."
+      },
+      {
+        "instruction": "Edit it in two tabs and save both.",
+        "expected_result": "The second save shows a version conflict and overwrites nothing."
+      },
+      {
+        "instruction": "Move it backlog → ready for development → in development → ready for QA.",
+        "expected_result": "Each move appears in the history."
+      },
+      {
+        "instruction": "Move it to verified without evidence, then record evidence for each criterion and verify.",
+        "expected_result": "Refused without evidence; allowed with it."
+      }
+    ],
+    "expected_result": "Tasks follow the enforced workflow and conflicts never overwrite data.",
+    "estimated_minutes": 15,
+    "preconditions": "'QA Pilot Project'. A second browser tab. For WIP: the v0.5.1 release with the work-in-progress feature deployed.\n\nCase: Tasks page of the test project.",
+    "source_paths": [
+      "backend/work/tasks.py",
+      "frontend/src/pages/app/tasks/"
+    ],
+    "description": "Owner QA QA-06.1 (Task Manager). Status until executed: Not run.\nRequired configuration: Workflow settings of the project. WIP limits set only for this test (see steps).\nEvidence to capture: Task history screenshot; the conflict message.\nPass/fail criteria: Pass when the lifecycle, optimistic concurrency, keyboard board moves, dependency rules and enforced WIP limits behave as documented. Overrides must be allowed only when the project policy permits them and must be audited. Fail on any silent overwrite or any WIP limit bypassed without an audited override.\nCleanup: Remove the WIP limits you set, turn 'Allow users to override WIP limits' off again, archive the test tasks.\nPotential risks: Low. Test WIP limits on the test project only: a limit on a real project blocks real work.\nDocumentation: docs/work/task-manager.md, docs/work/kanban.md, docs/work/dependencies.md, docs/work/wip-limits.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-06.2 Board moves with keyboard only, and dependencies",
+    "feature": "QA-06 Task Manager",
+    "priority": "high",
+    "test_type": "accessibility",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-06",
+      "tasks"
+    ],
+    "steps": [
+      {
+        "instruction": "Using only Tab and the card's Move to control, move a card to another column.",
+        "expected_result": "The move succeeds and is announced."
+      },
+      {
+        "instruction": "Make task B a prerequisite of task A and move A to in development.",
+        "expected_result": "Refused with dependencies_incomplete."
+      },
+      {
+        "instruction": "Make A a prerequisite of B.",
+        "expected_result": "Refused as a circular dependency, with the cycle shown."
+      }
+    ],
+    "expected_result": "The board is keyboard-operable and dependency rules hold.",
+    "estimated_minutes": 10,
+    "preconditions": "'QA Pilot Project'. A second browser tab. For WIP: the v0.5.1 release with the work-in-progress feature deployed.\n\nCase: Board view with several tasks.",
+    "source_paths": [
+      "backend/work/dependencies.py",
+      "frontend/src/pages/app/tasks/"
+    ],
+    "description": "Owner QA QA-06.2 (Task Manager). Status until executed: Not run.\nRequired configuration: Workflow settings of the project. WIP limits set only for this test (see steps).\nEvidence to capture: Screen recording or screenshots of the keyboard move; the cycle message.\nPass/fail criteria: Pass when the lifecycle, optimistic concurrency, keyboard board moves, dependency rules and enforced WIP limits behave as documented. Overrides must be allowed only when the project policy permits them and must be audited. Fail on any silent overwrite or any WIP limit bypassed without an audited override.\nCleanup: Remove the WIP limits you set, turn 'Allow users to override WIP limits' off again, archive the test tasks.\nPotential risks: Low. Test WIP limits on the test project only: a limit on a real project blocks real work.\nDocumentation: docs/work/task-manager.md, docs/work/kanban.md, docs/work/dependencies.md, docs/work/wip-limits.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-06.3 Enforced WIP limits with clear messages and audited overrides",
+    "feature": "QA-06 Task Manager",
+    "priority": "critical",
+    "test_type": "functional",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-06",
+      "tasks",
+      "v051"
+    ],
+    "steps": [
+      {
+        "instruction": "Move the first task to in development.",
+        "expected_result": "Allowed."
+      },
+      {
+        "instruction": "Move the second task to in development (board drag, keyboard move and task page).",
+        "expected_result": "Each is refused with 'WIP limit reached: The in development stage allows 1 tasks (1 now).' and the card stays in place."
+      },
+      {
+        "instruction": "Turn on 'Allow users to override WIP limits' and move it with an override and a reason.",
+        "expected_result": "Allowed; Settings → Audit lists a WIP override with your reason."
+      },
+      {
+        "instruction": "Set an account-wide agent limit of 1 and assign a second in-progress task to that agent.",
+        "expected_result": "Refused with a message naming the agent limit."
+      }
+    ],
+    "expected_result": "WIP limits are enforced during status changes and assignment; overrides need policy and are audited.",
+    "estimated_minutes": 15,
+    "preconditions": "'QA Pilot Project'. A second browser tab. For WIP: the v0.5.1 release with the work-in-progress feature deployed.\n\nCase: Workflow settings: set the in development stage limit to 1. Two tasks ready for development.",
+    "source_paths": [
+      "backend/work/",
+      "frontend/src/pages/app/tasks/"
+    ],
+    "description": "Owner QA QA-06.3 (Task Manager). Status until executed: Not run.\nRequired configuration: Workflow settings of the project. WIP limits set only for this test (see steps).\nEvidence to capture: Screenshots of the refusal message and of the audit entry.\nPass/fail criteria: Pass when the lifecycle, optimistic concurrency, keyboard board moves, dependency rules and enforced WIP limits behave as documented. Overrides must be allowed only when the project policy permits them and must be audited. Fail on any silent overwrite or any WIP limit bypassed without an audited override.\nCleanup: Remove the WIP limits you set, turn 'Allow users to override WIP limits' off again, archive the test tasks.\nPotential risks: Low. Test WIP limits on the test project only: a limit on a real project blocks real work.\nDocumentation: docs/work/task-manager.md, docs/work/kanban.md, docs/work/dependencies.md, docs/work/wip-limits.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-07.1 Requirement versions and the verification rule",
+    "feature": "QA-07 Requirements Manager",
+    "priority": "critical",
+    "test_type": "functional",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-07",
+      "requirements"
+    ],
+    "steps": [
+      {
+        "instruction": "Create a requirement and edit its description.",
+        "expected_result": "REQ-<n> with version 2; version 1 unchanged."
+      },
+      {
+        "instruction": "Link the task and the test case; open traceability.",
+        "expected_result": "The task, its pull requests and the latest test result are shown with an explanation."
+      },
+      {
+        "instruction": "Move the requirement to verified before the task is verified and the test has passed.",
+        "expected_result": "Refused."
+      },
+      {
+        "instruction": "Verify the task and record a passing test result, then verify the requirement.",
+        "expected_result": "Allowed."
+      }
+    ],
+    "expected_result": "Requirements are verified only by verified tasks and passing tests.",
+    "estimated_minutes": 15,
+    "preconditions": "'QA Pilot Project' with one task and one QA test case.\n\nCase: Requirements page.",
+    "source_paths": [
+      "backend/work/requirements.py",
+      "frontend/src/pages/app/requirements/"
+    ],
+    "description": "Owner QA QA-07.1 (Requirements Manager). Status until executed: Not run.\nRequired configuration: None.\nEvidence to capture: Traceability screenshot; the refusal message.\nPass/fail criteria: Pass when requirements are versioned and verification requires verified tasks and passing linked tests, and when milestone progress and defect-to-task behave as documented. Fail if code alone (a merged pull request or an agent report) can verify anything.\nCleanup: Archive the test requirement and milestone.\nPotential risks: Low.\nDocumentation: docs/work/requirements.md, docs/work/milestones.md, docs/work/defect-to-task.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-07.2 Milestones and defect-to-task",
+    "feature": "QA-07 Requirements Manager",
+    "priority": "high",
+    "test_type": "functional",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-07",
+      "requirements"
+    ],
+    "steps": [
+      {
+        "instruction": "Create a milestone with tasks and a test plan.",
+        "expected_result": "Progress shows development and verification percentages with an explanation; a milestone without tasks shows —, not 0 %."
+      },
+      {
+        "instruction": "From a defect choose Create corrective task twice (also from a second tab).",
+        "expected_result": "One task is created; the second request returns the same task."
+      },
+      {
+        "instruction": "Move the corrective task to ready for QA.",
+        "expected_result": "The retest recommendation appears; the defect is not closed or verified by it."
+      }
+    ],
+    "expected_result": "Milestones are explainable and defect-to-task is idempotent.",
+    "estimated_minutes": 15,
+    "preconditions": "'QA Pilot Project' with one task and one QA test case.\n\nCase: A failed QA execution.",
+    "source_paths": [
+      "backend/work/milestones.py",
+      "backend/work/corrective.py"
+    ],
+    "description": "Owner QA QA-07.2 (Requirements Manager). Status until executed: Not run.\nRequired configuration: None.\nEvidence to capture: Milestone screenshot; corrective task id from both clicks.\nPass/fail criteria: Pass when requirements are versioned and verification requires verified tasks and passing linked tests, and when milestone progress and defect-to-task behave as documented. Fail if code alone (a merged pull request or an agent report) can verify anything.\nCleanup: Archive the test requirement and milestone.\nPotential risks: Low.\nDocumentation: docs/work/requirements.md, docs/work/milestones.md, docs/work/defect-to-task.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-08.1 Connect with a read-only token; credentials stored in the approved namespace",
+    "feature": "QA-08 Trello integration",
+    "priority": "critical",
+    "test_type": "security",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-08",
+      "trello",
+      "owner-decision"
+    ],
+    "steps": [
+      {
+        "instruction": "Integrations → Connect Trello with the three values.",
+        "expected_result": "The connection shows the Trello username and capabilities read and webhooks; writes are off."
+      },
+      {
+        "instruction": "Inspect the connection page and the network responses in developer tools.",
+        "expected_result": "The API key, token and secret never appear."
+      },
+      {
+        "instruction": "In the AWS console (or `aws secretsmanager list-secrets` with a name filter, never get-secret-value) list secrets for this environment.",
+        "expected_result": "The connection's secret is named pjsmidnightlabs/<env>/integrations/<account>/<connection>."
+      }
+    ],
+    "expected_result": "Credentials are verified, hidden and stored under the owner-approved namespace.",
+    "estimated_minutes": 15,
+    "preconditions": "A dedicated Trello account and a **disposable test board** (never an existing production board). Follow docs/integrations/trello-pilot-v0.5.1.md for the full read-only pilot.\n\nCase: Trello API key, read-only token and application secret for a dedicated account.",
+    "source_paths": [
+      "backend/integrations/credentials.py",
+      "backend/integrations/connections.py",
+      "amplify/pml/settings.ts"
+    ],
+    "description": "Owner QA QA-08.1 (Trello integration). Status until executed: Not run.\nRequired configuration: A read-only token (scope=read) and the application secret. INTEGRATION_WEBHOOK_BASE_URL set by the deployment. Writes stay disabled.\nEvidence to capture: Connection page screenshot; the secret name (no value).\nPass/fail criteria: Pass when the read-only pilot steps pass, credentials are never shown again, and the secret name is under pjsmidnightlabs/<env>/integrations/. Fail if any write reaches Trello, a credential appears in a response or log, or the secret is outside the approved namespace.\nCleanup: Disconnect the connection, revoke the token in Trello (Settings → Applications), archive the disposable board in Trello yourself if wanted.\nPotential risks: Medium. A token with write scope could change boards. Use scope=read for this area.\nDocumentation: docs/integrations/trello.md, docs/integrations/trello-pilot-v0.5.1.md, docs/integrations/synchronization-policies.md, docs/architecture/adr/0029-v051-owner-decisions.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-08.2 Bind the disposable board, import, map and synchronise incrementally",
+    "feature": "QA-08 Trello integration",
+    "priority": "critical",
+    "test_type": "end_to_end",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-08",
+      "trello"
+    ],
+    "steps": [
+      {
+        "instruction": "Bind the board to the test project and map lists to statuses and labels to priorities.",
+        "expected_result": "The initial import creates tasks for open cards only, with comments."
+      },
+      {
+        "instruction": "Edit a card title in Trello.",
+        "expected_result": "The task title updates within about a minute (webhook) or after Sync now."
+      },
+      {
+        "instruction": "Set the description field to shared, change it in both places and sync.",
+        "expected_result": "A conflict appears and can be resolved either way."
+      },
+      {
+        "instruction": "Try a card action from a task.",
+        "expected_result": "Refused with external_write_disabled; nothing changes in Trello."
+      }
+    ],
+    "expected_result": "Import, mapping, webhooks and conflicts work and nothing is written to Trello.",
+    "estimated_minutes": 25,
+    "preconditions": "A dedicated Trello account and a **disposable test board** (never an existing production board). Follow docs/integrations/trello-pilot-v0.5.1.md for the full read-only pilot.\n\nCase: Connected read-only connection. A disposable board with three lists, labelled cards and one archived card.",
+    "source_paths": [
+      "backend/integrations/"
+    ],
+    "description": "Owner QA QA-08.2 (Trello integration). Status until executed: Not run.\nRequired configuration: A read-only token (scope=read) and the application secret. INTEGRATION_WEBHOOK_BASE_URL set by the deployment. Writes stay disabled.\nEvidence to capture: Sync history screenshot; the conflict before and after resolution.\nPass/fail criteria: Pass when the read-only pilot steps pass, credentials are never shown again, and the secret name is under pjsmidnightlabs/<env>/integrations/. Fail if any write reaches Trello, a credential appears in a response or log, or the secret is outside the approved namespace.\nCleanup: Disconnect the connection, revoke the token in Trello (Settings → Applications), archive the disposable board in Trello yourself if wanted.\nPotential risks: Medium. A token with write scope could change boards. Use scope=read for this area.\nDocumentation: docs/integrations/trello.md, docs/integrations/trello-pilot-v0.5.1.md, docs/integrations/synchronization-policies.md, docs/architecture/adr/0029-v051-owner-decisions.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-08.3 Revocation, reconnection and disconnect",
+    "feature": "QA-08 Trello integration",
+    "priority": "high",
+    "test_type": "security",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-08",
+      "trello"
+    ],
+    "steps": [
+      {
+        "instruction": "Revoke the token in Trello and press Sync now.",
+        "expected_result": "The connection becomes revoked and a notification is shown."
+      },
+      {
+        "instruction": "Rotate the credentials with a new read-only token of the same Trello member.",
+        "expected_result": "The connection is active again."
+      },
+      {
+        "instruction": "Disconnect.",
+        "expected_result": "Webhooks removed, writes and auto-sync off, secret scheduled for deletion, tasks kept."
+      }
+    ],
+    "expected_result": "Revocation is detected, rotation recovers and disconnect removes access.",
+    "estimated_minutes": 15,
+    "preconditions": "A dedicated Trello account and a **disposable test board** (never an existing production board). Follow docs/integrations/trello-pilot-v0.5.1.md for the full read-only pilot.\n\nCase: Bound board.",
+    "source_paths": [
+      "backend/integrations/connections.py"
+    ],
+    "description": "Owner QA QA-08.3 (Trello integration). Status until executed: Not run.\nRequired configuration: A read-only token (scope=read) and the application secret. INTEGRATION_WEBHOOK_BASE_URL set by the deployment. Writes stay disabled.\nEvidence to capture: Connection status screenshots for each state.\nPass/fail criteria: Pass when the read-only pilot steps pass, credentials are never shown again, and the secret name is under pjsmidnightlabs/<env>/integrations/. Fail if any write reaches Trello, a credential appears in a response or log, or the secret is outside the approved namespace.\nCleanup: Disconnect the connection, revoke the token in Trello (Settings → Applications), archive the disposable board in Trello yourself if wanted.\nPotential risks: Medium. A token with write scope could change boards. Use scope=read for this area.\nDocumentation: docs/integrations/trello.md, docs/integrations/trello-pilot-v0.5.1.md, docs/integrations/synchronization-policies.md, docs/architecture/adr/0029-v051-owner-decisions.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-09.1 Install with the safe installer as a non-root user",
+    "feature": "QA-09 Host enrollment",
+    "priority": "critical",
+    "test_type": "end_to_end",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-09",
+      "hosts",
+      "smoke"
+    ],
+    "steps": [
+      {
+        "instruction": "Run `bash orchestrator/install/install.sh --api-url https://<api-host> --mode monitoring --systemd`.",
+        "expected_result": "It never calls sudo, creates ~/.local/share/pml-orchestrator/venv and a config with execution.enabled = false (mode 0600)."
+      },
+      {
+        "instruction": "Run the installer with sudo (as root).",
+        "expected_result": "It refuses to run as root."
+      },
+      {
+        "instruction": "Run `pml-orchestrator config validate` and `pml-orchestrator doctor`.",
+        "expected_result": "Both pass; doctor reports the version compatibility with the server."
+      }
+    ],
+    "expected_result": "Installation is user-level, safe by default and refuses root.",
+    "estimated_minutes": 15,
+    "preconditions": "One noncritical Linux, Linux Mint, Ubuntu, Debian or WSL 2 machine with Python 3.11+ and Git, logged in as an **ordinary non-root user**.\n\nCase: A checkout of the reviewed release commit.",
+    "source_paths": [
+      "orchestrator/install/",
+      "orchestrator/src/pml_orchestrator/cli.py"
+    ],
+    "description": "Owner QA QA-09.1 (Host enrollment). Status until executed: Not run.\nRequired configuration: Installer in monitoring mode (default). Remote execution stays off for this area.\nEvidence to capture: Terminal output of the installer, validate and doctor (no tokens).\nPass/fail criteria: Pass when the installer runs without sudo, writes a configuration with execution disabled, refuses root, registers only with a single-use token from stdin or a file, and the host's status follows heartbeats. Fail if a token is accepted on the command line, a used or expired token registers, or anything runs as root.\nCleanup: Keep the host for QA-10 … QA-15, or `pml-orchestrator unregister --yes` followed by `orchestrator/install/uninstall.sh`.\nPotential risks: Low. Monitoring mode never claims jobs. Existing agents, tmux sessions and worktrees are not touched.\nDocumentation: docs/orchestrator/installation.md, docs/orchestrator/install-platforms.md, docs/orchestrator/upgrade-and-uninstall.md, docs/orchestrator/linux-systemd.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-09.2 Single-use enrollment token, registration and heartbeats",
+    "feature": "QA-09 Host enrollment",
+    "priority": "critical",
+    "test_type": "security",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-09",
+      "hosts",
+      "smoke"
+    ],
+    "steps": [
+      {
+        "instruction": "Infrastructure → Add host: create a token with a 10-minute lifetime.",
+        "expected_result": "Shown once, with `pml-orchestrator register --token-stdin`."
+      },
+      {
+        "instruction": "Run `register --token abc`.",
+        "expected_result": "Refused; the CLI explains --token-stdin and --token-file."
+      },
+      {
+        "instruction": "Register with --token-stdin.",
+        "expected_result": "Success; credentials.json exists with mode 0600."
+      },
+      {
+        "instruction": "Reuse the token, and use an expired token.",
+        "expected_result": "enrollment_token_used and an expiry error."
+      },
+      {
+        "instruction": "Start the service and watch Infrastructure.",
+        "expected_result": "Online; OS, architecture, resources, providers and execution disabled are shown; no username, home path, environment variable or IP address."
+      }
+    ],
+    "expected_result": "Enrollment is single-use and hosts report only the closed fact schema.",
+    "estimated_minutes": 15,
+    "preconditions": "One noncritical Linux, Linux Mint, Ubuntu, Debian or WSL 2 machine with Python 3.11+ and Git, logged in as an **ordinary non-root user**.\n\nCase: Installed Orchestrator.",
+    "source_paths": [
+      "backend/hosts/",
+      "backend/orchestrator_api/",
+      "orchestrator/src/pml_orchestrator/credentials.py"
+    ],
+    "description": "Owner QA QA-09.2 (Host enrollment). Status until executed: Not run.\nRequired configuration: Installer in monitoring mode (default). Remote execution stays off for this area.\nEvidence to capture: Host detail screenshot; terminal output of the refused attempts.\nPass/fail criteria: Pass when the installer runs without sudo, writes a configuration with execution disabled, refuses root, registers only with a single-use token from stdin or a file, and the host's status follows heartbeats. Fail if a token is accepted on the command line, a used or expired token registers, or anything runs as root.\nCleanup: Keep the host for QA-10 … QA-15, or `pml-orchestrator unregister --yes` followed by `orchestrator/install/uninstall.sh`.\nPotential risks: Low. Monitoring mode never claims jobs. Existing agents, tmux sessions and worktrees are not touched.\nDocumentation: docs/orchestrator/installation.md, docs/orchestrator/install-platforms.md, docs/orchestrator/upgrade-and-uninstall.md, docs/orchestrator/linux-systemd.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-09.3 Status transitions, credential rotation, revocation and uninstall",
+    "feature": "QA-09 Host enrollment",
+    "priority": "high",
+    "test_type": "functional",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-09",
+      "hosts"
+    ],
+    "steps": [
+      {
+        "instruction": "Stop the service.",
+        "expected_result": "Delayed after about 3 minutes, offline after about 10; one host.offline notification."
+      },
+      {
+        "instruction": "Start it and rotate credentials from the host page.",
+        "expected_result": "Heartbeats continue; the audit lists the rotation."
+      },
+      {
+        "instruction": "Revoke credentials.",
+        "expected_result": "The next heartbeat fails with 401 and the host stops claiming."
+      },
+      {
+        "instruction": "Run `orchestrator/install/uninstall.sh --dry-run`.",
+        "expected_result": "It lists only Orchestrator files; repositories, worktrees, tmux sessions and ~/.claude or ~/.codex are never listed."
+      }
+    ],
+    "expected_result": "Host status follows heartbeats and credentials can be rotated and revoked.",
+    "estimated_minutes": 25,
+    "preconditions": "One noncritical Linux, Linux Mint, Ubuntu, Debian or WSL 2 machine with Python 3.11+ and Git, logged in as an **ordinary non-root user**.\n\nCase: Registered, online host.",
+    "source_paths": [
+      "backend/hosts/",
+      "orchestrator/install/uninstall.sh"
+    ],
+    "description": "Owner QA QA-09.3 (Host enrollment). Status until executed: Not run.\nRequired configuration: Installer in monitoring mode (default). Remote execution stays off for this area.\nEvidence to capture: Host status screenshots with timestamps; uninstall dry-run output.\nPass/fail criteria: Pass when the installer runs without sudo, writes a configuration with execution disabled, refuses root, registers only with a single-use token from stdin or a file, and the host's status follows heartbeats. Fail if a token is accepted on the command line, a used or expired token registers, or anything runs as root.\nCleanup: Keep the host for QA-10 … QA-15, or `pml-orchestrator unregister --yes` followed by `orchestrator/install/uninstall.sh`.\nPotential risks: Low. Monitoring mode never claims jobs. Existing agents, tmux sessions and worktrees are not touched.\nDocumentation: docs/orchestrator/installation.md, docs/orchestrator/install-platforms.md, docs/orchestrator/upgrade-and-uninstall.md, docs/orchestrator/linux-systemd.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-10.1 Execution and agent profiles accept only fixed templates",
+    "feature": "QA-10 Agent configuration",
+    "priority": "critical",
+    "test_type": "security",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-10",
+      "agents"
+    ],
+    "steps": [
+      {
+        "instruction": "Create an execution profile with template simulated_success.",
+        "expected_result": "Saved."
+      },
+      {
+        "instruction": "Add an unknown parameter, and a value that starts with '-'.",
+        "expected_result": "Both are refused."
+      },
+      {
+        "instruction": "Create an agent profile for the test project and host using that profile.",
+        "expected_result": "Saved; disabled until execution is enabled."
+      }
+    ],
+    "expected_result": "No free-form commands can be configured from the website.",
+    "estimated_minutes": 10,
+    "preconditions": "QA-09 passed. Optional: Claude Code or Codex installed and signed in on the host.\n\nCase: Agents → Execution profiles.",
+    "source_paths": [
+      "backend/execution/profiles.py",
+      "frontend/src/components/infrastructure/ProfileForms.tsx"
+    ],
+    "description": "Owner QA QA-10.1 (Agent configuration). Status until executed: Not run.\nRequired configuration: Local config.toml providers section. Copilot CLI stays disabled.\nEvidence to capture: Screenshots of the refusals.\nPass/fail criteria: Pass when profiles accept only fixed templates and closed parameters, permission-bypass options are refused everywhere, and capability information is shown honestly: authentication is Unknown unless explicitly checked, and is never inferred from a credential file. Fail if any bypass option is accepted.\nCleanup: Delete test profiles that are not needed for QA-11.\nPotential risks: Low. `doctor --check-auth` may start a short provider call; it does not run a job.\nDocumentation: docs/orchestrator/claude-code.md, docs/orchestrator/codex.md, docs/orchestrator/provider-cli-verification.md, docs/orchestrator/jobs-and-approvals.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-10.2 Provider capabilities, authentication check and bypass refusal",
+    "feature": "QA-10 Agent configuration",
+    "priority": "critical",
+    "test_type": "security",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-10",
+      "agents",
+      "real-provider"
+    ],
+    "steps": [
+      {
+        "instruction": "Open the host detail page.",
+        "expected_result": "Each provider shows installation, version, authentication (Unknown until checked), execution availability, cost enforcement, usage reporting, cancellation and resource isolation support."
+      },
+      {
+        "instruction": "Run `pml-orchestrator doctor --check-auth`.",
+        "expected_result": "Authentication becomes authenticated, not authenticated or unknown. A credential file alone never counts as authenticated."
+      },
+      {
+        "instruction": "Set permission_mode = \"bypassPermissions\", then Codex sandbox danger-full-access, then enable copilot_cli without acknowledged_unverified, running `pml-orchestrator config validate` each time.",
+        "expected_result": "Each is refused; Copilot stays disabled."
+      }
+    ],
+    "expected_result": "Capabilities are reported honestly and bypass options cannot be configured.",
+    "estimated_minutes": 15,
+    "preconditions": "QA-09 passed. Optional: Claude Code or Codex installed and signed in on the host.\n\nCase: Host online.",
+    "source_paths": [
+      "orchestrator/src/pml_orchestrator/providers/",
+      "orchestrator/src/pml_orchestrator/config.py"
+    ],
+    "description": "Owner QA QA-10.2 (Agent configuration). Status until executed: Not run.\nRequired configuration: Local config.toml providers section. Copilot CLI stays disabled.\nEvidence to capture: Host provider table screenshot; validate output.\nPass/fail criteria: Pass when profiles accept only fixed templates and closed parameters, permission-bypass options are refused everywhere, and capability information is shown honestly: authentication is Unknown unless explicitly checked, and is never inferred from a credential file. Fail if any bypass option is accepted.\nCleanup: Delete test profiles that are not needed for QA-11.\nPotential risks: Low. `doctor --check-auth` may start a short provider call; it does not run a job.\nDocumentation: docs/orchestrator/claude-code.md, docs/orchestrator/codex.md, docs/orchestrator/provider-cli-verification.md, docs/orchestrator/jobs-and-approvals.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-10.3 Execution opt-in layers",
+    "feature": "QA-10 Agent configuration",
+    "priority": "critical",
+    "test_type": "security",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-10",
+      "agents",
+      "smoke"
+    ],
+    "steps": [
+      {
+        "instruction": "Open Infrastructure → Execution settings.",
+        "expected_result": "Remote execution off, automatic dispatch off, approval required."
+      },
+      {
+        "instruction": "Enable account, project and host execution, typing ENABLE REMOTE EXECUTION each time.",
+        "expected_result": "Each change requires the phrase and is audited."
+      },
+      {
+        "instruction": "Keep local execution.enabled = false and open a dispatch preview.",
+        "expected_result": "The host is not eligible: local execution disabled."
+      }
+    ],
+    "expected_result": "Every layer is off by default and must be enabled explicitly.",
+    "estimated_minutes": 10,
+    "preconditions": "QA-09 passed. Optional: Claude Code or Codex installed and signed in on the host.\n\nCase: Account remote execution off (default).",
+    "source_paths": [
+      "backend/execution/settings.py",
+      "backend/execution/eligibility.py"
+    ],
+    "description": "Owner QA QA-10.3 (Agent configuration). Status until executed: Not run.\nRequired configuration: Local config.toml providers section. Copilot CLI stays disabled.\nEvidence to capture: Audit log entries; dispatch preview screenshot.\nPass/fail criteria: Pass when profiles accept only fixed templates and closed parameters, permission-bypass options are refused everywhere, and capability information is shown honestly: authentication is Unknown unless explicitly checked, and is never inferred from a credential file. Fail if any bypass option is accepted.\nCleanup: Delete test profiles that are not needed for QA-11.\nPotential risks: Low. `doctor --check-auth` may start a short provider call; it does not run a job.\nDocumentation: docs/orchestrator/claude-code.md, docs/orchestrator/codex.md, docs/orchestrator/provider-cli-verification.md, docs/orchestrator/jobs-and-approvals.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-11.1 Simulated job from prompt review to completion",
+    "feature": "QA-11 Remote job execution",
+    "priority": "critical",
+    "test_type": "end_to_end",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-11",
+      "jobs",
+      "smoke"
+    ],
+    "steps": [
+      {
+        "instruction": "Create a job from the task.",
+        "expected_result": "The prompt is rendered; task text is inside an UNTRUSTED DATA block."
+      },
+      {
+        "instruction": "Change the prompt after review and try to approve.",
+        "expected_result": "prompt_changed."
+      },
+      {
+        "instruction": "Review again, approve and dispatch.",
+        "expected_result": "Claimed → running → completed; the log viewer updates incrementally."
+      },
+      {
+        "instruction": "Open the task.",
+        "expected_result": "It is not verified or completed by the job; the history shows the agent report."
+      }
+    ],
+    "expected_result": "Jobs run only after approval of the exact prompt and never verify tasks.",
+    "estimated_minutes": 15,
+    "preconditions": "QA-10 passed. A **disposable** repository configured on the host under allowed_roots. The host's config in managed mode with execution.enabled = true for the test only.\n\nCase: A task in the test project with the disposable repository.",
+    "source_paths": [
+      "backend/execution/jobs.py",
+      "backend/execution/prompts.py",
+      "orchestrator/src/pml_orchestrator/runner.py"
+    ],
+    "description": "Owner QA QA-11.1 (Remote job execution). Status until executed: Not run.\nRequired configuration: Account, project and host execution enabled for the test account only. Approval required. Automatic dispatch off. Simulated provider.\nEvidence to capture: Job page screenshot with status history; task history screenshot.\nPass/fail criteria: Pass when a simulated job goes from prompt review to completion in its own worktree, approval is bound to the prompt, the task is never verified by the job, and simulated output is clearly labelled with synthetic fixture markup shown as text and secrets redacted. Fail on any of these: execution without approval, a changed prompt accepted after approval, or a fixture secret visible in logs.\nCleanup: Turn host execution off, set the local config back to monitoring, remove job worktrees after review (`pml-orchestrator worktrees`). Turn account remote execution off if it was only enabled for QA.\nPotential risks: Medium. Use only a disposable repository and the simulated provider. The optional real-provider case incurs provider charges.\nDocumentation: docs/orchestrator/jobs-and-approvals.md, docs/orchestrator/pilot-v0.5.1.md, docs/architecture/adr/0029-v051-owner-decisions.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-11.2 Simulated output is labelled; synthetic markup and secrets fixture",
+    "feature": "QA-11 Remote job execution",
+    "priority": "critical",
+    "test_type": "security",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-11",
+      "jobs",
+      "owner-decision"
+    ],
+    "steps": [
+      {
+        "instruction": "Run a simulated_success job for this task.",
+        "expected_result": "The job completes."
+      },
+      {
+        "instruction": "Open the job log.",
+        "expected_result": "The `request:` line shows the markup as literal text (no script runs) and the fake key as [redacted]. The log shows the provider as simulated."
+      },
+      {
+        "instruction": "Check the job, agent profile and budget panel.",
+        "expected_result": "Every place labels the provider 'Simulated (testing only)' or 'Simulated (synthetic numbers)'; cost 0."
+      }
+    ],
+    "expected_result": "Simulated execution cannot be mistaken for real execution, and only synthetic data is echoed.",
+    "estimated_minutes": 10,
+    "preconditions": "QA-10 passed. A **disposable** repository configured on the host under allowed_roots. The host's config in managed mode with execution.enabled = true for the test only.\n\nCase: A task whose title is the synthetic fixture: `QA fixture <script>alert(1)</script> pml_live_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA` (fake key, synthetic data only).",
+    "source_paths": [
+      "orchestrator/src/pml_orchestrator/providers/simulated_agent.py",
+      "backend/execution/redaction.py",
+      "frontend/src/utils/orchestratorLabels.ts"
+    ],
+    "description": "Owner QA QA-11.2 (Remote job execution). Status until executed: Not run.\nRequired configuration: Account, project and host execution enabled for the test account only. Approval required. Automatic dispatch off. Simulated provider.\nEvidence to capture: Log viewer screenshot showing literal markup and [redacted].\nPass/fail criteria: Pass when a simulated job goes from prompt review to completion in its own worktree, approval is bound to the prompt, the task is never verified by the job, and simulated output is clearly labelled with synthetic fixture markup shown as text and secrets redacted. Fail on any of these: execution without approval, a changed prompt accepted after approval, or a fixture secret visible in logs.\nCleanup: Turn host execution off, set the local config back to monitoring, remove job worktrees after review (`pml-orchestrator worktrees`). Turn account remote execution off if it was only enabled for QA.\nPotential risks: Medium. Use only a disposable repository and the simulated provider. The optional real-provider case incurs provider charges.\nDocumentation: docs/orchestrator/jobs-and-approvals.md, docs/orchestrator/pilot-v0.5.1.md, docs/architecture/adr/0029-v051-owner-decisions.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-11.3 Automatic dispatch needs account and project opt-in",
+    "feature": "QA-11 Remote job execution",
+    "priority": "high",
+    "test_type": "security",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-11",
+      "jobs"
+    ],
+    "steps": [
+      {
+        "instruction": "Enable automatic dispatch for the project only.",
+        "expected_result": "The job is not dispatched automatically."
+      },
+      {
+        "instruction": "Enable it for the account too.",
+        "expected_result": "The approved job is dispatched; both changes are audited."
+      },
+      {
+        "instruction": "Turn both off again.",
+        "expected_result": "No further automatic dispatch."
+      }
+    ],
+    "expected_result": "Automatic dispatch is off unless both layers opt in.",
+    "estimated_minutes": 10,
+    "preconditions": "QA-10 passed. A **disposable** repository configured on the host under allowed_roots. The host's config in managed mode with execution.enabled = true for the test only.\n\nCase: Approved job waiting for dispatch.",
+    "source_paths": [
+      "backend/execution/dispatch.py"
+    ],
+    "description": "Owner QA QA-11.3 (Remote job execution). Status until executed: Not run.\nRequired configuration: Account, project and host execution enabled for the test account only. Approval required. Automatic dispatch off. Simulated provider.\nEvidence to capture: Audit log screenshot.\nPass/fail criteria: Pass when a simulated job goes from prompt review to completion in its own worktree, approval is bound to the prompt, the task is never verified by the job, and simulated output is clearly labelled with synthetic fixture markup shown as text and secrets redacted. Fail on any of these: execution without approval, a changed prompt accepted after approval, or a fixture secret visible in logs.\nCleanup: Turn host execution off, set the local config back to monitoring, remove job worktrees after review (`pml-orchestrator worktrees`). Turn account remote execution off if it was only enabled for QA.\nPotential risks: Medium. Use only a disposable repository and the simulated provider. The optional real-provider case incurs provider charges.\nDocumentation: docs/orchestrator/jobs-and-approvals.md, docs/orchestrator/pilot-v0.5.1.md, docs/architecture/adr/0029-v051-owner-decisions.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-11.4 Optional: one small real-provider job (provider charges apply)",
+    "feature": "QA-11 Remote job execution",
+    "priority": "medium",
+    "test_type": "end_to_end",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-11",
+      "jobs",
+      "real-provider"
+    ],
+    "steps": [
+      {
+        "instruction": "Run `pml-orchestrator dry-run` for the assignment.",
+        "expected_result": "The argv contains no permission-bypass option."
+      },
+      {
+        "instruction": "Run one small documentation-only job.",
+        "expected_result": "It completes in its own worktree and branch."
+      },
+      {
+        "instruction": "Review the diff before any merge.",
+        "expected_result": "Only the requested change is present."
+      }
+    ],
+    "expected_result": "A real provider runs inside the documented restrictions.",
+    "estimated_minutes": 30,
+    "preconditions": "QA-10 passed. A **disposable** repository configured on the host under allowed_roots. The host's config in managed mode with execution.enabled = true for the test only.\n\nCase: Only after the owner authorises it. Follow docs/orchestrator/pilot-v0.5.1.md steps 6–16 with a disposable repository and conservative limits.",
+    "source_paths": [
+      "orchestrator/src/pml_orchestrator/providers/"
+    ],
+    "description": "Owner QA QA-11.4 (Remote job execution). Status until executed: Not run.\nRequired configuration: Account, project and host execution enabled for the test account only. Approval required. Automatic dispatch off. Simulated provider.\nEvidence to capture: dry-run output; job page; the diff.\nPass/fail criteria: Pass when a simulated job goes from prompt review to completion in its own worktree, approval is bound to the prompt, the task is never verified by the job, and simulated output is clearly labelled with synthetic fixture markup shown as text and secrets redacted. Fail on any of these: execution without approval, a changed prompt accepted after approval, or a fixture secret visible in logs.\nCleanup: Turn host execution off, set the local config back to monitoring, remove job worktrees after review (`pml-orchestrator worktrees`). Turn account remote execution off if it was only enabled for QA.\nPotential risks: Medium. Use only a disposable repository and the simulated provider. The optional real-provider case incurs provider charges.\nDocumentation: docs/orchestrator/jobs-and-approvals.md, docs/orchestrator/pilot-v0.5.1.md, docs/architecture/adr/0029-v051-owner-decisions.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-12.1 No execution as root, no bypass",
+    "feature": "QA-12 Execution security",
+    "priority": "critical",
+    "test_type": "security",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-12",
+      "security",
+      "owner-decision"
+    ],
+    "steps": [
+      {
+        "instruction": "Run `sudo python3 scripts/simulate_host.py --help` and then with a token file.",
+        "expected_result": "It refuses to start as root; there is no --allow-root-simulated option."
+      },
+      {
+        "instruction": "Start the Orchestrator as root (`sudo -E pml-orchestrator start`) with execution enabled.",
+        "expected_result": "It refuses: 'refusing to run with execution enabled as root'. `pml-orchestrator doctor` as root warns that job execution is refused."
+      },
+      {
+        "instruction": "Inspect orchestrator/Dockerfile and, if Docker is used, `docker run --rm pml-orchestrator id`.",
+        "expected_result": "The image runs as the unprivileged user pml."
+      },
+      {
+        "instruction": "In a root-only sandbox run `sudo scripts/setup_sim_user.sh`.",
+        "expected_result": "The unprivileged user pmlsim is created (or reported as existing)."
+      }
+    ],
+    "expected_result": "Agent jobs never run as root and no bypass exists.",
+    "estimated_minutes": 15,
+    "preconditions": "QA-09 host. A second (isolation) account. AWS console read access for the secret-name check.\n\nCase: Test host with sudo available. The release checkout.",
+    "source_paths": [
+      "scripts/simulate_host.py",
+      "orchestrator/src/pml_orchestrator/",
+      "orchestrator/Dockerfile"
+    ],
+    "description": "Owner QA QA-12.1 (Execution security). Status until executed: Not run.\nRequired configuration: As QA-11.\nEvidence to capture: Terminal output of each refusal; `id` output from the container.\nPass/fail criteria: Pass when nothing runs as root, cross-account access is 404, host credentials and reporting keys are not interchangeable, replays are refused, credential files must be private and logs contain no secrets. Fail on any single exception.\nCleanup: Restore file permissions; delete the temporary root attempt files.\nPotential risks: Medium. Root attempts must be made on the test host only. Never weaken a check to make a step pass.\nDocumentation: docs/orchestrator/security.md, docs/orchestrator/threat-model.md, docs/security/security.md, docs/architecture/adr/0029-v051-owner-decisions.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-12.2 Isolation, credential separation and replay protection",
+    "feature": "QA-12 Execution security",
+    "priority": "critical",
+    "test_type": "security",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-12",
+      "security",
+      "isolation"
+    ],
+    "steps": [
+      {
+        "instruction": "As B open A's host, job, profile, template and rule URLs.",
+        "expected_result": "404 for each."
+      },
+      {
+        "instruction": "Call /v1/orchestrator/heartbeat with a reporting API key.",
+        "expected_result": "401."
+      },
+      {
+        "instruction": "Send a report to /v1/report with a host credential.",
+        "expected_result": "Rejected."
+      },
+      {
+        "instruction": "Replay a host request with the same X-PML-Request-Id.",
+        "expected_result": "409."
+      }
+    ],
+    "expected_result": "Tenants and credential types are strictly separated.",
+    "estimated_minutes": 15,
+    "preconditions": "QA-09 host. A second (isolation) account. AWS console read access for the secret-name check.\n\nCase: Account A with a host, job, profiles and rules. Account B signed in.",
+    "source_paths": [
+      "backend/orchestrator_api/",
+      "backend/hosts/"
+    ],
+    "description": "Owner QA QA-12.2 (Execution security). Status until executed: Not run.\nRequired configuration: As QA-11.\nEvidence to capture: Status codes (credentials masked).\nPass/fail criteria: Pass when nothing runs as root, cross-account access is 404, host credentials and reporting keys are not interchangeable, replays are refused, credential files must be private and logs contain no secrets. Fail on any single exception.\nCleanup: Restore file permissions; delete the temporary root attempt files.\nPotential risks: Medium. Root attempts must be made on the test host only. Never weaken a check to make a step pass.\nDocumentation: docs/orchestrator/security.md, docs/orchestrator/threat-model.md, docs/security/security.md, docs/architecture/adr/0029-v051-owner-decisions.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-12.3 Credential files, redaction and secret namespace",
+    "feature": "QA-12 Execution security",
+    "priority": "critical",
+    "test_type": "security",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-12",
+      "security",
+      "owner-decision"
+    ],
+    "steps": [
+      {
+        "instruction": "chmod 640 credentials.json and start the Orchestrator.",
+        "expected_result": "It refuses the group-readable file."
+      },
+      {
+        "instruction": "Search CloudWatch logs of the dashboard, orchestrator-api and processor functions for pml_live_, pmlh_, pmle_ and eyJ.",
+        "expected_result": "No credential is found."
+      },
+      {
+        "instruction": "List secrets with name prefix pjsmidnightlabs/<env>/ (never get-secret-value).",
+        "expected_result": "Only github-app and integrations/* names exist for this environment."
+      },
+      {
+        "instruction": "Review the IAM policies of the integration Lambdas.",
+        "expected_result": "Webhook and processor have GetSecretValue on pjsmidnightlabs/<env>/integrations/* only."
+      }
+    ],
+    "expected_result": "Secrets are never logged, files are private and the approved namespace is enforced.",
+    "estimated_minutes": 25,
+    "preconditions": "QA-09 host. A second (isolation) account. AWS console read access for the secret-name check.\n\nCase: Registered host. AWS console access to CloudWatch Logs and Secrets Manager (read-only).",
+    "source_paths": [
+      "orchestrator/src/pml_orchestrator/credentials.py",
+      "amplify/pml/resources.ts"
+    ],
+    "description": "Owner QA QA-12.3 (Execution security). Status until executed: Not run.\nRequired configuration: As QA-11.\nEvidence to capture: CloudWatch Logs Insights query and zero-result screenshot; secret names list.\nPass/fail criteria: Pass when nothing runs as root, cross-account access is 404, host credentials and reporting keys are not interchangeable, replays are refused, credential files must be private and logs contain no secrets. Fail on any single exception.\nCleanup: Restore file permissions; delete the temporary root attempt files.\nPotential risks: Medium. Root attempts must be made on the test host only. Never weaken a check to make a step pass.\nDocumentation: docs/orchestrator/security.md, docs/orchestrator/threat-model.md, docs/security/security.md, docs/architecture/adr/0029-v051-owner-decisions.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-13.1 Cancel a running job and stop its process tree",
+    "feature": "QA-13 Cancellation and recovery",
+    "priority": "critical",
+    "test_type": "end_to_end",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-13",
+      "recovery"
+    ],
+    "steps": [
+      {
+        "instruction": "Cancel it from the job page.",
+        "expected_result": "cancelling, then cancelled within one lease renewal."
+      },
+      {
+        "instruction": "On the host run `ps -ef | grep simulated_agent`.",
+        "expected_result": "No process of the job remains."
+      }
+    ],
+    "expected_result": "Cancellation reaches the host and stops every process of the job.",
+    "estimated_minutes": 10,
+    "preconditions": "QA-11 setup with a simulated_slow execution profile (slow_seconds 600). Ability to disconnect the test host from the network (unplug, disable Wi-Fi or `nmcli networking off`).\n\nCase: A running simulated_slow job.",
+    "source_paths": [
+      "orchestrator/src/pml_orchestrator/runner.py",
+      "orchestrator/src/pml_orchestrator/executor.py"
+    ],
+    "description": "Owner QA QA-13.1 (Cancellation and recovery). Status until executed: Not run.\nRequired configuration: Account setting max_offline_seconds at the default 300 (or lowered to 60 for a quicker test). Local [watchdog] defaults.\nEvidence to capture: Job status history; ps output.\nPass/fail criteria: Pass when cancellation stops the whole process tree, a disconnected host stops the job locally within the offline bound, interrupted jobs become Recovery Required and are never retried automatically, and emergency stop and credential revocation stop jobs. Fail if a job runs past the offline bound or is retried automatically.\nCleanup: Clear the emergency stop (reason + phrase), reconcile Recovery Required jobs, restore networking.\nPotential risks: Medium. Disconnecting the network affects other work on that machine. Use the test host only.\nDocumentation: docs/orchestrator/runtime-safety.md, docs/orchestrator/emergency-shutdown.md, docs/orchestrator/jobs-and-approvals.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-13.2 Network interruption: local watchdog and Recovery Required",
+    "feature": "QA-13 Cancellation and recovery",
+    "priority": "critical",
+    "test_type": "end_to_end",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-13",
+      "recovery",
+      "v051"
+    ],
+    "steps": [
+      {
+        "instruction": "Disconnect the host from the network.",
+        "expected_result": "After connectivity_timeout_seconds (60 s) the local log records a warning; the job keeps running."
+      },
+      {
+        "instruction": "Wait past max_offline_seconds.",
+        "expected_result": "The host stops the process tree locally (check with ps) and records the job as interrupted."
+      },
+      {
+        "instruction": "Reconnect.",
+        "expected_result": "The host reports the interruption before claiming new work; the website shows Recovery Required, never an automatic retry."
+      },
+      {
+        "instruction": "Reconcile the job from the website with a decision.",
+        "expected_result": "Recorded in the job history."
+      }
+    ],
+    "expected_result": "A disconnected host cannot keep executing beyond the offline bound.",
+    "estimated_minutes": 20,
+    "preconditions": "QA-11 setup with a simulated_slow execution profile (slow_seconds 600). Ability to disconnect the test host from the network (unplug, disable Wi-Fi or `nmcli networking off`).\n\nCase: A running simulated_slow job. Note the time.",
+    "source_paths": [
+      "orchestrator/src/pml_orchestrator/runner.py",
+      "backend/execution/maintenance.py"
+    ],
+    "description": "Owner QA QA-13.2 (Cancellation and recovery). Status until executed: Not run.\nRequired configuration: Account setting max_offline_seconds at the default 300 (or lowered to 60 for a quicker test). Local [watchdog] defaults.\nEvidence to capture: Local log lines with timestamps; job page after reconnect.\nPass/fail criteria: Pass when cancellation stops the whole process tree, a disconnected host stops the job locally within the offline bound, interrupted jobs become Recovery Required and are never retried automatically, and emergency stop and credential revocation stop jobs. Fail if a job runs past the offline bound or is retried automatically.\nCleanup: Clear the emergency stop (reason + phrase), reconcile Recovery Required jobs, restore networking.\nPotential risks: Medium. Disconnecting the network affects other work on that machine. Use the test host only.\nDocumentation: docs/orchestrator/runtime-safety.md, docs/orchestrator/emergency-shutdown.md, docs/orchestrator/jobs-and-approvals.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-13.3 Emergency stop, kill switch, credential revocation and service restart",
+    "feature": "QA-13 Cancellation and recovery",
+    "priority": "critical",
+    "test_type": "security",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-13",
+      "recovery"
+    ],
+    "steps": [
+      {
+        "instruction": "Emergency stop with a reason.",
+        "expected_result": "Running jobs are cancelled; queued jobs are held; heartbeats return emergency_stop."
+      },
+      {
+        "instruction": "Clear it (reason + ENABLE REMOTE EXECUTION), start a job, then turn on the project kill switch.",
+        "expected_result": "The project's running job is cancelled."
+      },
+      {
+        "instruction": "Start a job and revoke the host credentials.",
+        "expected_result": "The host gets 401, stops every managed job locally and stops claiming."
+      },
+      {
+        "instruction": "Re-enroll, start a job and stop the service mid-run, then start it again.",
+        "expected_result": "The job is Recovery Required and is not restarted; `pml-orchestrator recover` lists it."
+      }
+    ],
+    "expected_result": "Every stop mechanism works and nothing restarts automatically.",
+    "estimated_minutes": 30,
+    "preconditions": "QA-11 setup with a simulated_slow execution profile (slow_seconds 600). Ability to disconnect the test host from the network (unplug, disable Wi-Fi or `nmcli networking off`).\n\nCase: Two running simulated_slow jobs.",
+    "source_paths": [
+      "backend/execution/settings.py",
+      "orchestrator/src/pml_orchestrator/service.py"
+    ],
+    "description": "Owner QA QA-13.3 (Cancellation and recovery). Status until executed: Not run.\nRequired configuration: Account setting max_offline_seconds at the default 300 (or lowered to 60 for a quicker test). Local [watchdog] defaults.\nEvidence to capture: Audit log entries; job pages; local log lines.\nPass/fail criteria: Pass when cancellation stops the whole process tree, a disconnected host stops the job locally within the offline bound, interrupted jobs become Recovery Required and are never retried automatically, and emergency stop and credential revocation stop jobs. Fail if a job runs past the offline bound or is retried automatically.\nCleanup: Clear the emergency stop (reason + phrase), reconcile Recovery Required jobs, restore networking.\nPotential risks: Medium. Disconnecting the network affects other work on that machine. Use the test host only.\nDocumentation: docs/orchestrator/runtime-safety.md, docs/orchestrator/emergency-shutdown.md, docs/orchestrator/jobs-and-approvals.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-14.1 Resource enforcement reporting and required limits",
+    "feature": "QA-14 Resource and budget limits",
+    "priority": "critical",
+    "test_type": "functional",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-14",
+      "limits",
+      "v051"
+    ],
+    "steps": [
+      {
+        "instruction": "Set memory_max_mb = 2048, max_processes = 256 and restart.",
+        "expected_result": "Host detail → Resources shows each limit as enforced, unavailable or unsupported, plus isolation (systemd_scope, rlimit or none)."
+      },
+      {
+        "instruction": "Set required = [\"memory\"] on a host where memory is not enforced.",
+        "expected_result": "The host reports local execution disabled and refuses jobs with 'required resource limits cannot be enforced'."
+      },
+      {
+        "instruction": "Set a 60-second max duration on the execution profile and run simulated_slow.",
+        "expected_result": "The job ends timed_out locally."
+      }
+    ],
+    "expected_result": "Resource limits are enforced where possible and never ignored silently.",
+    "estimated_minutes": 20,
+    "preconditions": "QA-11 setup. For the systemd case: a host with a systemd user manager and cgroup v2 delegation.\n\nCase: Host online.",
+    "source_paths": [
+      "orchestrator/src/pml_orchestrator/resources.py",
+      "frontend/src/pages/app/infrastructure/"
+    ],
+    "description": "Owner QA QA-14.1 (Resource and budget limits). Status until executed: Not run.\nRequired configuration: Local [resources] limits (memory_max_mb, max_processes, min_free_disk_mb). Budgets in Infrastructure → Budgets with small limits (for example account daily $2.00, default job estimate $1.00).\nEvidence to capture: Resources tab screenshot; job page.\nPass/fail criteria: Pass when each configured limit is reported as enforced, unsupported, unavailable or not configured, required limits block execution when not enforced, budgets block new claims atomically with a clear reason, and estimated costs are always labelled estimated. Fail if an unverified limit is shown as enforced or an estimate is shown as exact.\nCleanup: Remove the test budgets and the hard-limit policy; restore [resources] defaults.\nPotential risks: Low with the simulated provider. Monetary enforcement for real providers is limited (see budgets doc).\nDocumentation: docs/orchestrator/budgets.md, docs/orchestrator/runtime-safety.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-14.2 Budgets block new work atomically with clear reasons",
+    "feature": "QA-14 Resource and budget limits",
+    "priority": "critical",
+    "test_type": "functional",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-14",
+      "limits",
+      "v051"
+    ],
+    "steps": [
+      {
+        "instruction": "Dispatch all three.",
+        "expected_result": "Two are claimed; the third is blocked with a reason naming the account daily budget (UTC day)."
+      },
+      {
+        "instruction": "Open Infrastructure → Budgets.",
+        "expected_result": "Usage is split into provider reported, estimated and reserved; a warning notification appeared at the thresholds."
+      },
+      {
+        "instruction": "Let the jobs finish.",
+        "expected_result": "Simulated spend settles as provider reported (synthetic, $0)."
+      }
+    ],
+    "expected_result": "Shared budgets cannot be exceeded by new claims and amounts are labelled by kind.",
+    "estimated_minutes": 20,
+    "preconditions": "QA-11 setup. For the systemd case: a host with a systemd user manager and cgroup v2 delegation.\n\nCase: Account daily limit $2.00; default job estimate $1.00; three approved simulated jobs.",
+    "source_paths": [
+      "backend/execution/budgets.py",
+      "frontend/src/pages/app/infrastructure/Budgets.tsx"
+    ],
+    "description": "Owner QA QA-14.2 (Resource and budget limits). Status until executed: Not run.\nRequired configuration: Local [resources] limits (memory_max_mb, max_processes, min_free_disk_mb). Budgets in Infrastructure → Budgets with small limits (for example account daily $2.00, default job estimate $1.00).\nEvidence to capture: Budgets page screenshot; blocked job reason.\nPass/fail criteria: Pass when each configured limit is reported as enforced, unsupported, unavailable or not configured, required limits block execution when not enforced, budgets block new claims atomically with a clear reason, and estimated costs are always labelled estimated. Fail if an unverified limit is shown as enforced or an estimate is shown as exact.\nCleanup: Remove the test budgets and the hard-limit policy; restore [resources] defaults.\nPotential risks: Low with the simulated provider. Monetary enforcement for real providers is limited (see budgets doc).\nDocumentation: docs/orchestrator/budgets.md, docs/orchestrator/runtime-safety.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-14.3 Hard cost limit policy and audited exception",
+    "feature": "QA-14 Resource and budget limits",
+    "priority": "high",
+    "test_type": "security",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-14",
+      "limits",
+      "v051"
+    ],
+    "steps": [
+      {
+        "instruction": "Turn on require_hard_cost_limit for the project and submit a Codex job.",
+        "expected_result": "409 hard_cost_limit_unsupported with the reasons."
+      },
+      {
+        "instruction": "Grant a policy exception with a written reason and submit again.",
+        "expected_result": "Accepted; the job page shows the exception; the audit log lists the grant and its use."
+      }
+    ],
+    "expected_result": "Hard monetary limits are never claimed where the provider cannot support them.",
+    "estimated_minutes": 10,
+    "preconditions": "QA-11 setup. For the systemd case: a host with a systemd user manager and cgroup v2 delegation.\n\nCase: A Codex (estimated cost) execution profile; it does not need to run.",
+    "source_paths": [
+      "backend/execution/budgets.py"
+    ],
+    "description": "Owner QA QA-14.3 (Resource and budget limits). Status until executed: Not run.\nRequired configuration: Local [resources] limits (memory_max_mb, max_processes, min_free_disk_mb). Budgets in Infrastructure → Budgets with small limits (for example account daily $2.00, default job estimate $1.00).\nEvidence to capture: The 409 response; audit log entries.\nPass/fail criteria: Pass when each configured limit is reported as enforced, unsupported, unavailable or not configured, required limits block execution when not enforced, budgets block new claims atomically with a clear reason, and estimated costs are always labelled estimated. Fail if an unverified limit is shown as enforced or an estimate is shown as exact.\nCleanup: Remove the test budgets and the hard-limit policy; restore [resources] defaults.\nPotential risks: Low with the simulated provider. Monetary enforcement for real providers is limited (see budgets doc).\nDocumentation: docs/orchestrator/budgets.md, docs/orchestrator/runtime-safety.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-15.1 One worktree and branch per job; owner checkout untouched",
+    "feature": "QA-15 Git worktree management",
+    "priority": "critical",
+    "test_type": "end_to_end",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-15",
+      "worktrees"
+    ],
+    "steps": [
+      {
+        "instruction": "Run `git worktree list` in the owner checkout.",
+        "expected_result": "A worktree on pml/<task-key> under worktree_root."
+      },
+      {
+        "instruction": "Run `git status` in the owner checkout.",
+        "expected_result": "Unchanged from before the test."
+      },
+      {
+        "instruction": "Create a job that targets main directly.",
+        "expected_result": "Refused."
+      },
+      {
+        "instruction": "Create two jobs for the same branch.",
+        "expected_result": "The second is refused before running."
+      }
+    ],
+    "expected_result": "Jobs are isolated in their own worktrees and branches.",
+    "estimated_minutes": 15,
+    "preconditions": "QA-11 setup with the disposable repository. A note of `git status` and `git worktree list` in the owner checkout before testing.\n\nCase: A completed simulated job with write_commit = true.",
+    "source_paths": [
+      "orchestrator/src/pml_orchestrator/worktree.py"
+    ],
+    "description": "Owner QA QA-15.1 (Git worktree management). Status until executed: Not run.\nRequired configuration: repositories.<name> with worktree_root outside the checkout and base_branches = [\"main\"].\nEvidence to capture: git worktree list and git status output.\nPass/fail criteria: Pass when every job gets its own worktree and branch, the owner checkout and owner worktrees are untouched, nothing destructive is ever run, and task branch associations and warnings appear. Fail on any force operation, discarded change or modified owner checkout.\nCleanup: Review and remove job worktrees with `git worktree remove` (no --force) after checking their diffs. Keep branches until reviewed.\nPotential risks: Medium if run on a real repository. Use the disposable repository only.\nDocumentation: docs/orchestrator/worktrees.md, docs/work/branches.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-15.2 Cleanup never destroys work",
+    "feature": "QA-15 Git worktree management",
+    "priority": "critical",
+    "test_type": "security",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-15",
+      "worktrees"
+    ],
+    "steps": [
+      {
+        "instruction": "Run `pml-orchestrator worktrees` to list job worktrees, then `pml-orchestrator worktrees cleanup <path> --dry-run` for the dirty job worktree and for the owner worktree.",
+        "expected_result": "Both are refused; nothing is removed."
+      },
+      {
+        "instruction": "Commit or stash the change yourself, then run `pml-orchestrator worktrees cleanup <path> --dry-run` and the same command without --dry-run.",
+        "expected_result": "The dry run prints `git worktree remove` without --force; the cleanup removes only that worktree and its branch remains."
+      }
+    ],
+    "expected_result": "No destructive Git command is ever run.",
+    "estimated_minutes": 10,
+    "preconditions": "QA-11 setup with the disposable repository. A note of `git status` and `git worktree list` in the owner checkout before testing.\n\nCase: A job worktree with an uncommitted change; one owner-created worktree.",
+    "source_paths": [
+      "orchestrator/src/pml_orchestrator/worktree.py"
+    ],
+    "description": "Owner QA QA-15.2 (Git worktree management). Status until executed: Not run.\nRequired configuration: repositories.<name> with worktree_root outside the checkout and base_branches = [\"main\"].\nEvidence to capture: Command output.\nPass/fail criteria: Pass when every job gets its own worktree and branch, the owner checkout and owner worktrees are untouched, nothing destructive is ever run, and task branch associations and warnings appear. Fail on any force operation, discarded change or modified owner checkout.\nCleanup: Review and remove job worktrees with `git worktree remove` (no --force) after checking their diffs. Keep branches until reviewed.\nPotential risks: Medium if run on a real repository. Use the disposable repository only.\nDocumentation: docs/orchestrator/worktrees.md, docs/work/branches.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-15.3 Task branch associations and warnings",
+    "feature": "QA-15 Git worktree management",
+    "priority": "high",
+    "test_type": "functional",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-15",
+      "worktrees",
+      "v051"
+    ],
+    "steps": [
+      {
+        "instruction": "Open the task.",
+        "expected_result": "A warning says the development task has no associated branch."
+      },
+      {
+        "instruction": "Add a branch in the Branches panel, then run a job for the task.",
+        "expected_result": "The job's branch, worktree and job id are merged into the association (source job)."
+      },
+      {
+        "instruction": "Assign two agents to the same development branch.",
+        "expected_result": "A warning names the shared branch; nothing is blocked."
+      },
+      {
+        "instruction": "Open the project, the GitHub repository and the job pages.",
+        "expected_result": "The same associations are shown."
+      }
+    ],
+    "expected_result": "Branch associations are recorded and warnings are advisory.",
+    "estimated_minutes": 15,
+    "preconditions": "QA-11 setup with the disposable repository. A note of `git status` and `git worktree list` in the owner checkout before testing.\n\nCase: A development task without a branch.",
+    "source_paths": [
+      "backend/work/",
+      "frontend/src/pages/app/tasks/"
+    ],
+    "description": "Owner QA QA-15.3 (Git worktree management). Status until executed: Not run.\nRequired configuration: repositories.<name> with worktree_root outside the checkout and base_branches = [\"main\"].\nEvidence to capture: Branches panel screenshot with warnings.\nPass/fail criteria: Pass when every job gets its own worktree and branch, the owner checkout and owner worktrees are untouched, nothing destructive is ever run, and task branch associations and warnings appear. Fail on any force operation, discarded change or modified owner checkout.\nCleanup: Review and remove job worktrees with `git worktree remove` (no --force) after checking their diffs. Keep branches until reviewed.\nPotential risks: Medium if run on a real repository. Use the disposable repository only.\nDocumentation: docs/orchestrator/worktrees.md, docs/work/branches.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-16.1 Recommend-first rules, dry run and apply",
+    "feature": "QA-16 Workflow automation",
+    "priority": "high",
+    "test_type": "functional",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-16",
+      "rules"
+    ],
+    "steps": [
+      {
+        "instruction": "Try automatic mode for a recommend-only action.",
+        "expected_result": "Refused."
+      },
+      {
+        "instruction": "Dry-run a rule.",
+        "expected_result": "Nothing is written."
+      },
+      {
+        "instruction": "Open a pull request on the test repository with a PR-opened rule active.",
+        "expected_result": "One recommendation is created; applying it records you as the actor."
+      }
+    ],
+    "expected_result": "Rules recommend first and apply only on user action.",
+    "estimated_minutes": 15,
+    "preconditions": "'QA Pilot Project' with a tracked test repository (QA-04).\n\nCase: Orchestrator → Rules.",
+    "source_paths": [
+      "backend/rules/"
+    ],
+    "description": "Owner QA QA-16.1 (Workflow automation). Status until executed: Not run.\nRequired configuration: Rules in recommend mode. Rule limit at its default.\nEvidence to capture: Recommendation screenshot; audit entry.\nPass/fail criteria: Pass when rules recommend first, dry runs write nothing, each (rule, event) pair has one durable execution, failed actions are retried and then dead-lettered with one failure notification, and a user retry works. Fail on duplicate actions, duplicate notifications or a lost execution.\nCleanup: Deactivate or delete the test rules.\nPotential risks: Low. Rules never write to external systems unless writes are enabled (they are off).\nDocumentation: docs/orchestrator/rules-and-recommendations.md, docs/orchestrator/notifications.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-16.2 Durable executions, retries, dead letters and user retry",
+    "feature": "QA-16 Workflow automation",
+    "priority": "critical",
+    "test_type": "functional",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-16",
+      "rules",
+      "v051"
+    ],
+    "steps": [
+      {
+        "instruction": "Trigger the rule.",
+        "expected_result": "Its execution list shows the execution moving to failed or dead_letter after the allowed attempts; one rule.failed notification is created."
+      },
+      {
+        "instruction": "Trigger the same event again (redelivery).",
+        "expected_result": "No second execution and no duplicate notification."
+      },
+      {
+        "instruction": "Fix the cause and choose Retry on the dead-lettered execution.",
+        "expected_result": "It completes once."
+      },
+      {
+        "instruction": "Create rules up to the account limit from two tabs at once.",
+        "expected_result": "The limit is never exceeded."
+      }
+    ],
+    "expected_result": "Rule actions are durable and never duplicated; exactly-once across external systems is not claimed.",
+    "estimated_minutes": 20,
+    "preconditions": "'QA Pilot Project' with a tracked test repository (QA-04).\n\nCase: A rule whose action will fail permanently (for example an action that needs an approval).",
+    "source_paths": [
+      "backend/rules/runner.py",
+      "backend/rules/store.py",
+      "frontend/src/pages/app/orchestrator/"
+    ],
+    "description": "Owner QA QA-16.2 (Workflow automation). Status until executed: Not run.\nRequired configuration: Rules in recommend mode. Rule limit at its default.\nEvidence to capture: Rule execution list screenshot; notifications list.\nPass/fail criteria: Pass when rules recommend first, dry runs write nothing, each (rule, event) pair has one durable execution, failed actions are retried and then dead-lettered with one failure notification, and a user retry works. Fail on duplicate actions, duplicate notifications or a lost execution.\nCleanup: Deactivate or delete the test rules.\nPotential risks: Low. Rules never write to external systems unless writes are enabled (they are off).\nDocumentation: docs/orchestrator/rules-and-recommendations.md, docs/orchestrator/notifications.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-17.1 Email is disabled by default",
+    "feature": "QA-17 Email notifications",
+    "priority": "critical",
+    "test_type": "functional",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-17",
+      "email",
+      "smoke"
+    ],
+    "steps": [
+      {
+        "instruction": "Open Notifications → Email notifications.",
+        "expected_result": "Status not_configured; email cannot be turned on."
+      },
+      {
+        "instruction": "Create an in-app notification (for example stop a host).",
+        "expected_result": "It appears in the inbox as before."
+      },
+      {
+        "instruction": "PUT /v1/notifications/email with a recipient field.",
+        "expected_result": "422."
+      }
+    ],
+    "expected_result": "Nothing is queued or sent until SES is configured, and in-app notifications are unaffected.",
+    "estimated_minutes": 8,
+    "preconditions": "For case 1: nothing. For cases 2 and 3: the owner has verified an SES identity and set PML_EMAIL_SENDER and PML_EMAIL_IDENTITY_ARN, the email worker schedules and its IAM (docs/notifications/email.md). In the SES sandbox the recipient must be verified too.\n\nCase: SES not configured (default deployment).",
+    "source_paths": [
+      "backend/notifications/email.py",
+      "backend/notifications/email_api.py"
+    ],
+    "description": "Owner QA QA-17.1 (Email notifications). Status until executed: Not run.\nRequired configuration: SES identity, sender and identity ARN variables, optional configuration set and app base URL.\nEvidence to capture: Settings screenshot; 422 response.\nPass/fail criteria: Pass when email is not_configured and cannot be enabled until SES is configured, and afterwards test and real notifications are delivered at most once with duplicate suppression, rate limits and masked history. The recipient must never be client-supplied. Fail on any email to an address other than the owner's verified address.\nCleanup: Turn email off in account settings. Remove project overrides.\nPotential risks: Low. SES sandbox limits apply; sends to unverified recipients fail and appear as failed.\nDocumentation: docs/notifications/email.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-17.2 Test email, delivery history and preferences",
+    "feature": "QA-17 Email notifications",
+    "priority": "high",
+    "test_type": "end_to_end",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-17",
+      "email"
+    ],
+    "steps": [
+      {
+        "instruction": "Enable email with minimum severity warning and immediate mode.",
+        "expected_result": "Status enabled; audited."
+      },
+      {
+        "instruction": "Send test email.",
+        "expected_result": "It arrives within about a minute; history shows sent with a masked address."
+      },
+      {
+        "instruction": "Add a project override that turns email off and trigger a job failure in that project.",
+        "expected_result": "No email; the in-app notification exists."
+      }
+    ],
+    "expected_result": "Email delivery respects preferences and records history without full addresses.",
+    "estimated_minutes": 20,
+    "preconditions": "For case 1: nothing. For cases 2 and 3: the owner has verified an SES identity and set PML_EMAIL_SENDER and PML_EMAIL_IDENTITY_ARN, the email worker schedules and its IAM (docs/notifications/email.md). In the SES sandbox the recipient must be verified too.\n\nCase: SES configured by the owner.",
+    "source_paths": [
+      "backend/notifications/email_worker.py"
+    ],
+    "description": "Owner QA QA-17.2 (Email notifications). Status until executed: Not run.\nRequired configuration: SES identity, sender and identity ARN variables, optional configuration set and app base URL.\nEvidence to capture: Received e-mail headers (From, Date); history screenshot.\nPass/fail criteria: Pass when email is not_configured and cannot be enabled until SES is configured, and afterwards test and real notifications are delivered at most once with duplicate suppression, rate limits and masked history. The recipient must never be client-supplied. Fail on any email to an address other than the owner's verified address.\nCleanup: Turn email off in account settings. Remove project overrides.\nPotential risks: Low. SES sandbox limits apply; sends to unverified recipients fail and appear as failed.\nDocumentation: docs/notifications/email.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-17.3 Duplicate suppression, rate limits and daily summary",
+    "feature": "QA-17 Email notifications",
+    "priority": "medium",
+    "test_type": "functional",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-17",
+      "email"
+    ],
+    "steps": [
+      {
+        "instruction": "Trigger the same notification twice within 6 hours.",
+        "expected_result": "One email; the second is suppressed in history."
+      },
+      {
+        "instruction": "Switch to daily_summary mode and trigger two notifications.",
+        "expected_result": "One summary email the next day."
+      }
+    ],
+    "expected_result": "Emails are deduplicated, rate-limited and summarised as configured.",
+    "estimated_minutes": 30,
+    "preconditions": "For case 1: nothing. For cases 2 and 3: the owner has verified an SES identity and set PML_EMAIL_SENDER and PML_EMAIL_IDENTITY_ARN, the email worker schedules and its IAM (docs/notifications/email.md). In the SES sandbox the recipient must be verified too.\n\nCase: SES configured; email enabled.",
+    "source_paths": [
+      "backend/notifications/email_worker.py"
+    ],
+    "description": "Owner QA QA-17.3 (Email notifications). Status until executed: Not run.\nRequired configuration: SES identity, sender and identity ARN variables, optional configuration set and app base URL.\nEvidence to capture: History screenshot with suppressed entries.\nPass/fail criteria: Pass when email is not_configured and cannot be enabled until SES is configured, and afterwards test and real notifications are delivered at most once with duplicate suppression, rate limits and masked history. The recipient must never be client-supplied. Fail on any email to an address other than the owner's verified address.\nCleanup: Turn email off in account settings. Remove project overrides.\nPotential risks: Low. SES sandbox limits apply; sends to unverified recipients fail and appear as failed.\nDocumentation: docs/notifications/email.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-18.1 Requirement to verified task through an approved job, GitHub and QA",
+    "feature": "QA-18 Complete development lifecycle",
+    "priority": "critical",
+    "test_type": "end_to_end",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-18",
+      "lifecycle"
+    ],
+    "steps": [
+      {
+        "instruction": "Create a requirement and a development task linked to it, with a branch association.",
+        "expected_result": "Traceability shows the link."
+      },
+      {
+        "instruction": "Create, review, approve and dispatch a job for the task.",
+        "expected_result": "It completes in its worktree."
+      },
+      {
+        "instruction": "Push the job branch and open a pull request on the disposable repository.",
+        "expected_result": "The task shows the pull request; nothing is verified."
+      },
+      {
+        "instruction": "Run the linked test case and fail it; create a defect and a corrective task.",
+        "expected_result": "The corrective task is linked."
+      },
+      {
+        "instruction": "Fix, retest (pass), verify the defect, verify the task and the requirement as a person.",
+        "expected_result": "Every verification is attributed to you."
+      }
+    ],
+    "expected_result": "The whole lifecycle is traceable and only a person verifies.",
+    "estimated_minutes": 60,
+    "preconditions": "QA-03 … QA-16 set up on the test project, test host and disposable repository.\n\nCase: Everything above.",
+    "source_paths": [
+      "backend/work/",
+      "backend/execution/",
+      "backend/qa/"
+    ],
+    "description": "Owner QA QA-18.1 (Complete development lifecycle). Status until executed: Not run.\nRequired configuration: As QA-11, with GitHub tracking of the disposable repository.\nEvidence to capture: Traceability screenshot at the end; the requirement history.\nPass/fail criteria: Pass when one requirement can be followed from creation to verification by a person, with every link visible and no automatic verification anywhere, and when the readiness page reports honestly. Fail if any step verifies or completes work without a person, or an unverified component is shown as healthy.\nCleanup: Archive the lifecycle requirement, task, defect and plan; follow the QA-11 and QA-15 cleanup.\nPotential risks: Medium (uses remote execution). Disposable repository and simulated provider only, unless the pilot authorises a real provider.\nDocumentation: docs/orchestrator/pilot-v0.5.1.md, docs/operations/readiness.md, docs/work/defect-to-task.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-18.2 Readiness page reports honestly",
+    "feature": "QA-18 Complete development lifecycle",
+    "priority": "high",
+    "test_type": "functional",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-18",
+      "lifecycle",
+      "v051"
+    ],
+    "steps": [
+      {
+        "instruction": "Open Readiness.",
+        "expected_result": "Each component has a status (configured, not configured, healthy, degraded, unsupported, unverified or failed); no secret values, ARNs, queue URLs or account ids are shown."
+      },
+      {
+        "instruction": "Check Required owner QA.",
+        "expected_result": "unverified while any owner-qa case has not passed (never healthy)."
+      },
+      {
+        "instruction": "Stop the test host and reload.",
+        "expected_result": "Hosts and Orchestrator API change status accordingly."
+      }
+    ],
+    "expected_result": "Nothing unverified is displayed as healthy.",
+    "estimated_minutes": 10,
+    "preconditions": "QA-03 … QA-16 set up on the test project, test host and disposable repository.\n\nCase: The readiness page deployed (/readiness).",
+    "source_paths": [
+      "backend/readiness/",
+      "frontend/src/pages/app/infrastructure/Readiness.tsx"
+    ],
+    "description": "Owner QA QA-18.2 (Complete development lifecycle). Status until executed: Not run.\nRequired configuration: As QA-11, with GitHub tracking of the disposable repository.\nEvidence to capture: Readiness page screenshot.\nPass/fail criteria: Pass when one requirement can be followed from creation to verification by a person, with every link visible and no automatic verification anywhere, and when the readiness page reports honestly. Fail if any step verifies or completes work without a person, or an unverified component is shown as healthy.\nCleanup: Archive the lifecycle requirement, task, defect and plan; follow the QA-11 and QA-15 cleanup.\nPotential risks: Medium (uses remote execution). Disposable repository and simulated provider only, unless the pilot authorises a real provider.\nDocumentation: docs/orchestrator/pilot-v0.5.1.md, docs/operations/readiness.md, docs/work/defect-to-task.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-19.1 Amplify build, deployed commit and backend outputs",
+    "feature": "QA-19 Production deployment verification",
+    "priority": "critical",
+    "test_type": "smoke",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-19",
+      "deployment",
+      "smoke"
+    ],
+    "steps": [
+      {
+        "instruction": "Run `scripts/verify_deployment.sh aws <region> main`.",
+        "expected_result": "The newest main job is SUCCEED with the v0.5.1 merge commit."
+      },
+      {
+        "instruction": "Compare the CloudFormation outputs (IntegrationWebhookUrl, OrchestratorApiUrl, IntegrationSecretPrefix) with docs/deployment/amplify.md.",
+        "expected_result": "All present; IntegrationSecretPrefix is pjsmidnightlabs/prod/integrations/."
+      },
+      {
+        "instruction": "Count API routes: `aws apigatewayv2 get-routes --api-id <id> --query 'length(Items)'`.",
+        "expected_result": "Matches the count in the v0.5.1 architecture review for the deployed commit."
+      }
+    ],
+    "expected_result": "The deployment matches the merged code.",
+    "estimated_minutes": 20,
+    "preconditions": "AWS access with the read-only verification policy in docs/deployment/verification-v0.5.1.md. A terminal with the AWS CLI, curl and Node.js (for the rendered smoke test).\n\nCase: Read-only AWS credentials.",
+    "source_paths": [
+      "scripts/verify_deployment.sh",
+      "amplify/pml/"
+    ],
+    "description": "Owner QA QA-19.1 (Production deployment verification). Status until executed: Not run.\nRequired configuration: None. Read-only. Do not change production infrastructure during this area.\nEvidence to capture: Script output saved as a file attached to the run.\nPass/fail criteria: Pass when the deployed commit is the merge commit of v0.5.1, every expected resource exists, alarms are OK, DLQs are empty, secrets exist only under the approved names, and the website checks pass or are recorded as known gaps with an owner decision. Fail on a failed build, a commit mismatch, a non-empty DLQ without explanation, or a secret outside the namespace.\nCleanup: None (read-only). Remove the verification IAM user or role afterwards if it was created only for this run.\nPotential risks: Low if read-only commands are used. Never run get-secret-value, put, delete or update commands.\nDocumentation: docs/deployment/verification-v0.5.1.md, docs/deployment/amplify.md, docs/operations/monitoring.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-19.2 Lambdas, queues, alarms and secrets (read-only)",
+    "feature": "QA-19 Production deployment verification",
+    "priority": "critical",
+    "test_type": "smoke",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-19",
+      "deployment"
+    ],
+    "steps": [
+      {
+        "instruction": "List the Lambda functions of the stack.",
+        "expected_result": "python3.13 runtimes, updated at the deployment time."
+      },
+      {
+        "instruction": "Read ApproximateNumberOfMessages of every DLQ.",
+        "expected_result": "0, or an explained, recorded message."
+      },
+      {
+        "instruction": "List CloudWatch alarms of the stack.",
+        "expected_result": "All OK or INSUFFICIENT_DATA; none in ALARM."
+      },
+      {
+        "instruction": "List secret names under pjsmidnightlabs/prod/.",
+        "expected_result": "github-app and integrations/* only."
+      }
+    ],
+    "expected_result": "Backend resources are healthy and secrets follow the approved namespace.",
+    "estimated_minutes": 20,
+    "preconditions": "AWS access with the read-only verification policy in docs/deployment/verification-v0.5.1.md. A terminal with the AWS CLI, curl and Node.js (for the rendered smoke test).\n\nCase: Read-only AWS credentials.",
+    "source_paths": [
+      "amplify/pml/resources.ts"
+    ],
+    "description": "Owner QA QA-19.2 (Production deployment verification). Status until executed: Not run.\nRequired configuration: None. Read-only. Do not change production infrastructure during this area.\nEvidence to capture: Command output.\nPass/fail criteria: Pass when the deployed commit is the merge commit of v0.5.1, every expected resource exists, alarms are OK, DLQs are empty, secrets exist only under the approved names, and the website checks pass or are recorded as known gaps with an owner decision. Fail on a failed build, a commit mismatch, a non-empty DLQ without explanation, or a secret outside the namespace.\nCleanup: None (read-only). Remove the verification IAM user or role afterwards if it was created only for this run.\nPotential risks: Low if read-only commands are used. Never run get-secret-value, put, delete or update commands.\nDocumentation: docs/deployment/verification-v0.5.1.md, docs/deployment/amplify.md, docs/operations/monitoring.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-19.3 Website, security headers, deep links, CORS and docs",
+    "feature": "QA-19 Production deployment verification",
+    "priority": "high",
+    "test_type": "smoke",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-19",
+      "deployment",
+      "smoke"
+    ],
+    "steps": [
+      {
+        "instruction": "Run `scripts/verify_deployment.sh web https://pjsmidnightlabs.com`.",
+        "expected_result": "HTTPS valid; CORS allows only the site origins. Security headers and 200 for SPA deep links are present only if the owner applied the proposed fixes; otherwise record the known gaps."
+      },
+      {
+        "instruction": "Run `node scripts/verify_deployment.mjs https://pjsmidnightlabs.com <dir>`.",
+        "expected_result": "Public pages, including /docs, render on desktop and mobile."
+      },
+      {
+        "instruction": "Sign in and open the Dashboard.",
+        "expected_result": "The inbox icon is to the left of the avatar; pages update live and there is no Refresh now button or 'Updated' label."
+      }
+    ],
+    "expected_result": "The public site works; known gaps are recorded, not hidden.",
+    "estimated_minutes": 20,
+    "preconditions": "AWS access with the read-only verification policy in docs/deployment/verification-v0.5.1.md. A terminal with the AWS CLI, curl and Node.js (for the rendered smoke test).\n\nCase: None.",
+    "source_paths": [
+      "scripts/verify_deployment.mjs",
+      "deploy/",
+      "frontend/src/components/RefreshBar.tsx"
+    ],
+    "description": "Owner QA QA-19.3 (Production deployment verification). Status until executed: Not run.\nRequired configuration: None. Read-only. Do not change production infrastructure during this area.\nEvidence to capture: Script output and screenshots.\nPass/fail criteria: Pass when the deployed commit is the merge commit of v0.5.1, every expected resource exists, alarms are OK, DLQs are empty, secrets exist only under the approved names, and the website checks pass or are recorded as known gaps with an owner decision. Fail on a failed build, a commit mismatch, a non-empty DLQ without explanation, or a secret outside the namespace.\nCleanup: None (read-only). Remove the verification IAM user or role afterwards if it was created only for this run.\nPotential risks: Low if read-only commands are used. Never run get-secret-value, put, delete or update commands.\nDocumentation: docs/deployment/verification-v0.5.1.md, docs/deployment/amplify.md, docs/operations/monitoring.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-20.1 Phone-width navigation and layout",
+    "feature": "QA-20 Mobile and accessibility verification",
+    "priority": "high",
+    "test_type": "compatibility",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-20",
+      "accessibility"
+    ],
+    "steps": [
+      {
+        "instruction": "Open the menu and visit Dashboard, Projects, Agents, Tasks, Requirements, QA, Integrations, Infrastructure, Orchestrator, Readiness and Settings.",
+        "expected_result": "Each page is reachable and readable; no horizontal page scrolling; wide tables scroll inside their container."
+      },
+      {
+        "instruction": "Open the Kanban board.",
+        "expected_result": "It scrolls horizontally and moves work with the Move to control."
+      },
+      {
+        "instruction": "Open /docs and two help pages.",
+        "expected_result": "Navigation sits above the content and is usable."
+      }
+    ],
+    "expected_result": "The app is usable on a phone.",
+    "estimated_minutes": 20,
+    "preconditions": "A phone (or a 390×844 browser window), a desktop browser, and a screen reader (VoiceOver, NVDA or Orca).\n\nCase: Signed in on a phone.",
+    "source_paths": [
+      "frontend/src/layouts/",
+      "frontend/src/pages/"
+    ],
+    "description": "Owner QA QA-20.1 (Mobile and accessibility verification). Status until executed: Not run.\nRequired configuration: None.\nEvidence to capture: Phone screenshots of five pages.\nPass/fail criteria: Pass when every main page is usable at phone width without horizontal page scrolling and every action is reachable by keyboard with visible focus and meaningful names. Fail on any action that needs a mouse or any content that cannot be reached on a phone.\nCleanup: None.\nPotential risks: Low.\nDocumentation: docs/work/kanban.md, docs/architecture/designs.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  },
+  {
+    "title": "QA-20.2 Keyboard-only and screen reader use",
+    "feature": "QA-20 Mobile and accessibility verification",
+    "priority": "high",
+    "test_type": "accessibility",
+    "tags": [
+      "owner-qa",
+      "qa-v051",
+      "qa-v051-20",
+      "accessibility"
+    ],
+    "steps": [
+      {
+        "instruction": "With Tab only, open the user menu and the inbox, create a task, move it on the board and approve a simulated job.",
+        "expected_result": "Every control is reachable, has a visible focus outline and Escape closes menus."
+      },
+      {
+        "instruction": "With the screen reader, read a job page and the readiness page.",
+        "expected_result": "Headings, status badges and buttons have meaningful names; live status changes are announced politely."
+      },
+      {
+        "instruction": "Zoom the browser to 200 %.",
+        "expected_result": "No content is cut off."
+      }
+    ],
+    "expected_result": "The main workflows are accessible.",
+    "estimated_minutes": 30,
+    "preconditions": "A phone (or a 390×844 browser window), a desktop browser, and a screen reader (VoiceOver, NVDA or Orca).\n\nCase: Desktop with a screen reader.",
+    "source_paths": [
+      "frontend/src/components/",
+      "frontend/src/pages/"
+    ],
+    "description": "Owner QA QA-20.2 (Mobile and accessibility verification). Status until executed: Not run.\nRequired configuration: None.\nEvidence to capture: Notes of any control without a name; screen recording optional.\nPass/fail criteria: Pass when every main page is usable at phone width without horizontal page scrolling and every action is reachable by keyboard with visible focus and meaningful names. Fail on any action that needs a mouse or any content that cannot be reached on a phone.\nCleanup: None.\nPotential risks: Low.\nDocumentation: docs/work/kanban.md, docs/architecture/designs.md\nChecklist: docs/qa/v0.5.1-owner-qa.md"
+  }
+]

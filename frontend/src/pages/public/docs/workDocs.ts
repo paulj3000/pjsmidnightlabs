@@ -143,6 +143,14 @@ export const INTEGRATION_DOCS: MarkdownHelpDoc[] = [
     load: () => import('../../../../../docs/integrations/trello.md?raw'),
   },
   {
+    path: 'integrations/trello-pilot',
+    file: 'trello-pilot-v0.5.1.md',
+    label: 'Trello pilot',
+    title: 'Real-world Trello pilot (v0.5.1)',
+    description: 'Read-only verification against real Trello on a disposable board, with writes disabled.',
+    load: () => import('../../../../../docs/integrations/trello-pilot-v0.5.1.md?raw'),
+  },
+  {
     path: 'integrations/github-issues',
     file: 'github-issues.md',
     label: 'GitHub Issues',
@@ -178,6 +186,22 @@ export const ORCHESTRATOR_DOCS: MarkdownHelpDoc[] = [
     description:
       'Virtual environment or pipx, registration with a one-time token on stdin, and enabling execution locally.',
     load: () => import('../../../../../docs/orchestrator/installation.md?raw'),
+  },
+  {
+    path: 'orchestrator/install-platforms',
+    file: 'install-platforms.md',
+    label: 'Installer platforms',
+    title: 'Platform notes for the installer (v0.5.1)',
+    description: 'Ubuntu, Linux Mint, Debian, WSL 2 and EC2 prerequisites for the user-level installer.',
+    load: () => import('../../../../../docs/orchestrator/install-platforms.md?raw'),
+  },
+  {
+    path: 'orchestrator/upgrade-and-uninstall',
+    file: 'upgrade-and-uninstall.md',
+    label: 'Upgrade and uninstall',
+    title: 'Upgrade and uninstall (v0.5.1)',
+    description: 'Upgrade order, rollback and an uninstaller that never touches repositories or agents.',
+    load: () => import('../../../../../docs/orchestrator/upgrade-and-uninstall.md?raw'),
   },
   {
     path: 'orchestrator/linux-systemd',
@@ -335,6 +359,15 @@ export const ORCHESTRATOR_DOCS: MarkdownHelpDoc[] = [
     load: () => import('../../../../../docs/orchestrator/owner-qa-plans.md?raw'),
   },
   {
+    path: 'orchestrator/pilot',
+    file: 'pilot-v0.5.1.md',
+    label: 'Pilot procedure',
+    title: 'Real-world Orchestrator pilot (v0.5.1)',
+    description:
+      'The 22-step first pilot on one noncritical computer and a disposable repository, with rollback.',
+    load: () => import('../../../../../docs/orchestrator/pilot-v0.5.1.md?raw'),
+  },
+  {
     path: 'orchestrator/api-contract',
     file: 'api-contract.md',
     label: 'API contract',
@@ -344,12 +377,77 @@ export const ORCHESTRATOR_DOCS: MarkdownHelpDoc[] = [
   },
 ];
 
+/**
+ * Operations, release and architecture pages (v0.5.1). They come from several docs/ directories, so `file` is the
+ * path relative to docs/ (for example `operations/readiness.md`).
+ */
+export const PLATFORM_DOCS: MarkdownHelpDoc[] = [
+  {
+    path: 'operations/owner-qa-v0.5.1',
+    file: 'qa/v0.5.1-owner-qa.md',
+    label: 'Owner QA (v0.1–v0.5.1)',
+    title: 'Consolidated owner QA checklist — v0.1 to v0.5.1',
+    description: 'QA-01 … QA-20 with steps, expected results and evidence; importable into the QA Manager.',
+    load: () => import('../../../../../docs/qa/v0.5.1-owner-qa.md?raw'),
+  },
+  {
+    path: 'operations/readiness',
+    file: 'operations/readiness.md',
+    label: 'Readiness page',
+    title: 'Production readiness page (v0.5.1)',
+    description: 'What each readiness component checks and why nothing unverified is shown as healthy.',
+    load: () => import('../../../../../docs/operations/readiness.md?raw'),
+  },
+  {
+    path: 'operations/deployment-verification',
+    file: 'deployment/verification-v0.5.1.md',
+    label: 'Deployment verification',
+    title: 'Production deployment verification (v0.5.1)',
+    description: 'What was verified read-only, the gaps found, and the owner commands for the rest.',
+    load: () => import('../../../../../docs/deployment/verification-v0.5.1.md?raw'),
+  },
+  {
+    path: 'operations/email',
+    file: 'notifications/email.md',
+    label: 'Email notifications',
+    title: 'Email notifications (optional, Amazon SES)',
+    description: 'Off by default: owner SES configuration, preferences, limits and delivery history.',
+    load: () => import('../../../../../docs/notifications/email.md?raw'),
+  },
+  {
+    path: 'architecture/owner-decisions',
+    file: 'architecture/adr/0029-v051-owner-decisions.md',
+    label: 'Owner decisions (v0.5.1)',
+    title: 'ADR-0029: v0.5.1 owner decisions',
+    description:
+      'No root execution, synthetic-only simulated prompt logging, and the integration secrets namespace.',
+    load: () => import('../../../../../docs/architecture/adr/0029-v051-owner-decisions.md?raw'),
+  },
+  {
+    path: 'architecture/review-v0.5.1',
+    file: 'architecture/review-v0.5.1.md',
+    label: 'Architecture review',
+    title: 'Architecture and technical-debt review (v0.5.1)',
+    description: 'Route inventory, modules, cross-cutting concerns and prioritized technical debt.',
+    load: () => import('../../../../../docs/architecture/review-v0.5.1.md?raw'),
+  },
+  {
+    path: 'architecture/ai-context',
+    file: 'architecture/ai-context-interfaces.md',
+    label: 'AI context interfaces',
+    title: 'AI context interfaces (v0.6 preparation)',
+    description: 'Read-only, tenant-scoped snapshots and the rules a future AI subsystem must follow.',
+    load: () => import('../../../../../docs/architecture/ai-context-interfaces.md?raw'),
+  },
+];
+
 function routes(docs: MarkdownHelpDoc[], prefix = ''): Record<string, string> {
   return Object.fromEntries(docs.map((d) => [`${prefix}${d.file}`, `/docs/${d.path}`]));
 }
 
 /** Links inside docs/work/*.md (same directory, plus the sibling integration and QA guides). */
 export const TASK_DOC_LINKS: Record<string, string> = {
+  ...routes(PLATFORM_DOCS, '../'),
   ...routes(TASK_DOCS),
   ...routes(ORCHESTRATOR_DOCS, '../orchestrator/'),
   ...routes(INTEGRATION_DOCS, '../integrations/'),
@@ -358,6 +456,7 @@ export const TASK_DOC_LINKS: Record<string, string> = {
 
 /** Links inside docs/integrations/*.md. */
 export const INTEGRATION_DOC_LINKS: Record<string, string> = {
+  ...routes(PLATFORM_DOCS, '../'),
   ...routes(INTEGRATION_DOCS),
   ...routes(TASK_DOCS, '../work/'),
   ...routes(QA_DOCS, '../qa-manager/'),
@@ -366,8 +465,33 @@ export const INTEGRATION_DOC_LINKS: Record<string, string> = {
 
 /** Links inside docs/orchestrator/*.md (same directory, plus the task, integration and QA guides). */
 export const ORCHESTRATOR_DOC_LINKS: Record<string, string> = {
+  ...routes(PLATFORM_DOCS, '../'),
   ...routes(ORCHESTRATOR_DOCS),
   ...routes(TASK_DOCS, '../work/'),
   ...routes(INTEGRATION_DOCS, '../integrations/'),
   ...routes(QA_DOCS, '../qa-manager/'),
+};
+
+/** Same-directory links between the architecture pages (docs/architecture/*.md). */
+const ARCHITECTURE_DOC_LINKS: Record<string, string> = Object.fromEntries(
+  PLATFORM_DOCS.filter((d) => d.file.startsWith('architecture/')).map((d) => [
+    d.file.slice('architecture/'.length),
+    `/docs/${d.path}`,
+  ]),
+);
+
+/** Links inside the v0.5.1 operations and architecture pages (one or two directory levels below docs/). */
+export const PLATFORM_DOC_LINKS: Record<string, string> = {
+  ...ARCHITECTURE_DOC_LINKS,
+  ...Object.fromEntries(
+    ['../', '../../'].flatMap((up) =>
+      Object.entries({
+        ...routes(PLATFORM_DOCS, up),
+        ...routes(ORCHESTRATOR_DOCS, `${up}orchestrator/`),
+        ...routes(TASK_DOCS, `${up}work/`),
+        ...routes(INTEGRATION_DOCS, `${up}integrations/`),
+        ...routes(QA_DOCS, `${up}qa-manager/`),
+      }),
+    ),
+  ),
 };

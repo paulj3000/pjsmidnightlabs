@@ -184,6 +184,6 @@ Unbinding a single board (`DELETE …/bindings/{bindingId}`) removes its webhook
 | --- | --- |
 | `INTEGRATION_WEBHOOK_BASE_URL` | Public API base used to build webhook callback URLs; without it, webhooks are not registered |
 | `INTEGRATION_QUEUE_URL`, `INTEGRATION_DLQ_URL` | Integration sync queue and dead-letter queue |
-| `INTEGRATION_SECRET_PREFIX` | Secrets Manager name prefix (`<prefix>/integrations/<account>/<connection>`; default `pml`) |
+| `INTEGRATION_SECRET_PREFIX` | Secrets Manager name prefix (`<prefix>/integrations/<account>/<connection>`). Deployed environments use the owner-approved namespace `pjsmidnightlabs/<env>`, so secrets live under `pjsmidnightlabs/<env>/integrations/*` with IAM scoped to that environment only ([ADR-0029](../architecture/adr/0029-v051-owner-decisions.md)). The code default `pml` applies only to local development and tests |
 | `MAX_INTEGRATION_WEBHOOK_BYTES` | Webhook body limit (default 1 MiB) |
 | `TRELLO_API_URL` | Overridable only in local development and tests (fake Trello) |

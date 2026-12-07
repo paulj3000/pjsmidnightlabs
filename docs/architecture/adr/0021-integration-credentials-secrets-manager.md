@@ -1,6 +1,7 @@
 # ADR-0021: Integration credentials in AWS Secrets Manager, one secret per connection
 
-* Status: Accepted (v0.4)
+* Status: Accepted (v0.4); prefix amended by [ADR-0029](0029-v051-owner-decisions.md) (v0.5.1): deployed secrets
+  live under the owner-approved namespace `pjsmidnightlabs/<env>/integrations/*`
 
 ## Context
 A Trello connection needs an API key, a user token and (for webhook signatures) the application secret. The token
