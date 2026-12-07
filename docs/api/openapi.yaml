@@ -4520,6 +4520,108 @@ paths:
         '409': *id001
         '413': *id001
         '422': *id001
+  /v1/projects/{projectId}/work/wip:
+    get:
+      tags: [Tasks]
+      summary: WIP usage and limits for a project (statuses, groups and account scopes touching it) (v0.5.1)
+      description: See docs/work/wip-limits.md.
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+      responses:
+        '200': { $ref: '#/components/responses/OrchObject' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/projects/{projectId}/work/wip/reconcile:
+    post:
+      tags: [Tasks]
+      summary: Rebuild the project's WIP counters from the tasks and jobs of record (audited; idempotent)
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+      responses:
+        '200': { $ref: '#/components/responses/OrchObject' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/wip:
+    get:
+      tags: [Tasks]
+      summary: Account-wide WIP usage for hosts, agents and agent profiles (v0.5.1)
+      responses:
+        '200': { $ref: '#/components/responses/OrchObject' }
+  /v1/wip/settings:
+    get:
+      tags: [Tasks]
+      summary: Account WIP limits per host, agent and agent profile (empty = no limit)
+      responses:
+        '200': { $ref: '#/components/responses/OrchObject' }
+    put:
+      tags: [Tasks]
+      summary: Update account WIP limits (audited; optimistic concurrency via expected_version)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                hosts: { type: [object, 'null'], maxProperties: 200, additionalProperties: { type: integer, minimum: 1, maximum: 10000 } }
+                agents: { type: [object, 'null'], maxProperties: 200, additionalProperties: { type: integer, minimum: 1, maximum: 10000 } }
+                agent_profiles: { type: [object, 'null'], maxProperties: 200, additionalProperties: { type: integer, minimum: 1, maximum: 10000 } }
+                expected_version: { type: integer, minimum: 1 }
+      responses:
+        '200': { $ref: '#/components/responses/OrchObject' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/projects/{projectId}/tasks/{taskId}/branches:
+    get:
+      tags: [Tasks]
+      summary: Branches associated with a task, with linked jobs, commits and warnings (v0.5.1)
+      description: See docs/work/branches.md.
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/TaskId' }]
+      responses:
+        '200': { $ref: '#/components/responses/OrchObject' }
+        '404': { $ref: '#/components/responses/Error' }
+    post:
+      tags: [Tasks]
+      summary: Associate a branch with a task (source "user"; job ids must belong to the same project)
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/TaskId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, required: [repository, branch], properties: { repository: { type: string, description: 'owner/name' }, branch: { type: string, maxLength: 255 }, base_branch: { type: string, maxLength: 255 }, worktree_id: { type: string, pattern: '^[A-Za-z0-9._-]{1,128}$' }, job_ids: { type: array, maxItems: 20, items: { type: string } }, expected_version: { type: integer, minimum: 1 } } }
+      responses:
+        '200': { $ref: '#/components/responses/OrchObject' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/projects/{projectId}/tasks/{taskId}/branches/remove:
+    post:
+      tags: [Tasks]
+      summary: Remove a branch association from a task (does not touch the Git branch)
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/TaskId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, required: [repository, branch], properties: { repository: { type: string }, branch: { type: string }, expected_version: { type: integer, minimum: 1 } } }
+      responses:
+        '200': { $ref: '#/components/responses/OrchObject' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/projects/{projectId}/tasks/{taskId}/branches/sync-github:
+    post:
+      tags: [Tasks]
+      summary: Add branches detected from GitHub activity for this task (read-only on GitHub; source "github")
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/TaskId' }]
+      responses:
+        '200': { $ref: '#/components/responses/OrchObject' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/projects/{projectId}/branches:
+    get:
+      tags: [Tasks]
+      summary: All task branch associations of a project, grouped by repository and branch, with warnings
+      parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+      responses:
+        '200': { $ref: '#/components/responses/OrchObject' }
+        '404': { $ref: '#/components/responses/Error' }
   /v1/budgets/settings:
     get:
       tags:
