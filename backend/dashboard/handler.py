@@ -181,7 +181,7 @@ def overview_route(ctx: Context):
 
 
 def notifications_route(ctx: Context):
-    return ok(notifications.list_notifications(ctx.account_id, ctx.prefs))
+    return ok(notifications.list_notifications(ctx.account_id, ctx.prefs, ctx.params))
 
 
 def dismiss_notification_route(ctx: Context):

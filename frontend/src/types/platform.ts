@@ -388,12 +388,29 @@ export interface Warning {
 /** A "needs attention" warning surfaced in the notifications inbox. */
 export interface Notification extends Warning {
   notification_id: string;
+  /** v0.5 (additive): `computed` = v0.3 attention warning, `stored` = Notification Manager v2 item. */
+  source?: 'computed' | 'stored';
+  type?: string | null;
+  notification_severity?: 'info' | 'warning' | 'critical';
+  title?: string | null;
+  body?: string | null;
+  project_id?: string | null;
+  /** In-app path (`/…`) or https URL. Render as a link only after checking it is one of those. */
+  link?: string | null;
+  unread?: boolean;
+  read_at?: string | null;
+  created_at?: string | null;
 }
 
 export interface NotificationList {
   items: Notification[];
+  /** Inbox badge: undismissed computed warnings + unread stored notifications. */
   count: number;
   dismissed_count: number;
+  unread_count?: number;
+  computed_count?: number;
+  stored_count?: number;
+  next_cursor?: string | null;
 }
 
 export type MatchLabel = 'explicit' | 'derived' | 'not_found' | 'not_connected' | 'not_reported';

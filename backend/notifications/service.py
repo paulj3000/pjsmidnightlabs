@@ -64,14 +64,57 @@ def _current(account_id: str, prefs: dict[str, Any]) -> list[dict[str, Any]]:
     return [{**w, "notification_id": notification_id(w)} for w in attention]
 
 
-def list_notifications(account_id: str, prefs: dict[str, Any]) -> dict[str, Any]:
+# Computed warning severity (activity vocabulary) -> notification severity (v2 vocabulary).
+COMPUTED_SEVERITY = {"debug": "info", "info": "info", "success": "info", "warning": "warning", "error": "critical"}
+
+
+def _computed_public(warning: dict[str, Any]) -> dict[str, Any]:
+    """v0.3 item, unchanged, plus the additive v2 fields (``source``, ``type``, ``unread`` …)."""
+    return {
+        **warning,
+        "source": "computed",
+        "type": warning.get("code"),
+        "notification_severity": COMPUTED_SEVERITY.get(warning.get("severity") or "info", "info"),
+        "unread": True,
+    }
+
+
+def list_notifications(account_id: str, prefs: dict[str, Any], params: dict[str, str] | None = None) -> dict[str, Any]:
+    """Computed (v0.3) warnings merged with stored (v2) notifications.
+
+    Backward compatible: ``items``/``count``/``dismissed_count`` keep their meaning for computed
+    warnings; stored notifications are appended (newest first) with additive fields. ``count`` is the
+    inbox badge: undismissed computed warnings + unread stored notifications.
+    """
+    from . import store
+
+    filters = store.parse_filters(params)
+    ntf_prefs = store.get_preferences(account_id)
     items = _current(account_id, prefs)
     dismissed = _dismissed(account_id)
     visible = [w for w in items if w["notification_id"] not in dismissed]
-    return {"items": visible, "count": len(visible), "dismissed_count": len(items) - len(visible)}
+    computed = [_computed_public(w) for w in visible]
+    # Computed warnings have no project; a project filter shows stored notifications only.
+    computed = [c for c in computed if not filters["project_id"] and store.matches(c, filters, ntf_prefs)]
+    stored = store.list_stored(account_id, filters, ntf_prefs)
+    # Computed warnings are always on the first page; the cursor pages through stored notifications.
+    merged = (computed if not filters["offset"] else []) + stored["items"]
+    return {
+        "items": merged,
+        "count": len(computed) + stored["unread"],
+        "dismissed_count": len(items) - len(visible),
+        "unread_count": len(computed) + stored["unread"],
+        "computed_count": len(computed),
+        "stored_count": stored["total"],
+        "next_cursor": stored["next_cursor"],
+    }
 
 
 def dismiss(account_id: str, notification: str, actor: str) -> dict[str, Any]:
+    from . import store
+
+    if store.is_stored_id(notification):
+        return store.dismiss_stored(account_id, notification, actor)
     if not isinstance(notification, str) or not NOTIFICATION_ID_RE.match(notification):
         raise not_found("Notification not found.")
     at = now()

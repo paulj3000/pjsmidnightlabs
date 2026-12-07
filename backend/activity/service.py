@@ -81,8 +81,12 @@ def record_activity(
     details: dict[str, Any] | None = None,
     occurred_at: datetime | None = None,
     dedupe_key: str | None = None,
+    origin: str | None = None,
 ) -> str | None:
-    """Write one activity event. Returns its id, or None when it was a duplicate."""
+    """Write one activity event. Returns its id, or None when it was a duplicate.
+
+    ``origin="rule"`` marks events caused by a workflow rule: they never trigger rules (loop prevention).
+    """
     if severity not in SEVERITIES:
         severity = "info"
     at = occurred_at or now()
@@ -111,6 +115,7 @@ def record_activity(
         "actor": _clip(actor, 200),
         "url": url if isinstance(url, str) and url.startswith("https://") and len(url) <= 2048 else None,
         "details_json": _details_json(details),
+        "origin": origin if origin in ("rule", "system") else None,
     }
     item.update({k: v for k, v in optional.items() if v is not None})
     item["search_lc"] = " ".join(
@@ -119,6 +124,7 @@ def record_activity(
     if not dedupe_key:
         db.platform_table().put_item(Item=item, ConditionExpression="attribute_not_exists(sk)")
         _notify(account_id, item["type"])
+        _evaluate_rules(account_id, item)
         return event_id
     guard = {
         "pk": item["pk"],
@@ -149,7 +155,25 @@ def record_activity(
                 return None
         raise
     _notify(account_id, item["type"])
+    _evaluate_rules(account_id, item)
     return event_id
+
+
+def _evaluate_rules(account_id: str, item: dict[str, Any]) -> None:
+    """Hand the event to the workflow rules engine. Fail-safe: never raises, never blocks the write.
+
+    Events caused by a rule (``origin == "rule"``) are skipped here (loop prevention, depth 1).
+    """
+    if item.get("origin") == "rule":
+        return
+    try:
+        from rules import engine
+
+        engine.on_activity(account_id, item)
+    except Exception:  # the original request must never fail because of a rule
+        import logging
+
+        logging.getLogger("pml.activity").exception("rules evaluation failed")
 
 
 def _notify(account_id: str, activity_type: str) -> None:
@@ -189,6 +213,7 @@ def public_event(item: dict[str, Any]) -> dict[str, Any]:
         "actor": item.get("actor"),
         "url": item.get("url"),
         "details": details,
+        "origin": item.get("origin"),
     }
 
 
