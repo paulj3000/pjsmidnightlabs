@@ -1,6 +1,6 @@
 # Infrastructure capacity report
 
-Generated 2026-12-07T23:06:57.076Z from commit 9e08e3c7788307273db64a89130521cb73a75602 by `npm run infra:capacity -- --write`. Source: **synthesized** templates of `amplify/backend.ts` (what Amplify deploys), not measured from AWS.
+Generated 2026-12-07T23:53:17.821Z from commit 38aa5880deaaf16748d86016129dc8b72d7bc884 by `npm run infra:capacity -- --write`. Source: **synthesized** templates of `amplify/backend.ts` (what Amplify deploys), not measured from AWS.
 
 Release v0.5.2. Thresholds: warn 70%, high 80%, block 90% (`infra/capacity/thresholds.json`). Limits and sources: `infra/capacity/limits.json`. Baseline exceptions: `infra/capacity/baseline.json`.
 
@@ -14,12 +14,12 @@ Production branch (main) with an alarm e-mail; optional features at their defaul
 
 | Stack | Resources | % of limit | Remaining | Status | Outputs | Parameters | Mappings | Template bytes |
 | --- | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: |
-| ai | 77 / 500 | 15.4% | 423 | ok | 5 / 200 | 9 / 200 | 0 / 200 | 64628 |
+| ai | 80 / 500 | 16% | 420 | ok | 5 / 200 | 9 / 200 | 0 / 200 | 66186 |
 | auth | 7 / 500 | 1.4% | 493 | ok | 3 / 200 | 0 / 200 | 0 / 200 | 8082 |
 | pml | 461 / 500 | 92.2% | 39 | BASELINE (baseline max 470, expires v0.6) | 32 / 200 | 2 / 200 | 0 / 200 | 365851 |
 | root | 10 / 500 | 2% | 490 | ok | 24 / 200 | 1 / 200 | 0 / 200 | 19910 |
 
-All templates together: 555 resources (22.2% of the 2500 resources one nested-stack operation may touch).
+All templates together: 558 resources (22.3% of the 2500 resources one nested-stack operation may touch).
 
 ### APIs
 
@@ -27,7 +27,7 @@ All templates together: 555 resources (22.2% of the 2500 resources one nested-st
 | --- | --- | --- | ---: | ---: | --- | ---: | ---: | ---: | --- |
 | pml | HttpApi | HTTP | 271 / 300 | 90.3% | BASELINE (baseline max 271) | 7 / 300 (fixed) | 1 / 10 | 1 | adjustable |
 | pml | RealtimeApi | WEBSOCKET | 3 / 300 | 1% | ok | 1 / 300 (adjustable) | 0 / 10 | 1 | adjustable |
-| ai | AiHttpApi | HTTP | 51 / 300 | 17% | ok | 1 / 300 (fixed) | 1 / 10 | 1 | adjustable |
+| ai | AiHttpApi | HTTP | 54 / 300 | 18% | ok | 1 / 300 (fixed) | 1 / 10 | 1 | adjustable |
 
 ### Lambda environment size (4 KB fixed limit, largest first)
 
@@ -50,12 +50,12 @@ Production with every optional feature on: SES email notifications, AI enabled, 
 
 | Stack | Resources | % of limit | Remaining | Status | Outputs | Parameters | Mappings | Template bytes |
 | --- | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: |
-| ai | 84 / 500 | 16.8% | 416 | ok | 5 / 200 | 9 / 200 | 0 / 200 | 76053 |
+| ai | 87 / 500 | 17.4% | 413 | ok | 5 / 200 | 9 / 200 | 0 / 200 | 77611 |
 | auth | 7 / 500 | 1.4% | 493 | ok | 3 / 200 | 0 / 200 | 0 / 200 | 8082 |
 | pml | 470 / 500 | 94% | 30 | BASELINE (baseline max 470, expires v0.6) | 32 / 200 | 2 / 200 | 0 / 200 | 379526 |
 | root | 10 / 500 | 2% | 490 | ok | 24 / 200 | 1 / 200 | 0 / 200 | 19910 |
 
-All templates together: 571 resources (22.8% of the 2500 resources one nested-stack operation may touch).
+All templates together: 574 resources (23% of the 2500 resources one nested-stack operation may touch).
 
 ### APIs
 
@@ -63,7 +63,7 @@ All templates together: 571 resources (22.8% of the 2500 resources one nested-st
 | --- | --- | --- | ---: | ---: | --- | ---: | ---: | ---: | --- |
 | pml | HttpApi | HTTP | 271 / 300 | 90.3% | BASELINE (baseline max 271) | 7 / 300 (fixed) | 1 / 10 | 1 | adjustable |
 | pml | RealtimeApi | WEBSOCKET | 3 / 300 | 1% | ok | 1 / 300 (adjustable) | 0 / 10 | 1 | adjustable |
-| ai | AiHttpApi | HTTP | 51 / 300 | 17% | ok | 1 / 300 (fixed) | 1 / 10 | 1 | adjustable |
+| ai | AiHttpApi | HTTP | 54 / 300 | 18% | ok | 1 / 300 (fixed) | 1 / 10 | 1 | adjustable |
 
 ### Lambda environment size (4 KB fixed limit, largest first)
 

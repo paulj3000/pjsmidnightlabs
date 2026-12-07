@@ -336,3 +336,8 @@ ROUTES.update(pm_routes.ROUTES)
 from ai_api import review_routes  # noqa: E402
 
 ROUTES.update(review_routes.ROUTES)
+
+# v0.7 AI QA Manager (PML04): AI QA settings and dashboard (the QA analyses use POST /v1/ai/runs).
+from ai_api import qa_routes  # noqa: E402
+
+ROUTES.update(qa_routes.ROUTES)

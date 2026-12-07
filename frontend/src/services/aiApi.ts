@@ -27,6 +27,7 @@ import { ApiError, type ApiClient, type ApiResult } from './apiClient';
 export type AiQuery = Record<string, string | number | undefined | null>;
 import { createAiPmApi, type AiPmApi } from './aiPmApi';
 import { createAiReviewApi, type AiReviewApi } from './aiReviewApi';
+import { createAiQaApi, type AiQaApi } from './aiQaApi';
 
 export interface AiApi {
   /** False when this deployment publishes no AI API URL; calls then fail with `ai_not_configured`. */
@@ -79,6 +80,8 @@ export interface AiApi {
   pm: AiPmApi;
   /** v0.7 AI Code Review Manager (PML05): reviews, findings, verification, readiness (advisory). */
   review: AiReviewApi;
+  /** v0.7 AI QA Manager (PML04): visual QA settings and the AI QA dashboard. */
+  qa: AiQaApi;
 }
 
 const enc = encodeURIComponent;
@@ -139,5 +142,6 @@ export function createAiApi(client: ApiClient | null | undefined): AiApi {
       send('DELETE', `/v1/ai/projects/${enc(projectId)}/knowledge/${enc(docId)}`),
     pm: createAiPmApi(client ?? null),
     review: createAiReviewApi(client ?? null),
+    qa: createAiQaApi(client ?? null),
   };
 }

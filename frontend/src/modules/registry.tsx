@@ -74,6 +74,15 @@ export const MODULES: AppModule[] = [
     group: 'ai',
     routes: [],
   },
+  // v0.7 AI QA Manager (PML04): dashboard and analysis pages under /ai/qa.
+  {
+    id: 'ai-qa-manager',
+    label: 'QA Manager',
+    to: '/ai/qa',
+    icon: '◇',
+    group: 'ai',
+    routes: [{ path: 'ai/qa/*', element: page(() => import('../pages/app/ai/qa/AiQa')) }],
+  },
   {
     id: 'ai-code-review',
     label: 'Code review',

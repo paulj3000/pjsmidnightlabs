@@ -25,6 +25,8 @@ execution_job      create_job              ``execution.jobs.create_job`` -- a ``
 qa_plan            create_plan             ``qa.plans.create_plan`` -- a ``draft`` plan
 defect             create_defect           ``qa.defects.create_defect``
 regression_tests   create_regression_plan  ``qa.plans.create_plan`` -- a ``draft`` regression plan of existing cases
+qa_plan            create_test_cases       v0.7: ``qa.cases.create_case`` -- AI-drafted cases (tagged, no result)
+qa_plan            create_plan_with_cases  v0.7: a ``draft`` plan + AI-drafted cases (``ai_features._qa_executors``)
 report             record_report           no platform change (the report is the recommendation itself)
 report             notify_owner            ``notifications.store.notify`` (in-app notification)
 external_sync      (any)                   refused: external writes disabled -> ``external_write_disabled``;
@@ -626,3 +628,15 @@ def describe(item: dict[str, Any]) -> dict[str, Any]:
         "required_permissions": list(op.permissions),
         "executor": {"supported": reason is None, "label": op.label, "reason": reason},
     }
+
+
+# ---------------------------------------------------------------- v0.7 AI QA Manager (PML04)
+# Draft test-case executors of the existing ``qa_plan`` kind (``create_test_cases``, ``create_plan_with_cases``); see
+# ai_features/_qa_executors.py. Additive: no existing op changes.
+from ai_features import _qa_executors  # noqa: E402
+
+_QA_OPS: list[Op] = []
+_qa_executors.register(_QA_OPS, Op, CHECKS, WHAT_CHANGES, _PERM_USER)
+_OPS.extend(_QA_OPS)
+OPS.update({(o.kind, o.op): o for o in _QA_OPS})
+SUPPORT.update({f"{o.kind}.{o.op}": {"status": "supported", "effect": o.label} for o in _QA_OPS})

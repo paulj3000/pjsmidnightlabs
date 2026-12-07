@@ -192,6 +192,10 @@ def test_route_table_is_explicit(aws):
         "GET /v1/ai/review/workflow-templates",
         "GET /v1/ai/projects/{projectId}/releases/{rcId}/readiness",
         "POST /v1/ai/projects/{projectId}/releases/{rcId}/readiness",
+        # v0.7 PML04: AI QA Manager
+        "GET /v1/ai/qa/settings",
+        "PUT /v1/ai/qa/settings",
+        "GET /v1/ai/qa/projects/{projectId}/dashboard",
     }
     assert all("ANY" not in key and "proxy+" not in key for key in ai_handler.ROUTES)
     assert ai_handler.ROUTES["GET /v1/ai/health"].authenticated is False

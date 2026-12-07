@@ -82,6 +82,11 @@ export const AI_ROUTES: ReadonlyArray<[apigwv2.HttpMethod, string, 'jwt' | 'none
   [apigwv2.HttpMethod.GET, '/v1/ai/review/workflow-templates', 'jwt'],
   [apigwv2.HttpMethod.GET, '/v1/ai/projects/{projectId}/releases/{rcId}/readiness', 'jwt'],
   [apigwv2.HttpMethod.POST, '/v1/ai/projects/{projectId}/releases/{rcId}/readiness', 'jwt'],
+  // v0.7 PML04 AI QA Manager (backend/ai_api/qa_routes.py): AI QA settings (visual QA data handling, off by default)
+  // and the AI QA dashboard summary. The QA analyses themselves run through POST /v1/ai/runs.
+  [apigwv2.HttpMethod.GET, '/v1/ai/qa/settings', 'jwt'],
+  [apigwv2.HttpMethod.PUT, '/v1/ai/qa/settings', 'jwt'],
+  [apigwv2.HttpMethod.GET, '/v1/ai/qa/projects/{projectId}/dashboard', 'jwt'],
 ];
 
 /**
