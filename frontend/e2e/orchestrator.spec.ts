@@ -35,10 +35,10 @@ async function optionValue(select: Locator, text: string) {
   return (await option.getAttribute('value')) ?? '';
 }
 
-/** Repeats `check` after clicking the page's "Refresh now" until it passes (pages poll slowly). */
+/** Repeats `check` after reloading the page until it passes (pages poll slowly without the live channel). */
 async function refreshUntil(p: Page, check: () => Promise<void>, timeout = 60_000) {
   await expect(async () => {
-    await p.getByRole('button', { name: 'Refresh now' }).click();
+    await p.reload();
     await check();
   }).toPass({ timeout, intervals: [1_000, 2_000, 3_000] });
 }

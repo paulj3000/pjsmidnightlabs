@@ -100,7 +100,10 @@ describe('Dashboard', () => {
       .mockRejectedValue(new Error('offline'));
     renderApp('/dashboard', { auth: await signedInMockAuth(), api: fakeApi({ getDashboard }) });
     expect(await screen.findByRole('table')).toBeInTheDocument();
-    await userEvent.click(screen.getAllByRole('button', { name: 'Refresh now' })[0]);
+    // No manual refresh button: pages refresh themselves, e.g. when the tab becomes visible again.
+    expect(screen.queryByRole('button', { name: 'Refresh now' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('refresh-status')).not.toHaveTextContent('Updated');
+    document.dispatchEvent(new Event('visibilitychange'));
     expect(await screen.findByTestId('refresh-error')).toHaveTextContent('offline');
     expect(screen.getByRole('table')).toBeInTheDocument();
   });
