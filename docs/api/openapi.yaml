@@ -1,0 +1,392 @@
+openapi: 3.1.0
+info:
+  title: Pjs Midnight Labs API
+  version: 2.0.0
+  description: |
+    Reporting endpoint for external applications (API key) and the authenticated
+    dashboard API (Cognito access token). All responses are JSON.
+
+    * Success: `{"success": true, "data": ..., "pagination"?: {...}}`
+    * Error:   `{"success": false, "error": {"code", "message", "details"?}, "request_id"?}`
+servers:
+  - url: https://{apiId}.execute-api.{region}.amazonaws.com
+    variables:
+      apiId: { default: abc123 }
+      region: { default: us-east-1 }
+tags:
+  - name: Reporting
+  - name: Account
+  - name: Dashboard
+  - name: Agents
+  - name: Messages
+  - name: API Keys
+security:
+  - cognito: []
+paths:
+  /v1/report:
+    post:
+      tags: [Reporting]
+      summary: Report an agent message
+      security:
+        - apiKey: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: Optional (1-128 chars). Retries with the same key within 24 h return the original message_id.
+          schema: { type: string, minLength: 1, maxLength: 128 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReportRequest' }
+            examples:
+              minimal:
+                value: { agent: LAI-15, message: Agent started }
+              withData:
+                value:
+                  agent: LAI-15
+                  message: Platforming QA completed
+                  data: { project: Learning Adventure Island, ticket: LAI-JMP-06, status: released, steps: 107 }
+      responses:
+        '202':
+          description: Accepted and durably queued
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReportAccepted' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '415': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Error' }
+  /v1/account:
+    get:
+      tags: [Account]
+      summary: Get the caller's account (provisioned on first use if needed)
+      responses:
+        '200': { description: Account, content: { application/json: { schema: { $ref: '#/components/schemas/AccountResponse' } } } }
+        '401': { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [Account]
+      summary: Update display name and preferences
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                display_name: { type: string, minLength: 1, maxLength: 100 }
+                preferences:
+                  type: object
+                  additionalProperties: false
+                  properties:
+                    freshness_minutes: { type: integer, minimum: 1, maximum: 10080 }
+                    timezone: { type: string }
+                    date_format: { type: string, enum: [locale, iso] }
+      responses:
+        '200': { description: Updated account, content: { application/json: { schema: { $ref: '#/components/schemas/AccountResponse' } } } }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/dashboard:
+    get:
+      tags: [Dashboard]
+      summary: Summary totals, agents and recent messages
+      parameters:
+        - { name: freshness_minutes, in: query, schema: { type: integer, minimum: 1, maximum: 10080 } }
+        - { name: today_start, in: query, description: ISO timestamp of the viewer's local midnight, schema: { type: string, format: date-time } }
+      responses:
+        '200': { description: Dashboard summary }
+  /v1/agents:
+    get:
+      tags: [Agents]
+      summary: List agents (server-side filter, sort and pagination)
+      parameters:
+        - { name: q, in: query, description: Case-insensitive agent-name substring, schema: { type: string, maxLength: 200 } }
+        - { name: project, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { type: string } }
+        - { name: sort, in: query, schema: { type: string, enum: [last_reported, message_count, name, first_reported], default: last_reported } }
+        - { name: order, in: query, schema: { type: string, enum: [asc, desc] } }
+        - { $ref: '#/components/parameters/Limit200' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200':
+          description: Agents page
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { const: true }
+                  data:
+                    type: object
+                    properties:
+                      items: { type: array, items: { $ref: '#/components/schemas/Agent' } }
+                      facets:
+                        type: object
+                        properties:
+                          projects: { type: array, items: { type: string } }
+                          statuses: { type: array, items: { type: string } }
+                  pagination: { $ref: '#/components/schemas/Pagination' }
+  /v1/agents/{agentId}:
+    get:
+      tags: [Agents]
+      summary: Agent details
+      parameters: [{ $ref: '#/components/parameters/AgentId' }]
+      responses:
+        '200': { description: Agent, content: { application/json: { schema: { type: object, properties: { success: { const: true }, data: { $ref: '#/components/schemas/Agent' } } } } } }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/agents/{agentId}/messages:
+    get:
+      tags: [Agents]
+      summary: Message history for one agent
+      parameters:
+        - { $ref: '#/components/parameters/AgentId' }
+        - { $ref: '#/components/parameters/From' }
+        - { $ref: '#/components/parameters/To' }
+        - { $ref: '#/components/parameters/Order' }
+        - { $ref: '#/components/parameters/TextQuery' }
+        - { $ref: '#/components/parameters/Limit100' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200': { $ref: '#/components/responses/MessagePage' }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/messages:
+    get:
+      tags: [Messages]
+      summary: Account-wide messages
+      parameters:
+        - { name: agent_id, in: query, schema: { type: string, pattern: '^agt_[0-9a-f]{32}$' } }
+        - { name: project, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { type: string } }
+        - { $ref: '#/components/parameters/From' }
+        - { $ref: '#/components/parameters/To' }
+        - { $ref: '#/components/parameters/Order' }
+        - { $ref: '#/components/parameters/TextQuery' }
+        - { $ref: '#/components/parameters/Limit100' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200': { $ref: '#/components/responses/MessagePage' }
+        '400': { $ref: '#/components/responses/Error' }
+  /v1/messages/{messageId}:
+    get:
+      tags: [Messages]
+      summary: One message
+      parameters:
+        - { name: messageId, in: path, required: true, schema: { type: string, pattern: '^[0-9A-HJKMNP-TV-Z]{26}$' } }
+      responses:
+        '200': { description: Message, content: { application/json: { schema: { type: object, properties: { success: { const: true }, data: { $ref: '#/components/schemas/Message' } } } } } }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/api-keys:
+    get:
+      tags: [API Keys]
+      summary: List API keys (never includes secrets or hashes)
+      responses:
+        '200': { description: Keys, content: { application/json: { schema: { type: object, properties: { success: { const: true }, data: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/ApiKey' } } } } } } } } }
+    post:
+      tags: [API Keys]
+      summary: Create an API key (plaintext returned once)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+                expires_at: { type: string, format: date-time }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { type: object, properties: { success: { const: true }, data: { $ref: '#/components/schemas/CreatedApiKey' } } } } } }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/api-keys/{keyId}/rotate:
+    post:
+      tags: [API Keys]
+      summary: Issue a replacement key; revoke the old one now or after a grace period
+      parameters: [{ $ref: '#/components/parameters/KeyId' }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                grace_period_minutes: { type: integer, minimum: 0, maximum: 10080, default: 0 }
+                name: { type: string, maxLength: 100 }
+                expires_at: { type: string, format: date-time }
+      responses:
+        '200': { description: New key (plaintext once) and previous key state, content: { application/json: { schema: { type: object, properties: { success: { const: true }, data: { $ref: '#/components/schemas/CreatedApiKey' } } } } } }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /v1/api-keys/{keyId}:
+    delete:
+      tags: [API Keys]
+      summary: Revoke a key (effective immediately for new reports)
+      parameters: [{ $ref: '#/components/parameters/KeyId' }]
+      responses:
+        '200': { description: Revoked key, content: { application/json: { schema: { type: object, properties: { success: { const: true }, data: { $ref: '#/components/schemas/ApiKey' } } } } } }
+        '404': { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    apiKey:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: 'Ingestion-only key: pml_live_<key-id>_<secret>'
+    cognito:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Cognito user pool access token
+  parameters:
+    AgentId: { name: agentId, in: path, required: true, schema: { type: string, pattern: '^agt_[0-9a-f]{32}$' } }
+    KeyId: { name: keyId, in: path, required: true, schema: { type: string, pattern: '^[0-9a-z]{20}$' } }
+    From: { name: from, in: query, schema: { type: string, format: date-time } }
+    To: { name: to, in: query, schema: { type: string, format: date-time } }
+    Order: { name: order, in: query, schema: { type: string, enum: [desc, asc], default: desc } }
+    TextQuery: { name: q, in: query, description: Case-insensitive substring searched server-side across the entire history (bounded pages per request), schema: { type: string, maxLength: 200 } }
+    Limit100: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+    Limit200: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+    Cursor: { name: cursor, in: query, description: Opaque cursor from pagination.next_cursor, schema: { type: string, maxLength: 512 } }
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    RateLimited:
+      description: Rate limit or daily quota exceeded
+      headers:
+        Retry-After: { schema: { type: integer } }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    MessagePage:
+      description: Page of messages
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              success: { const: true }
+              data:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Message' } }
+              pagination: { $ref: '#/components/schemas/Pagination' }
+  schemas:
+    JsonObject:
+      type: object
+      additionalProperties: true
+      description: Arbitrary JSON key/value pairs (max nesting depth 10)
+    ReportRequest:
+      type: object
+      additionalProperties: false
+      required: [agent, message]
+      properties:
+        agent: { type: string, minLength: 1, maxLength: 128 }
+        message: { type: string, minLength: 1, maxLength: 8192 }
+        data: { oneOf: [{ $ref: '#/components/schemas/JsonObject' }, { type: 'null' }] }
+    ReportAccepted:
+      type: object
+      required: [success, message_id, status]
+      properties:
+        success: { const: true }
+        message_id: { type: string, description: ULID }
+        status: { const: accepted }
+        duplicate: { type: boolean, description: Present when an Idempotency-Key was replayed }
+    Error:
+      type: object
+      properties:
+        success: { const: false }
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }
+            details:
+              type: array
+              items: { type: object, properties: { field: { type: string }, issue: { type: string } } }
+        request_id: { type: string }
+    Pagination:
+      type: object
+      properties:
+        limit: { type: integer }
+        next_cursor: { type: [string, 'null'] }
+        total: { type: integer }
+        search_scope: { type: [string, 'null'], enum: [server, null] }
+        scan_complete: { type: boolean }
+    AccountResponse:
+      type: object
+      properties:
+        success: { const: true }
+        data:
+          type: object
+          properties:
+            account_id: { type: string }
+            display_name: { type: string }
+            email: { type: [string, 'null'] }
+            status: { type: string }
+            created_at: { type: string, format: date-time }
+            preferences: { type: object }
+            usage_limits:
+              type: object
+              properties:
+                rate_limit_per_minute: { type: integer }
+                daily_message_quota: { type: integer }
+                max_agents: { type: integer }
+                max_api_keys: { type: integer }
+            agent_count: { type: integer }
+    Agent:
+      type: object
+      properties:
+        agent_id: { type: string }
+        agent_name: { type: string }
+        first_reported_at: { type: string, format: date-time }
+        last_reported_at: { type: string, format: date-time }
+        latest_message: { type: string }
+        latest_message_id: { type: string }
+        latest_data: { oneOf: [{ $ref: '#/components/schemas/JsonObject' }, { type: 'null' }] }
+        latest_status: { type: [string, 'null'] }
+        latest_project: { type: [string, 'null'] }
+        message_count: { type: integer }
+        freshness: { type: string, enum: [recent, stale], description: Dashboard endpoint only }
+    Message:
+      type: object
+      properties:
+        message_id: { type: string }
+        agent_id: { type: string }
+        agent_name: { type: string }
+        api_key_id: { type: [string, 'null'] }
+        received_at: { type: string, format: date-time }
+        processed_at: { type: string, format: date-time }
+        message: { type: string }
+        data: { oneOf: [{ $ref: '#/components/schemas/JsonObject' }, { type: 'null' }] }
+        project: { type: [string, 'null'] }
+        status: { type: [string, 'null'] }
+        source: { type: string, enum: [api, legacy-s3] }
+    ApiKey:
+      type: object
+      properties:
+        key_id: { type: string }
+        name: { type: string }
+        prefix: { type: string }
+        status: { type: string, enum: [active, revoked, expired] }
+        created_at: { type: string, format: date-time }
+        last_used_at: { type: [string, 'null'] }
+        expires_at: { type: [string, 'null'] }
+        revoked_at: { type: [string, 'null'] }
+        rotated_from: { type: [string, 'null'] }
+        rotated_to: { type: [string, 'null'] }
+    CreatedApiKey:
+      allOf:
+        - $ref: '#/components/schemas/ApiKey'
+        - type: object
+          properties:
+            api_key: { type: string, description: Full key. Returned only once. }
+            previous_key: { $ref: '#/components/schemas/ApiKey' }

@@ -1,0 +1,9 @@
+# Development / CI dependencies (Lambda runtime dependencies are in backend/requirements.txt)
+boto3>=1.40,<2
+moto[dynamodb,sqs,s3]>=5.1,<6
+pytest>=8,<10
+pytest-cov>=6
+ruff>=0.15,<1
+cfn-lint>=1.40,<2
+PyYAML>=6
+pip-audit>=2.7

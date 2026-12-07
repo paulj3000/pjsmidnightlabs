@@ -1,12 +1,28 @@
 version: 1
+# Pjs Midnight Labs V2 frontend (React 19 + TypeScript + Vite) for AWS Amplify Hosting.
+# Required environment variables (Amplify Console > App settings > Environment variables):
+#   VITE_API_URL, VITE_REPORT_API_URL, VITE_AWS_REGION,
+#   VITE_COGNITO_USER_POOL_ID, VITE_COGNITO_USER_POOL_CLIENT_ID
+# These are public configuration values, never secrets. The build fails with a clear
+# message if any are missing (frontend/scripts/check-env.mjs).
 frontend:
   phases:
+    preBuild:
+      commands:
+        - nvm install 22 >/dev/null 2>&1 || true
+        - nvm use 22 >/dev/null 2>&1 || true
+        - node --version
+        - npm ci
     build:
       commands:
-        - node -e 'const fs=require("fs"); const url=process.env.REPORTS_API_URL; if(!url || !url.startsWith("https://")) throw Error("Set REPORTS_API_URL"); fs.writeFileSync("site/config.js", "window.CONFIG = "+JSON.stringify({apiUrl:url,refreshMs:60000})+";");'
+        - npm run check-env --workspace frontend
+        - npm run typecheck --workspace frontend
+        - npm run build --workspace frontend
   artifacts:
-    baseDirectory: site
+    baseDirectory: frontend/dist
     files:
       - '**/*'
   cache:
-    paths: []
+    paths:
+      - node_modules/**/*
+      - .npm/**/*

@@ -1,30 +1,60 @@
-# Pjs Midnight Labs — Agent Monitor
+# Pjs Midnight Labs — Agent Monitoring Platform (V2)
 
-A dependency-free static dashboard hosted on AWS Amplify, backed by a read-only Lambda and HTTP API. No login, database, Cognito, or browser AWS credentials. The existing S3 bucket is not created or modified.
+A secure, multi-tenant, serverless platform where people create an account, generate an API key, and let any
+application, script or AI agent report what it is doing with one HTTP call:
 
-**Security:** the API and website are public. Anyone who discovers the API URL can read all matching agent logs, including commands and summaries. Keep secrets and sensitive material out of these reports. CORS is not access control. If that exposure is unacceptable, do not deploy this unauthenticated API; use a private access mechanism instead.
-
-## Deploy
-
-Prerequisites: AWS CLI credentials, AWS SAM CLI, Python 3.12, a Git repository, and permission to create CloudFormation, Lambda, IAM and API Gateway resources. Determine the existing bucket region with `aws s3api get-bucket-location --bucket pjsmidnightlabs` (null means us-east-1). Use that region below.
-
-```sh
-sam build
-sam deploy --guided
+```bash
+curl -X POST "$PML_API_URL" -H "Content-Type: application/json" -H "X-API-Key: $PML_API_KEY" \
+  -d '{"agent":"Builder Agent","message":"Started PJS-142","data":{"status":"in_progress","project":"PJS"}}'
+# → 202 {"success":true,"message_id":"01J...","status":"accepted"}
 ```
 
-Choose stack name `pjsmidnightlabs-agent-monitor`, the bucket's region, and default LogBucket `pjsmidnightlabs`. Confirm IAM role creation and the intentionally unauthenticated API. Copy the `ApiUrl` stack output. Verify `curl "$API_URL/reports"` (set API_URL to the output first).
+The dashboard (React SPA on Amplify Hosting, Cognito sign-in) shows agents, latest status, message history, filters
+and search, and refreshes every 60 seconds. Each account only ever sees its own data.
 
-Push this directory to a Git repository. In AWS Amplify Hosting, create an app, connect that repository and select the branch to deploy. Set the Amplify build environment variable `REPORTS_API_URL` to the stack output (no trailing slash required). Amplify uses the included `amplify.yml`; deploy. No SPA rewrite is needed because routes use URL hashes. Alternatively set the URL in `site/config.js`, zip the contents of `site/` (not the directory itself), and manually deploy the ZIP to Amplify Hosting.
+**Stack:** React 19 · TypeScript · Vite · React Router · Amazon Cognito · API Gateway (HTTP API) · Lambda (Python 3.13,
+arm64) · SQS + DLQ · DynamoDB · AWS SAM · CloudWatch · GitHub Actions.
 
-If the bucket uses a customer-managed KMS key, grant the Lambda role `kms:Decrypt` for that key. Cross-account buckets need an appropriate bucket policy. Do not disable S3 Block Public Access.
+## Quick start (local, no AWS)
 
-## Behavior
+```bash
+make install
+make dev            # http://localhost:5173 — mock sign-in (confirmation code 123456), local API on :8787
+make check          # lint, unit tests, template validation, production build
+make test-e2e       # Playwright
+```
 
-The list endpoint paginates S3 objects under `agents/` and accepts exactly `agents/{project}/{agent}/{filename}.json`. The detail endpoint reads one such file, up to 2 MB. Project cards list counts; agent cards display the state of their latest S3-modified report; agent pages list all reports and their states. Detail pages show all supplied fields, ordered activity, summary as safe plain text, and expandable raw JSON. Timestamps display in the browser's timezone. Refresh runs every 60 seconds and a manual button is provided; failed refreshes retain the previous successful view on the same route. No writes to S3 or Trello/GitHub.
+## Documentation
 
-The browser reads report contents only for the selected view. Large collections may need pagination or a cached index; API Gateway response size and Lambda duration impose limits. Public requests incur AWS charges; the API has basic throttling but no per-user quota. Set a billing budget.
+| Topic | Link |
+| --- | --- |
+| Architecture & ADRs | [docs/architecture/overview.md](docs/architecture/overview.md), [database](docs/architecture/database.md), [ADRs](docs/architecture/adr/) |
+| REST API / OpenAPI | [docs/api/rest-api.md](docs/api/rest-api.md), [docs/api/openapi.yaml](docs/api/openapi.yaml) |
+| Python SDK | [docs/sdk/python.md](docs/sdk/python.md) |
+| Orchestrator integration | [docs/orchestrator/integration-guide.md](docs/orchestrator/integration-guide.md) |
+| Local development | [docs/engineering/local-development.md](docs/engineering/local-development.md) |
+| Deployment (SAM, Amplify, costs) | [docs/deployment/aws.md](docs/deployment/aws.md), [amplify.md](docs/deployment/amplify.md), [cost-estimate.md](docs/deployment/cost-estimate.md) |
+| Security | [docs/security/security.md](docs/security/security.md) |
+| Operations | [monitoring](docs/operations/monitoring.md), [troubleshooting](docs/operations/troubleshooting.md) |
+| Legacy S3 reports | [docs/migration/legacy-s3.md](docs/migration/legacy-s3.md) |
+| Owner QA checklist | [docs/qa/owner-qa-checklist.md](docs/qa/owner-qa-checklist.md) |
+| Plan & progress | [docs/engineering/development-plan.md](docs/engineering/development-plan.md) |
 
-## Validation
+## Repository layout
 
-`node --check site/app.js` and `python -m py_compile backend/app.py` check syntax. Live AWS deployment and browser integration must be verified in your account. Test multiple projects, multiple reports per agent, invalid JSON, empty prefixes, and an overwritten report appearing after 60 seconds.
+```
+backend/      Lambda code (shared, authorizer, ingestion, processor, dashboard, accounts, api_keys) + tests
+frontend/     React SPA (src/, e2e/)
+sdk/python/   pjsmidnightlabs reporting SDK
+scripts/      local_api.py (local dev server), migrate_s3_reports.py
+deploy/       Amplify rewrites and security headers
+docs/         documentation
+legacy/       V1 static site and read-only S3 reports Lambda (reference only, not deployed by V2)
+template.yaml AWS SAM template      amplify.yml  Amplify build
+```
+
+## Status
+
+Implemented and verified locally (unit, integration-with-moto and browser tests). **Not yet deployed to AWS** —
+deployment needs the owner's authorization ([docs/deployment/aws.md](docs/deployment/aws.md)). Existing S3 reports are
+preserved and untouched.
