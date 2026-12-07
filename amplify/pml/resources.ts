@@ -1,6 +1,6 @@
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CfnOutput, Duration, RemovalPolicy, Stack } from 'aws-cdk-lib';
+import { ArnFormat, CfnOutput, Duration, RemovalPolicy, Stack } from 'aws-cdk-lib';
 import * as apigwv2 from 'aws-cdk-lib/aws-apigatewayv2';
 import { HttpJwtAuthorizer } from 'aws-cdk-lib/aws-apigatewayv2-authorizers';
 import { HttpLambdaIntegration, WebSocketLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
@@ -149,6 +149,80 @@ const DASHBOARD_ROUTES_V3: Array<[apigwv2.HttpMethod, string]> = [
   [apigwv2.HttpMethod.POST, '/v1/qa/projects/{projectId}/releases/{rcId}/decision'],
 ];
 
+/**
+ * v0.4 dashboard routes (Task Manager, Requirements, Milestones, Integration Engine). Served by the same
+ * dashboard function, Cognito JWT authorizer and single API-scoped Lambda permission as DASHBOARD_ROUTES_V3.
+ * Literal segments win over path variables in HTTP APIs, so e.g. `POST .../tasks/bulk`,
+ * `POST .../tasks/import/github-issues`, `POST /v1/integrations/trello` and `GET /v1/integrations/conflicts`
+ * are never captured by the `{taskId}`/`{connectionId}` routes beside them.
+ * backend/tests/test_work_routes.py checks this list against WORK_ROUTES and INTEGRATION_ROUTES.
+ */
+const DASHBOARD_ROUTES_V4: Array<[apigwv2.HttpMethod, string]> = [
+  // Task Manager (backend/work/routes.py WORK_ROUTES)
+  [apigwv2.HttpMethod.GET, '/v1/projects/{projectId}/work/settings'],
+  [apigwv2.HttpMethod.PUT, '/v1/projects/{projectId}/work/settings'],
+  [apigwv2.HttpMethod.GET, '/v1/projects/{projectId}/tasks'],
+  [apigwv2.HttpMethod.POST, '/v1/projects/{projectId}/tasks'],
+  [apigwv2.HttpMethod.POST, '/v1/projects/{projectId}/tasks/bulk'],
+  [apigwv2.HttpMethod.GET, '/v1/projects/{projectId}/tasks/{taskId}'],
+  [apigwv2.HttpMethod.PATCH, '/v1/projects/{projectId}/tasks/{taskId}'],
+  [apigwv2.HttpMethod.POST, '/v1/projects/{projectId}/tasks/{taskId}/transition'],
+  [apigwv2.HttpMethod.POST, '/v1/projects/{projectId}/tasks/{taskId}/duplicate'],
+  [apigwv2.HttpMethod.GET, '/v1/projects/{projectId}/tasks/{taskId}/history'],
+  [apigwv2.HttpMethod.GET, '/v1/projects/{projectId}/tasks/{taskId}/comments'],
+  [apigwv2.HttpMethod.POST, '/v1/projects/{projectId}/tasks/{taskId}/comments'],
+  [apigwv2.HttpMethod.GET, '/v1/tasks'],
+  [apigwv2.HttpMethod.GET, '/v1/projects/{projectId}/tasks/{taskId}/dependencies'],
+  [apigwv2.HttpMethod.POST, '/v1/projects/{projectId}/tasks/{taskId}/dependencies'],
+  [apigwv2.HttpMethod.DELETE, '/v1/projects/{projectId}/tasks/{taskId}/dependencies/{prerequisiteTaskId}'],
+  [apigwv2.HttpMethod.GET, '/v1/projects/{projectId}/dependency-graph'],
+  [apigwv2.HttpMethod.GET, '/v1/projects/{projectId}/task-views'],
+  [apigwv2.HttpMethod.POST, '/v1/projects/{projectId}/task-views'],
+  [apigwv2.HttpMethod.DELETE, '/v1/projects/{projectId}/task-views/{viewId}'],
+  [apigwv2.HttpMethod.GET, '/v1/projects/{projectId}/requirements'],
+  [apigwv2.HttpMethod.POST, '/v1/projects/{projectId}/requirements'],
+  [apigwv2.HttpMethod.GET, '/v1/projects/{projectId}/requirements/{requirementId}'],
+  [apigwv2.HttpMethod.PATCH, '/v1/projects/{projectId}/requirements/{requirementId}'],
+  [apigwv2.HttpMethod.POST, '/v1/projects/{projectId}/requirements/{requirementId}/transition'],
+  [apigwv2.HttpMethod.GET, '/v1/projects/{projectId}/requirements/{requirementId}/versions'],
+  [apigwv2.HttpMethod.GET, '/v1/projects/{projectId}/requirements/{requirementId}/versions/{version}'],
+  [apigwv2.HttpMethod.GET, '/v1/projects/{projectId}/requirements/{requirementId}/traceability'],
+  [apigwv2.HttpMethod.GET, '/v1/projects/{projectId}/traceability'],
+  [apigwv2.HttpMethod.GET, '/v1/projects/{projectId}/milestones'],
+  [apigwv2.HttpMethod.POST, '/v1/projects/{projectId}/milestones'],
+  [apigwv2.HttpMethod.GET, '/v1/projects/{projectId}/milestones/{milestoneId}'],
+  [apigwv2.HttpMethod.PATCH, '/v1/projects/{projectId}/milestones/{milestoneId}'],
+  [apigwv2.HttpMethod.GET, '/v1/projects/{projectId}/work/overview'],
+  [apigwv2.HttpMethod.GET, '/v1/work/overview'],
+  [apigwv2.HttpMethod.POST, '/v1/qa/projects/{projectId}/defects/{defectId}/corrective-task'],
+  [apigwv2.HttpMethod.GET, '/v1/projects/{projectId}/tasks/{taskId}/retest'],
+  [apigwv2.HttpMethod.POST, '/v1/projects/{projectId}/tasks/{taskId}/request-retest'],
+  [apigwv2.HttpMethod.GET, '/v1/projects/{projectId}/tasks/{taskId}/github'],
+  [apigwv2.HttpMethod.GET, '/v1/projects/{projectId}/tasks/{taskId}/github-issue-draft'],
+  // Integration Engine (backend/integrations/routes.py INTEGRATION_ROUTES)
+  [apigwv2.HttpMethod.GET, '/v1/integrations'],
+  [apigwv2.HttpMethod.POST, '/v1/integrations/trello'],
+  [apigwv2.HttpMethod.GET, '/v1/integrations/{connectionId}'],
+  [apigwv2.HttpMethod.PATCH, '/v1/integrations/{connectionId}'],
+  [apigwv2.HttpMethod.POST, '/v1/integrations/{connectionId}/credentials'],
+  [apigwv2.HttpMethod.POST, '/v1/integrations/{connectionId}/disconnect'],
+  [apigwv2.HttpMethod.GET, '/v1/integrations/{connectionId}/containers'],
+  [apigwv2.HttpMethod.GET, '/v1/integrations/{connectionId}/containers/{containerId}'],
+  [apigwv2.HttpMethod.GET, '/v1/integrations/{connectionId}/bindings'],
+  [apigwv2.HttpMethod.POST, '/v1/integrations/{connectionId}/bindings'],
+  [apigwv2.HttpMethod.GET, '/v1/integrations/{connectionId}/bindings/{bindingId}'],
+  [apigwv2.HttpMethod.PATCH, '/v1/integrations/{connectionId}/bindings/{bindingId}'],
+  [apigwv2.HttpMethod.DELETE, '/v1/integrations/{connectionId}/bindings/{bindingId}'],
+  [apigwv2.HttpMethod.POST, '/v1/integrations/{connectionId}/bindings/{bindingId}/sync'],
+  [apigwv2.HttpMethod.GET, '/v1/integrations/{connectionId}/sync-runs'],
+  [apigwv2.HttpMethod.GET, '/v1/integrations/conflicts'],
+  [apigwv2.HttpMethod.POST, '/v1/integrations/conflicts/{conflictId}/resolve'],
+  [apigwv2.HttpMethod.POST, '/v1/projects/{projectId}/tasks/{taskId}/external-actions'],
+  [apigwv2.HttpMethod.POST, '/v1/qa/projects/{projectId}/defects/{defectId}/external-actions'],
+  [apigwv2.HttpMethod.GET, '/v1/projects/{projectId}/github-issues'],
+  [apigwv2.HttpMethod.POST, '/v1/projects/{projectId}/tasks/import/github-issues'],
+];
+
 /** DynamoDB actions on the platform table for code that reads and writes projects, activity and GitHub data. */
 const PLATFORM_RW = [
   'dynamodb:GetItem',
@@ -210,6 +284,13 @@ export class PmlResources extends Construct {
   readonly webSocketApi: apigwv2.WebSocketApi;
   readonly qaReportUrl: string;
   readonly realtimeUrl: string;
+  // v0.4: Universal Integration Engine
+  readonly integrationQueue: sqs.Queue;
+  readonly integrationDeadLetterQueue: sqs.Queue;
+  readonly integrationProcessorFunction: lambda.Function;
+  readonly integrationReconcileFunction: lambda.Function;
+  readonly integrationWebhookFunction: lambda.Function;
+  readonly integrationWebhookBaseUrl: string;
 
   constructor(scope: Construct, id: string, props: PmlResourcesProps) {
     super(scope, id);
@@ -354,6 +435,26 @@ export class PmlResources extends Construct {
       encryption: sqs.QueueEncryption.SQS_MANAGED,
       enforceSSL: true,
       deadLetterQueue: { queue: this.qaDeadLetterQueue, maxReceiveCount: 5 },
+      removalPolicy: RemovalPolicy.DESTROY,
+    });
+
+    // v0.4: integration sync jobs (Trello webhooks, binding syncs, reconciliation). Messages carry
+    // identifiers only, never credentials. Separate queue so provider rate limits never delay other work.
+    this.integrationDeadLetterQueue = new sqs.Queue(this, 'IntegrationSyncDeadLetterQueue', {
+      queueName: name('pjsmidnightlabs-integration-sync-dlq'),
+      retentionPeriod: Duration.days(14),
+      encryption: sqs.QueueEncryption.SQS_MANAGED,
+      enforceSSL: true,
+      removalPolicy: RemovalPolicy.DESTROY,
+    });
+    this.integrationQueue = new sqs.Queue(this, 'IntegrationSyncQueue', {
+      queueName: name('pjsmidnightlabs-integration-sync'),
+      visibilityTimeout: Duration.seconds(720), // 6x the integration processor timeout
+      retentionPeriod: Duration.days(4),
+      receiveMessageWaitTime: Duration.seconds(20),
+      encryption: sqs.QueueEncryption.SQS_MANAGED,
+      enforceSSL: true,
+      deadLetterQueue: { queue: this.integrationDeadLetterQueue, maxReceiveCount: 5 },
       removalPolicy: RemovalPolicy.DESTROY,
     });
 
@@ -650,6 +751,92 @@ export class PmlResources extends Construct {
     this.qaEvidenceBucket.grantPut(this.dashboardFunction, qaObjects);
     this.dashboardFunction.addToRolePolicy(qaObjectRead);
     this.qaEvidenceBucket.grantDelete(this.dashboardFunction, qaObjects);
+    // v0.4 requirements/milestones/traceability resolve linked items with bounded BatchGetItem calls.
+    this.platformTable.grant(this.dashboardFunction, 'dynamodb:BatchGetItem');
+
+    // ---- v0.4: Universal Integration Engine
+    // Per-connection credentials live in Secrets Manager as <prefix>/integrations/<account>/<connection>
+    // (backend/integrations/credentials.py). Every role is limited to this deployment's prefix; no role
+    // can touch any other secret (the GitHub App secret keeps its own grants above).
+    const integrationSecrets = Stack.of(this).formatArn({
+      service: 'secretsmanager',
+      resource: 'secret',
+      resourceName: `${s.integrationSecretPrefix}/integrations/*`,
+      arnFormat: ArnFormat.COLON_RESOURCE_NAME,
+    });
+    const integrationSecretRead = new iam.PolicyStatement({
+      actions: ['secretsmanager:GetSecretValue'],
+      resources: [integrationSecrets],
+    });
+    const integrationEnv = {
+      INTEGRATION_QUEUE_URL: this.integrationQueue.queueUrl,
+      INTEGRATION_SECRET_PREFIX: s.integrationSecretPrefix,
+    };
+
+    // Dashboard: connect (create secret), rotate, disconnect (scheduled deletion), manual syncs.
+    for (const [key, value] of Object.entries(integrationEnv)) this.dashboardFunction.addEnvironment(key, value);
+    this.dashboardFunction.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: [
+          'secretsmanager:CreateSecret',
+          'secretsmanager:PutSecretValue',
+          'secretsmanager:GetSecretValue',
+          'secretsmanager:DeleteSecret',
+          'secretsmanager:DescribeSecret',
+          'secretsmanager:TagResource',
+        ],
+        resources: [integrationSecrets],
+      }),
+    );
+    this.integrationQueue.grant(this.dashboardFunction, 'sqs:SendMessage');
+
+    this.integrationProcessorFunction = makeFunction('IntegrationProcessorFunction', 'integration-processor', {
+      handler: 'integrations.processor.handler',
+      description: 'Consumes integration sync jobs and provider webhooks and applies them to tasks',
+      memory: 512,
+      timeout: 120,
+      env: { ...integrationEnv, INTEGRATION_DLQ_URL: this.integrationDeadLetterQueue.queueUrl },
+    });
+    this.platformTable.grant(this.integrationProcessorFunction, ...PLATFORM_RW, 'dynamodb:BatchGetItem');
+    this.agentsTable.grant(this.integrationProcessorFunction, 'dynamodb:GetItem');
+    this.integrationProcessorFunction.addToRolePolicy(integrationSecretRead);
+    // Rate-limited jobs are re-queued with a delay; permanently invalid ones go to the DLQ with a reason.
+    this.integrationQueue.grant(this.integrationProcessorFunction, 'sqs:SendMessage');
+    this.integrationDeadLetterQueue.grant(this.integrationProcessorFunction, 'sqs:SendMessage');
+    this.integrationProcessorFunction.addEventSource(
+      new SqsEventSource(this.integrationQueue, {
+        batchSize: 5,
+        maxBatchingWindow: Duration.seconds(2),
+        reportBatchItemFailures: true,
+        maxConcurrency: s.integrationProcessorMaxConcurrency,
+      }),
+    );
+
+    // Scheduled reconciliation: queues one reconcile job per active connection (sparse gsi1, bounded query).
+    this.integrationReconcileFunction = makeFunction('IntegrationReconcileFunction', 'integration-reconcile', {
+      handler: 'integrations.processor.reconcile_handler',
+      description: 'Scheduled: queues a reconciliation of every active integration connection',
+      timeout: 60,
+      env: integrationEnv,
+    });
+    this.platformTable.grant(this.integrationReconcileFunction, 'dynamodb:Query');
+    this.integrationQueue.grant(this.integrationReconcileFunction, 'sqs:SendMessage');
+    new events.Rule(this, 'IntegrationReconcileSchedule', {
+      description: 'Periodic integration reconciliation',
+      schedule: events.Schedule.rate(Duration.hours(s.integrationReconcileHours)),
+      targets: [new targets.LambdaFunction(this.integrationReconcileFunction, { retryAttempts: 2 })],
+    });
+
+    // Public provider webhook (Trello): authenticated by the provider signature inside the function,
+    // reads the connection lookup and the connection's secret, and queues identifiers only.
+    this.integrationWebhookFunction = makeFunction('IntegrationWebhookFunction', 'integration-webhook', {
+      handler: 'integrations.webhook.handler',
+      description: 'HEAD/POST /v1/integrations/trello/webhooks/{connectionId} - verifies signatures and queues events',
+      env: integrationEnv,
+    });
+    this.platformTable.grant(this.integrationWebhookFunction, 'dynamodb:GetItem');
+    this.integrationWebhookFunction.addToRolePolicy(integrationSecretRead);
+    this.integrationQueue.grant(this.integrationWebhookFunction, 'sqs:SendMessage');
 
     // ------------------------------------------------------------------ WebSocket API (v0.3)
     // Real-time change hints (no customer data on the socket; see backend/realtime/service.py).
@@ -686,6 +873,7 @@ export class PmlResources extends Construct {
       this.processorFunction,
       this.githubProcessorFunction,
       this.qaProcessorFunction,
+      this.integrationProcessorFunction,
     ]) {
       fn.addEnvironment('REALTIME_ENDPOINT', realtimeStage.callbackUrl);
       this.webSocketApi.grantManageConnections(fn);
@@ -774,13 +962,40 @@ export class PmlResources extends Construct {
     const dashboardIntegrationV3 = new HttpLambdaIntegration('DashboardIntegrationV3', this.dashboardFunction, {
       scopePermissionToRoute: false,
     });
-    for (const [method, routePath] of DASHBOARD_ROUTES_V3) {
+    for (const [method, routePath] of [...DASHBOARD_ROUTES_V3, ...DASHBOARD_ROUTES_V4]) {
       this.httpApi.addRoutes({
         path: routePath,
         methods: [method],
         integration: dashboardIntegrationV3,
         authorizer: jwt,
       });
+    }
+
+    // v0.4: public Trello webhook. No Cognito authorizer: Trello cannot send one; every delivery is
+    // authenticated by its X-Trello-Webhook signature inside the function. HEAD is Trello's validation check.
+    const integrationWebhookPath = '/v1/integrations/trello/webhooks/{connectionId}';
+    const integrationWebhookRoutes = this.httpApi.addRoutes({
+      path: integrationWebhookPath,
+      methods: [apigwv2.HttpMethod.HEAD, apigwv2.HttpMethod.POST],
+      integration: new HttpLambdaIntegration('IntegrationWebhookIntegration', this.integrationWebhookFunction),
+      authorizer: new apigwv2.HttpNoneAuthorizer(),
+    });
+    // Route-level throttle so a flood of webhook calls cannot use up the dashboard's stage-wide limit.
+    // RouteSettings is a raw CloudFormation map (not converted by CDK), hence the CloudFormation key casing.
+    const webhookThrottle = {
+      ThrottlingRateLimit: s.integrationWebhookRateLimit,
+      ThrottlingBurstLimit: s.integrationWebhookBurstLimit,
+    };
+    (stage.node.defaultChild as apigwv2.CfnStage).routeSettings = {
+      [`HEAD ${integrationWebhookPath}`]: webhookThrottle,
+      [`POST ${integrationWebhookPath}`]: webhookThrottle,
+    };
+    // Route settings may only name routes that already exist.
+    for (const route of integrationWebhookRoutes) stage.node.addDependency(route);
+    this.integrationWebhookBaseUrl = this.httpApi.apiEndpoint;
+    // Callback URLs registered with Trello: <base>/v1/integrations/trello/webhooks/<connectionId>.
+    for (const fn of [this.dashboardFunction, this.integrationProcessorFunction]) {
+      fn.addEnvironment('INTEGRATION_WEBHOOK_BASE_URL', this.integrationWebhookBaseUrl);
     }
 
     this.apiUrl = this.httpApi.apiEndpoint;
@@ -955,6 +1170,39 @@ export class PmlResources extends Construct {
       0,
       1,
     );
+    // ---- v0.4: Integration Engine
+    alarm(
+      'IntegrationDeadLetterQueueAlarm',
+      'integration-dlq-not-empty',
+      this.integrationDeadLetterQueue.metricApproximateNumberOfMessagesVisible({
+        period: fiveMinutes,
+        statistic: 'Maximum',
+      }),
+      0,
+      1,
+      'Integration sync jobs or webhook events have been dead-lettered and need investigation.',
+    );
+    alarm(
+      'IntegrationProcessorErrorsAlarm',
+      'integration-processor-errors',
+      this.integrationProcessorFunction.metricErrors({ period: fiveMinutes }),
+      0,
+      1,
+    );
+    alarm(
+      'IntegrationWebhookErrorsAlarm',
+      'integration-webhook-errors',
+      this.integrationWebhookFunction.metricErrors({ period: fiveMinutes }),
+      0,
+      1,
+    );
+    alarm(
+      'IntegrationReconcileErrorsAlarm',
+      'integration-reconcile-errors',
+      this.integrationReconcileFunction.metricErrors({ period: Duration.hours(1) }),
+      0,
+      1,
+    );
     alarm('RealtimeErrorsAlarm', 'realtime-errors', this.realtimeFunction.metricErrors({ period: fiveMinutes }), 0, 1);
 
     // Operator-facing values (CloudFormation console). Not part of amplify_outputs.json,
@@ -978,6 +1226,10 @@ export class PmlResources extends Construct {
       QaReportsDeadLetterQueueUrl: this.qaDeadLetterQueue.queueUrl,
       QaEvidenceBucketName: this.qaEvidenceBucket.bucketName,
       RealtimeUrl: this.realtimeUrl,
+      IntegrationSyncQueueUrl: this.integrationQueue.queueUrl,
+      IntegrationSyncDeadLetterQueueUrl: this.integrationDeadLetterQueue.queueUrl,
+      IntegrationWebhookUrl: `${this.integrationWebhookBaseUrl}/v1/integrations/trello/webhooks/{connectionId}`,
+      IntegrationSecretPrefix: `${s.integrationSecretPrefix}/integrations/`,
     };
     for (const [key, value] of Object.entries(outputs)) {
       new CfnOutput(this, key, { value });

@@ -23,7 +23,18 @@ end-to-end without an AWS account.
   processor right away. Pre-signed upload URLs are rewritten to a local
   ``/__local_s3/<bucket>`` endpoint that stores the object in the in-memory S3.
 
-Usage:  python scripts/local_api.py [--port 8787] [--no-fake-github]
+* Integrations (v0.4): integration secrets are stored in the in-memory Secrets
+  Manager, and sync jobs queued on the in-memory ``integration-sync`` queue are
+  drained through ``integrations.processor`` right after each dashboard write.
+  The public Trello webhook (``HEAD|POST /v1/integrations/trello/webhooks/<id>``)
+  runs ``integrations.webhook`` without dashboard auth, as in AWS.
+* SIMULATED Trello: an in-process fake of the Trello API (``backend/tests/fake_trello.py``)
+  with demo boards, so "Connect Trello" works offline with the simulated credentials
+  printed at start-up (``SIMULATED_TRELLO``). Nothing is sent to trello.com. The
+  redirect only works locally: ``TRELLO_API_URL`` is ignored outside the ``local``
+  and ``test`` environments (``shared.config``). Use ``--no-fake-trello`` to disable.
+
+Usage:  python scripts/local_api.py [--port 8787] [--no-fake-github] [--no-fake-trello]
 """
 
 from __future__ import annotations
@@ -40,7 +51,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
-sys.path.insert(1, str(ROOT / "backend" / "tests"))  # fake_github (development only)
+sys.path.insert(1, str(ROOT / "backend" / "tests"))  # fake_github, fake_trello (development only)
 
 os.environ.update(
     {
@@ -62,6 +73,14 @@ QA_BUCKET = "pml-local-qa-evidence"
 LOCAL_WEBHOOK_SECRET = "local-webhook-secret-0123456789"
 DEMO_INSTALLATION = 1001
 DEMO_CODE = "local-dev-code"
+INTEGRATION_WEBHOOK_PATH = re.compile(r"^/v1/integrations/trello/webhooks/(?P<connectionId>[^/]+)$")
+# Credentials accepted by the SIMULATED Trello only (local development; never valid anywhere else).
+SIMULATED_TRELLO = {
+    "api_key": "simulated-trello-api-key-local-only",
+    "token": "simulated-trello-token-local-only",
+    "app_secret": "simulated-trello-app-secret-local-only",
+}
+SIMULATED_TRELLO_API = "https://api.trello.simulated.local/1"
 
 
 def dashboard_routes() -> list[tuple[str, str, str]]:
@@ -73,7 +92,9 @@ def dashboard_routes() -> list[tuple[str, str, str]]:
         method, path = route_key.split(" ", 1)
         pattern = re.sub(r"\{(\w+)\}", r"(?P<\1>[^/]+)", path)
         routes.append((method, pattern, route_key))
-    return routes
+    # Like API Gateway HTTP APIs, a literal segment wins over a path variable at the same position
+    # (e.g. GET /v1/integrations/conflicts before GET /v1/integrations/{connectionId}).
+    return sorted(routes, key=lambda r: [seg.startswith("{") for seg in r[2].split(" ", 1)[1].split("/")])
 
 
 def install_fake_github(port: int):
@@ -116,6 +137,41 @@ def install_fake_github(port: int):
     return fake
 
 
+def install_fake_trello():
+    """Route all Trello API calls to an in-memory SIMULATED Trello with demo boards (local development only)."""
+    from fake_trello import FakeTrello
+
+    from integrations.providers import trello as trello_provider
+
+    os.environ["TRELLO_API_URL"] = SIMULATED_TRELLO_API
+    fake = FakeTrello()
+    fake.me.update(username="simulated-user", fullName="Simulated Trello User")
+    fake.keys.add(SIMULATED_TRELLO["api_key"])
+    fake.add_token(SIMULATED_TRELLO["token"], fake.me["id"], write=True)
+    teammate = fake.add_member("simulated-dev", "Simulated Developer")
+    board = fake.add_board("Simulated Product Board", members=[teammate])
+    lists = {name: fake.add_list(board, name) for name in ("Backlog", "Doing", "Review", "Done")}
+    labels = {name: fake.add_label(board, name, color) for name, color in (("Bug", "red"), ("Feature", "green"))}
+    fake.add_custom_field(board, "Estimate", "number")
+    login = fake.add_card(
+        lists["Backlog"],
+        "Login page (simulated card)",
+        desc="Simulated Trello card for local development.",
+        labels=[labels["Feature"]],
+        members=[teammate],
+        due="2027-01-15T12:00:00.000Z",
+    )
+    fake.add_card(lists["Doing"], "Crash on save (simulated card)", labels=[labels["Bug"]])
+    fake.add_card(lists["Review"], "Update onboarding copy (simulated card)")
+    fake.add_card(lists["Done"], "Archived card (simulated)", closed=True)
+    fake.add_comment(login, "Simulated comment: please add SSO later", teammate)
+    other = fake.add_board("Simulated Ops Board")
+    for name in ("To do", "Done"):
+        fake.add_list(other, name)
+    trello_provider.set_transport(fake)
+    return fake
+
+
 def build_app():
     import boto3
 
@@ -136,10 +192,16 @@ def build_app():
     os.environ["GITHUB_QUEUE_URL"] = sqs.create_queue(QueueName="pjsmidnightlabs-github-events")["QueueUrl"]
     os.environ["QA_DLQ_URL"] = sqs.create_queue(QueueName="pjsmidnightlabs-qa-reports-dlq")["QueueUrl"]
     os.environ["QA_QUEUE_URL"] = sqs.create_queue(QueueName="pjsmidnightlabs-qa-reports")["QueueUrl"]
+    os.environ["INTEGRATION_DLQ_URL"] = sqs.create_queue(QueueName="pjsmidnightlabs-integration-sync-dlq")["QueueUrl"]
+    os.environ["INTEGRATION_QUEUE_URL"] = sqs.create_queue(QueueName="pjsmidnightlabs-integration-sync")["QueueUrl"]
+    # Integration credentials live in the in-memory Secrets Manager (moto), as in AWS.
+    os.environ["INTEGRATION_SECRET_PREFIX"] = "pml-local"
     region = os.environ["AWS_DEFAULT_REGION"]
     boto3.client("s3").create_bucket(Bucket=QA_BUCKET, CreateBucketConfiguration={"LocationConstraint": region})
     os.environ["QA_EVIDENCE_BUCKET"] = QA_BUCKET
     create_tables(boto3.client("dynamodb"), get_settings())
+    from integrations import processor as integration_processor
+    from integrations import webhook as integration_webhook
     from qa import ingest as qa_ingest
     from qa import processor as qa_processor
 
@@ -161,13 +223,29 @@ def build_app():
         drain_queue(os.environ["QUEUE_URL"], processor.handler)
         drain_queue(os.environ["GITHUB_QUEUE_URL"], github_processor.handler)
         drain_queue(os.environ["QA_QUEUE_URL"], qa_processor.handler)
+        # Sync jobs can queue follow-up jobs (reconcile -> sync); a few rounds empty the queue.
+        drain_queue(os.environ["INTEGRATION_QUEUE_URL"], integration_processor.handler)
 
     return {
         "dashboard": dashboard,
         "ingestion": ingestion,
         "qa_ingest": qa_ingest,
         "webhook": webhook,
+        "integration_webhook": integration_webhook,
         "drain": drain,
+    }
+
+
+def local_webhook_event(method: str, path: str, connection_id: str, headers=None, body=None) -> dict:
+    return {
+        "version": "2.0",
+        "routeKey": f"{method} /v1/integrations/trello/webhooks/{{connectionId}}",
+        "rawPath": path,
+        "headers": headers or {},
+        "pathParameters": {"connectionId": connection_id},
+        "body": body,
+        "isBase64Encoded": False,
+        "requestContext": {"requestId": "local", "http": {"method": method, "path": path}},
     }
 
 
@@ -222,7 +300,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header(k, v)
         self.send_header("Content-Length", str(len(body.encode())))
         self.end_headers()
-        self.wfile.write(body.encode())
+        if self.command != "HEAD":
+            self.wfile.write(body.encode())
 
     def do_OPTIONS(self):
         self._send(204, "")
@@ -288,6 +367,15 @@ class Handler(BaseHTTPRequestHandler):
                 payload["upload"]["url"] = f"http://{host}{LOCAL_S3_PREFIX}{QA_BUCKET}"
                 resp["body"] = json.dumps(payload)
             return self._send(resp["statusCode"], resp["body"], resp["headers"])
+        webhook_match = INTEGRATION_WEBHOOK_PATH.match(parts.path)
+        if webhook_match and self.command in ("HEAD", "POST"):
+            # Public provider webhook: no dashboard auth (authenticated by the Trello signature).
+            event["routeKey"] = f"{self.command} /v1/integrations/trello/webhooks/{{connectionId}}"
+            event["pathParameters"] = webhook_match.groupdict()
+            resp = self.app["integration_webhook"].handler(event, None)
+            if self.command == "POST":
+                drain()
+            return self._send(resp["statusCode"], resp.get("body") or "", resp.get("headers"))
         if self.command == "POST" and parts.path == "/v1/github/webhook":
             event["routeKey"] = "POST /v1/github/webhook"
             resp = self.app["webhook"].handler(event, None)
@@ -320,18 +408,21 @@ class Handler(BaseHTTPRequestHandler):
                 }
                 resp = dashboard.handler(event, None)
                 if self.command != "GET":
-                    drain()  # simulate the GitHub queue consumer (syncs, purges)
+                    drain()  # simulate the queue consumers (GitHub syncs/purges, integration syncs)
                 return self._send(resp["statusCode"], resp["body"], resp["headers"])
         self._send(404, json.dumps({"message": "Not Found"}), {"Content-Type": "application/json"})
 
-    do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = _handle
+    do_GET = do_HEAD = do_POST = do_PUT = do_PATCH = do_DELETE = _handle
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--port", type=int, default=8787)
     parser.add_argument("--no-fake-github", action="store_true", help="leave the GitHub App unconfigured")
+    parser.add_argument("--no-fake-trello", action="store_true", help="do not simulate the Trello API")
     args = parser.parse_args()
+    # Trello webhook callback URLs point at this server (served by integrations.webhook, as in AWS).
+    os.environ["INTEGRATION_WEBHOOK_BASE_URL"] = f"http://127.0.0.1:{args.port}"
     from moto import mock_aws
 
     with mock_aws():
@@ -339,6 +430,24 @@ def main() -> None:
             Handler.fake_github = install_fake_github(args.port)
         Handler.app = build_app()
         Handler.routes = dashboard_routes()
+        if not args.no_fake_trello:
+            fake_trello = install_fake_trello()
+            webhook_handler = Handler.app["integration_webhook"].handler
+
+            def head_check(callback_url: str) -> int:
+                # Like Trello, check the callback URL answers HEAD with 200 before creating a webhook.
+                path = urlsplit(callback_url or "").path
+                match = INTEGRATION_WEBHOOK_PATH.match(path)
+                if not match:
+                    return 404
+                event = local_webhook_event("HEAD", path, match.group("connectionId"))
+                return webhook_handler(event, None)["statusCode"]
+
+            fake_trello.head_check = head_check
+            print("SIMULATED Trello enabled (local development only; nothing is sent to trello.com).")
+            print("  Connect Trello with these simulated credentials:")
+            for field, value in SIMULATED_TRELLO.items():
+                print(f"    {field}: {value}")
         server = HTTPServer(("127.0.0.1", args.port), Handler)
         print(f"Pjs Midnight Labs local API on http://127.0.0.1:{args.port} (in-memory AWS; data is not persisted)")
         with contextlib.suppress(KeyboardInterrupt):
