@@ -101,3 +101,7 @@ Desktop.ini
 
 # AI agent local configuration
 .claude/settings.local.json
+
+# Frontend mode files without secrets (mock/e2e local development)
+!frontend/.env.mock
+!frontend/.env.e2e
