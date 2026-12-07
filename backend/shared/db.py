@@ -43,8 +43,18 @@ def messages_table():
     return dynamodb().Table(get_settings().messages_table)
 
 
+@lru_cache(maxsize=1)
+def secrets_client():
+    return boto3.client("secretsmanager", config=_BOTO_CONFIG)
+
+
+def platform_table():
+    return dynamodb().Table(get_settings().platform_table)
+
+
 def reset_clients() -> None:
     """Clear cached clients (used by tests after changing mocks or env)."""
     dynamodb.cache_clear()
     dynamodb_client.cache_clear()
     sqs_client.cache_clear()
+    secrets_client.cache_clear()

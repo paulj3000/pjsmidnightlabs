@@ -47,6 +47,24 @@ class Settings:
     idempotency_ttl_seconds: int
     cognito_client_id: str
     cognito_issuer: str
+    # v0.2: projects, GitHub, activity
+    platform_table: str = "pml-platform"
+    github_queue_url: str = ""
+    github_dlq_url: str = ""
+    github_secret_arn: str = ""
+    github_api_url: str = "https://api.github.com"
+    github_web_url: str = "https://github.com"
+    default_max_projects: int = 200
+    max_repositories_per_account: int = 100
+    activity_retention_days: int = 365
+    audit_retention_days: int = 730
+    github_data_retention_days: int = 180
+    max_webhook_bytes: int = 5 * 1024 * 1024
+
+    @property
+    def is_local(self) -> bool:
+        """Local development and automated tests (never a deployed environment)."""
+        return self.environment in {"local", "test"}
 
 
 def get_settings() -> Settings:
@@ -72,4 +90,24 @@ def get_settings() -> Settings:
         idempotency_ttl_seconds=_int("IDEMPOTENCY_TTL_SECONDS", 86400, 60),
         cognito_client_id=env.get("COGNITO_CLIENT_ID", ""),
         cognito_issuer=env.get("COGNITO_ISSUER", ""),
+        platform_table=env.get("PLATFORM_TABLE", "pml-platform"),
+        github_queue_url=env.get("GITHUB_QUEUE_URL", ""),
+        github_dlq_url=env.get("GITHUB_DLQ_URL", ""),
+        github_secret_arn=env.get("GITHUB_APP_SECRET_ARN", ""),
+        # API/web base URLs can only be redirected (to a fake GitHub) in local development and tests.
+        github_api_url=_local_override(env, "GITHUB_API_URL", "https://api.github.com"),
+        github_web_url=_local_override(env, "GITHUB_WEB_URL", "https://github.com"),
+        default_max_projects=_int("DEFAULT_MAX_PROJECTS", 200, 1, 10000),
+        max_repositories_per_account=_int("MAX_REPOSITORIES_PER_ACCOUNT", 100, 1, 2000),
+        activity_retention_days=_int("ACTIVITY_RETENTION_DAYS", 365, 1, 3650),
+        audit_retention_days=_int("AUDIT_RETENTION_DAYS", 730, 30, 3650),
+        github_data_retention_days=_int("GITHUB_DATA_RETENTION_DAYS", 180, 7, 3650),
+        max_webhook_bytes=_int("MAX_WEBHOOK_BYTES", 5 * 1024 * 1024, 1024, 26 * 1024 * 1024),
     )
+
+
+def _local_override(env, name: str, default: str) -> str:
+    value = (env.get(name) or "").strip().rstrip("/")
+    if value and env.get("PML_ENVIRONMENT", "dev") in {"local", "test"}:
+        return value
+    return default
