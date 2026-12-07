@@ -59,9 +59,9 @@ describe('Notifications inbox', () => {
     renderApp('/dashboard', { auth: await signedInMockAuth(), api: fakeApi() });
     const inbox = await screen.findByRole('link', { name: 'Notifications (2 unread)' });
     expect(within(inbox).getByTestId('notification-count')).toHaveTextContent('2');
-    // The inbox sits to the right of the user menu.
+    // The inbox sits to the left of the user menu (avatar).
     const menu = screen.getByRole('button', { name: 'Open user menu' });
-    expect(menu.compareDocumentPosition(inbox) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(menu.compareDocumentPosition(inbox) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
     await user.click(inbox);
     expect(await screen.findByRole('heading', { level: 1, name: 'Notifications' })).toBeInTheDocument();
     expect(screen.getByTestId('location')).toHaveTextContent('/notifications');
