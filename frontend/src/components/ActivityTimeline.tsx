@@ -28,7 +28,7 @@ type FilterKey = (typeof FILTER_KEYS)[number];
 type Filters = Record<FilterKey, string>;
 
 const EMPTY: Filters = Object.fromEntries(FILTER_KEYS.map((k) => [k, ''])) as Filters;
-const CATEGORIES = ['agent', 'github', 'project', 'system'];
+const CATEGORIES = ['agent', 'github', 'project', 'qa', 'system'];
 const SEVERITIES = ['error', 'warning', 'success', 'info', 'debug'];
 
 interface Props {

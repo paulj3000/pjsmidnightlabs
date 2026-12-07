@@ -646,6 +646,7 @@ export class PmlResources extends Construct {
 
     // Dashboard: pre-signed evidence uploads/downloads and evidence deletion (acct/* only).
     this.dashboardFunction.addEnvironment('QA_EVIDENCE_BUCKET', this.qaEvidenceBucket.bucketName);
+    this.dashboardFunction.addEnvironment('QA_EVIDENCE_RETENTION_DAYS', String(s.qaEvidenceRetentionDays));
     this.qaEvidenceBucket.grantPut(this.dashboardFunction, qaObjects);
     this.dashboardFunction.addToRolePolicy(qaObjectRead);
     this.qaEvidenceBucket.grantDelete(this.dashboardFunction, qaObjects);

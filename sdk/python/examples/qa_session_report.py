@@ -1,6 +1,6 @@
 """Report individual results from a custom test runner (smoke checks, scripts, agents).
 
-    python sdk/python/examples/qa_session_report.py
+python sdk/python/examples/qa_session_report.py
 """
 
 from __future__ import annotations
