@@ -1,54 +1,99 @@
 # Architecture overview
 
+v0.2 adds a Project Manager, a read-only GitHub App integration, agent heartbeats/connectivity, correlation warnings
+and a unified activity/audit log. Every v0.2 resource is **additive**: the v0.1 reporting path and its four tables are
+unchanged ([ADR-0013](adr/0013-platform-single-table.md)).
+
 ```
-External applications / orchestrators / CI
-        │  HTTPS POST /v1/report   (X-API-Key, {agent, message, data?})
-        ▼
-Amazon API Gateway (HTTP API, stage throttling, CORS for dashboard origins)
-        │  route: POST /v1/report  (no JWT)
-        ▼
-Ingestion Lambda (Python 3.13, arm64)
-  ├─ API key authenticator (backend/authorizer): parse → GetItem (consistent) → constant-time hash check
-  ├─ validation: size ≤ 32 KiB, agent ≤ 128, message ≤ 8192, data depth ≤ 10, no unknown fields
-  ├─ per-account rate limit + daily quota (DynamoDB conditional counters), optional Idempotency-Key
-  └─ SendMessage {message_id(ULID), account_id, api_key_id, received_at, agent, message, data}  → 202
-        ▼
-Amazon SQS  pjsmidnightlabs-agent-events  (SSE, visibility 180 s, maxReceiveCount 5)
-        │                     └──► pjsmidnightlabs-agent-events-dlq (14 days)
-        ▼
-Processor Lambda (batch 10, partial batch failures)
-  └─ TransactWrite: Put message (if new) + agent counter (+ new agent & account agent_count)
-     then conditional "latest" update (newer ULID wins)
-        ▼
-Amazon DynamoDB  pml-accounts · pml-api-keys · pml-agents · pml-messages
+External applications / orchestrators / CI                       GitHub (App installation on a user/org)
+        │  HTTPS POST /v1/report  (X-API-Key)                              │  HTTPS POST /v1/github/webhook
+        │  {agent, message?, status?, data?, event?, git?, host?, …}       │  (X-Hub-Signature-256 HMAC)
+        ▼                                                                  ▼
+Amazon API Gateway (HTTP API, stage throttling, CORS for dashboard origins; both routes above have no JWT)
+        │                                                                  │
+        ▼                                                                  ▼
+Ingestion Lambda                                              GitHub webhook Lambda
+  API key auth, validation, rate limit/quota,                   constant-time HMAC check of the raw body,
+  project-scoped keys pin project_id                            compacts the payload; no DB access, never
+  └─ SendMessage → 202                                          calls GitHub └─ SendMessage → 202
+        ▼                                                                  ▼
+SQS pjsmidnightlabs-agent-events (+ DLQ)                  SQS pjsmidnightlabs-github-events (+ DLQ)
+        ▼                                                         ▲        │
+Processor Lambda (batch 10)                                       │        ▼
+  ├─ pml-messages / pml-agents (ADR-0008, unchanged)              │  GitHub processor Lambda (batch 5)
+  │   + heartbeats, reported status, git/host/AI context          │    ├─ webhook: resolve account via GHINST#<id>,
+  └─ pml-platform: activity events, executions, hosts,            │    │   version-guarded upserts, GHDELIVERY dedupe
+      project auto-link (all idempotent)                          │    ├─ sync: read-only GitHub REST (installation token)
+                                                                  │    └─ purge: delete data of untracked/revoked repos
+EventBridge rule (every PML_GITHUB_RECONCILE_HOURS, default 6 h)  │
+  └─ GitHub reconcile Lambda: one `sync` job per tracked repo ────┘ (spread over ≤ 15 min with SQS delays)
+                                                                           │
+Amazon DynamoDB  pml-accounts · pml-api-keys · pml-agents · pml-messages · pml-platform  ◄──┘
         ▲
-Dashboard Lambda  ◄── HTTP API JWT authorizer (Cognito access token) ◄── React SPA (Amplify Hosting)
-                                                                              │
-Cognito User Pool (sign-up, email verification, reset); accounts are provisioned on the first dashboard request
+Dashboard Lambda ◄── HTTP API JWT authorizer (Cognito) ◄── React SPA (Amplify Hosting, module registry)
+  │  /v1/overview, /v1/projects…, /v1/github…, /v1/activity, /v1/audit, /v1/agents/{id}/correlation …
+  ├─ reads the GitHub App secret (Secrets Manager) for the connect flow
+  └─ SendMessage to the GitHub queue (initial sync, manual refresh, purge)
 ```
+
+```mermaid
+flowchart LR
+  A[Agents / CI] -- POST /v1/report --> I[Ingestion λ] --> Q1[(agent-events SQS)] --> P[Processor λ]
+  P --> T1[(pml-agents / pml-messages)]
+  P --> T5[(pml-platform)]
+  G[GitHub] -- POST /v1/github/webhook --> W[Webhook λ] --> Q2[(github-events SQS)]
+  S[EventBridge schedule] --> R[Reconcile λ] --> Q2
+  D[Dashboard λ] -- sync / purge jobs --> Q2
+  Q2 --> GP[GitHub processor λ] --> T5
+  GP -- read-only REST --> G
+  U[React SPA] -- Cognito JWT --> D
+  D --> T1 & T5
+  D -. connect flow .-> SM[(Secrets Manager: GitHub App)]
+  W -.-> SM
+  GP -.-> SM
+```
+
+## Data flows
+
+| Flow | Path |
+| --- | --- |
+| Agent report | `POST /v1/report` → ingestion → agent-events queue → processor → message + agent record (unchanged v0.1 transaction), then `processor/platform.py`: `agent.message`/`agent.status_changed`/`agent.registered` activity, execution (`session_id` or `execution.started_at`), host, project auto-link (`project_id`) |
+| Heartbeat | Same path with `"event": "heartbeat"`: updates `last_heartbeat_at` only (no message); an `agent.heartbeat` activity event is written only for the first heartbeat or when an agent comes back from offline |
+| GitHub webhook | `POST /v1/github/webhook` → signature check → github-events queue → processor resolves the account from the installation id; deliveries for unknown installations or untracked repositories are dropped |
+| Sync | Tracking a repository, *Refresh* (60 s cooldown) and the reconcile schedule queue `sync` jobs; the processor reads bounded, recent data through the GitHub REST API; rate limits re-queue the job with a delay |
+| Untrack / disconnect | Repository marked untracked/revoked, `purge` job deletes its synchronised data |
+| Dashboard | SPA polls the dashboard API every 60 s; `GET /v1/overview`, project overview and agent correlation compute status, correlation and warnings at request time (nothing is precomputed) |
 
 * Everything is serverless (no EC2, RDS, containers or always-on servers).
-* CloudWatch: one log group per function (retention parameter), API access logs without headers, alarms on DLQ depth,
-  queue age, Lambda errors/throttles and API 5xx, routed to an SNS topic (optional e-mail subscription).
+* GitHub access is read-only and uses short-lived installation tokens kept in memory; the browser never receives
+  GitHub credentials ([ADR-0011](adr/0011-github-app-integration.md)).
+* Agent *reported status* and observed *connectivity* are separate ([ADR-0012](adr/0012-agent-status-and-connectivity.md)).
+* CloudWatch: one log group per function, API access logs without headers, alarms on both DLQs, both queue ages,
+  Lambda errors (all six functions), processor throttles, API 5xx and GitHub signature failures,
+  routed to an SNS topic.
 * Deployment: AWS Amplify Gen 2 — every push deploys the backend (`amplify/`) and then the website for that branch
-  ([ADR-0010](adr/0010-amplify-gen2-backend.md), [deployment guide](../deployment/amplify.md)). `main` is production
-  (fixed names, deletion protection, point-in-time recovery); other branches get disposable copies.
+  ([ADR-0010](adr/0010-amplify-gen2-backend.md), [deployment guide](../deployment/amplify.md)). `main` is production.
 
-Decisions are recorded in [adr/](adr/). Database design: [database.md](database.md).
+Decisions are recorded in [adr/](adr/). Database design: [database.md](database.md). Module and status design:
+[designs.md](designs.md).
 
 ## Code map
 
 | Path | Purpose |
 | --- | --- |
-| `backend/shared/` | config, validation, ULIDs, cursors, responses, redacting logger, table schema |
-| `backend/authorizer/` | API key authentication used by ingestion |
+| `backend/shared/` | config, validation, ULIDs, cursors, responses, redacting logger, table schema, `platform_keys.py` (pml-platform key layout), `agent_status.py` (status model) |
+| `backend/authorizer/` | API key authentication used by ingestion (incl. project-scoped keys) |
 | `backend/ingestion/` | `POST /v1/report` handler |
-| `backend/processor/` | SQS handler + idempotent store |
+| `backend/processor/` | SQS handler + idempotent store; `platform.py` writes v0.2 side effects |
 | `backend/dashboard/` | authenticated REST API + read models |
+| `backend/projects/` | Project Manager (CRUD, status, repository/agent links, settings) |
+| `backend/github/` | GitHub App auth/client, webhook receiver, queue processor, sync, reconcile, store, dashboard service |
+| `backend/correlation/` | agent ↔ GitHub correlation, warnings, `/v1/overview` and project overview |
+| `backend/activity/` | activity timeline and audit log |
 | `backend/accounts/` | provisioning, settings (plus an optional Cognito PostConfirmation handler, not deployed) |
 | `backend/api_keys/` | key generation/hashing and management service |
-| `frontend/` | React SPA |
+| `frontend/` | React SPA; `src/modules/registry.tsx` defines navigation and routes |
 | `sdk/python/` | `pjsmidnightlabs` reporting SDK |
-| `scripts/` | local API server, legacy S3 migration |
-| `amplify/` | Amplify Gen 2 backend: `auth/` (Cognito), `pml/resources.ts` (CDK: API, SQS, DynamoDB, Lambdas, alarms) |
+| `scripts/` | local API server (with offline fake GitHub), legacy S3 migration |
+| `amplify/` | Amplify Gen 2 backend: `auth/` (Cognito), `pml/resources.ts` (CDK), `pml/settings.ts` (build settings) |
 | `amplify.yml` | Amplify build: backend deploy, then frontend build |

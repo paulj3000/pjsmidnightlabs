@@ -20,6 +20,10 @@ tags:
   - name: Agents
   - name: Messages
   - name: API Keys
+  - name: Overview
+  - name: Projects
+  - name: Activity
+  - name: GitHub
 security:
   - cognito: []
 paths:
@@ -49,6 +53,17 @@ paths:
                   message: Platforming QA completed
                   status: released
                   data: { project: Learning Adventure Island, ticket: LAI-JMP-06, steps: 107 }
+              withContext:
+                value:
+                  agent: Builder Agent
+                  message: Opened PR for login form
+                  status: reviewing
+                  project_id: prj_01jexample0000000000000000
+                  session_id: run-2026-12-07-001
+                  assignment: Implement login form validation
+                  git: { repository: demo-org/web, branch: feature/login-form, commit_sha: 3f2a9c1, pull_request: 42 }
+              heartbeat:
+                value: { agent: Builder Agent, event: heartbeat }
       responses:
         '202':
           description: Accepted and durably queued
@@ -88,6 +103,8 @@ paths:
                     freshness_minutes: { type: integer, minimum: 1, maximum: 10080 }
                     timezone: { type: string }
                     date_format: { type: string, enum: [locale, iso] }
+                    heartbeat_warning_minutes: { type: integer, minimum: 1, maximum: 1440, default: 5 }
+                    heartbeat_offline_minutes: { type: integer, minimum: 1, maximum: 10080, default: 15 }
       responses:
         '200': { description: Updated account, content: { application/json: { schema: { $ref: '#/components/schemas/AccountResponse' } } } }
         '422': { $ref: '#/components/responses/Error' }
@@ -108,7 +125,11 @@ paths:
         - { name: q, in: query, description: Case-insensitive agent-name substring, schema: { type: string, maxLength: 200 } }
         - { name: project, in: query, schema: { type: string } }
         - { name: status, in: query, schema: { type: string } }
-        - { name: sort, in: query, schema: { type: string, enum: [last_reported, message_count, name, first_reported], default: last_reported } }
+        - { name: effective_status, in: query, description: Comma-separated effective statuses, schema: { type: string } }
+        - { name: connectivity, in: query, schema: { $ref: '#/components/schemas/Connectivity' } }
+        - { name: project_id, in: query, description: Agents whose last reported project_id matches, schema: { type: string } }
+        - { name: repository, in: query, description: 'Reported git.repository (owner/name, case-insensitive)', schema: { type: string } }
+        - { name: sort, in: query, schema: { type: string, enum: [last_reported, message_count, name, first_reported, last_seen, status], default: last_reported } }
         - { name: order, in: query, schema: { type: string, enum: [asc, desc] } }
         - { $ref: '#/components/parameters/Limit200' }
         - { $ref: '#/components/parameters/Cursor' }
@@ -130,6 +151,7 @@ paths:
                         properties:
                           projects: { type: array, items: { type: string } }
                           statuses: { type: array, items: { type: string } }
+                          effective_statuses: { type: array, items: { type: string } }
                   pagination: { $ref: '#/components/schemas/Pagination' }
   /v1/agents/{agentId}:
     get:
@@ -200,6 +222,7 @@ paths:
               properties:
                 name: { type: string, minLength: 1, maxLength: 100 }
                 expires_at: { type: string, format: date-time }
+                project_id: { type: string, description: 'v0.2: scope the key to one of your projects', pattern: '^prj_[0-9a-z]{26}$' }
       responses:
         '201': { description: Created, content: { application/json: { schema: { type: object, properties: { success: { const: true }, data: { $ref: '#/components/schemas/CreatedApiKey' } } } } } }
         '409': { $ref: '#/components/responses/Error' }
@@ -287,10 +310,24 @@ components:
     ReportRequest:
       type: object
       additionalProperties: false
-      required: [agent, message]
+      required: [agent]
+      description: '`message` is required unless `event` is `heartbeat`. All v0.2 fields are optional.'
       properties:
         agent: { type: string, minLength: 1, maxLength: 128 }
         message: { type: string, minLength: 1, maxLength: 8192 }
+        event: { type: string, enum: [message, heartbeat], default: message, description: 'v0.2: a heartbeat updates connectivity without adding a message' }
+        project_id: { type: string, pattern: '^prj_[0-9a-z]{26}$' }
+        assignment: { type: string, minLength: 1, maxLength: 500 }
+        session_id: { type: string, pattern: '^[A-Za-z0-9._:@/-]{1,128}$' }
+        host: { $ref: '#/components/schemas/HostContext' }
+        ai: { $ref: '#/components/schemas/AiContext' }
+        git: { $ref: '#/components/schemas/GitContext' }
+        execution: { $ref: '#/components/schemas/ExecutionContext' }
+        metadata:
+          type: object
+          maxProperties: 50
+          propertyNames: { pattern: '^[A-Za-z0-9_.-]{1,64}$' }
+          additionalProperties: { type: [string, number, boolean, 'null'], maxLength: 500 }
         status:
           type: string
           minLength: 1
@@ -362,6 +399,19 @@ components:
         latest_project: { type: [string, 'null'] }
         message_count: { type: integer }
         freshness: { type: string, enum: [recent, stale], description: Dashboard endpoint only }
+        agent_status: { oneOf: [{ $ref: '#/components/schemas/AgentStatus' }, { type: 'null' }] }
+        connectivity: { $ref: '#/components/schemas/Connectivity' }
+        effective_status: { $ref: '#/components/schemas/AgentStatus' }
+        last_heartbeat_at: { type: [string, 'null'] }
+        last_seen_at: { type: [string, 'null'] }
+        project_id: { type: [string, 'null'] }
+        assignment: { type: [string, 'null'] }
+        session_id: { type: [string, 'null'] }
+        host: { oneOf: [{ $ref: '#/components/schemas/HostContext' }, { type: 'null' }] }
+        ai: { oneOf: [{ $ref: '#/components/schemas/AiContext' }, { type: 'null' }] }
+        git: { oneOf: [{ $ref: '#/components/schemas/GitContext' }, { type: 'null' }] }
+        execution: { oneOf: [{ $ref: '#/components/schemas/ExecutionContext' }, { type: 'null' }] }
+        metadata: { type: [object, 'null'] }
     Message:
       type: object
       properties:
@@ -376,6 +426,14 @@ components:
         project: { type: [string, 'null'] }
         status: { type: [string, 'null'] }
         source: { type: string, enum: [api, legacy-s3] }
+        session_id: { type: [string, 'null'] }
+        git:
+          type: [object, 'null']
+          properties:
+            repository: { type: string }
+            branch: { type: string }
+            commit_sha: { type: string }
+            pull_request: { type: integer }
     ApiKey:
       type: object
       properties:
@@ -389,6 +447,7 @@ components:
         revoked_at: { type: [string, 'null'] }
         rotated_from: { type: [string, 'null'] }
         rotated_to: { type: [string, 'null'] }
+        project_id: { type: [string, 'null'], description: 'v0.2: project scope of the key' }
     CreatedApiKey:
       allOf:
         - $ref: '#/components/schemas/ApiKey'
