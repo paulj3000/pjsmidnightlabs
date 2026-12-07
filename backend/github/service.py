@@ -375,7 +375,7 @@ def public_repo(item: dict[str, Any]) -> dict[str, Any]:
         "access": item.get("access", "active"),
         "sync_status": item.get("sync_status", "never"),
         "last_synced_at": item.get("last_synced_at"),
-        "last_sync_error": item.get("last_sync_error"),
+        "last_sync_error": item.get("last_sync_error") or None,
         "sync_retry_at": item.get("sync_retry_at"),
         "last_event_at": item.get("last_event_at"),
     }

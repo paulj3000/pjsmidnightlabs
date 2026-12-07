@@ -180,9 +180,14 @@ def test_platform_dashboard(ws):
     data = body["data"]
     t = data["totals"]
     assert t["connected_repositories"] == 1 and t["agents"] == 1 and t["agents_blocked"] == 1
+    _, agents = dash("GET /v1/agents")
+    assert agents["data"]["facets"]["effective_statuses"] == ["blocked"]
     assert t["open_pull_requests"] == 2
     assert t["builds_failing"] + t["builds_passing"] >= 1
     assert any(w["code"] == "agent_blocked" for w in data["attention"])
+    # The agent-level and repository-level copies of a PR warning are merged (agent reference kept).
+    failing = [w for w in data["attention"] if w["code"] == "pr_checks_failing"]
+    assert len(failing) == 1 and failing[0].get("agent_id")
     assert data["options"]["repositories"][0]["full_name"] == "acme/web"
     _, filtered = dash("GET /v1/overview", query={"repo_id": "123"})
     assert filtered["data"]["totals"]["open_pull_requests"] == 0

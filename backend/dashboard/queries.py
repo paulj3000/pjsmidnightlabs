@@ -150,7 +150,7 @@ def list_agents(
     agents = load_agents(account_id, prefs)
     projects = sorted({a["latest_project"] for a in agents if a.get("latest_project")}, key=str.lower)
     statuses = sorted({a["latest_status"] for a in agents if a.get("latest_status")}, key=str.lower)
-    effective = sorted({a["effective_status"] for a in agents})
+    effective_facet = sorted({a["effective_status"] for a in agents})
 
     q = (params.get("q") or "").strip().lower()[:MAX_TEXT_QUERY]
     project = params.get("project")
@@ -167,6 +167,8 @@ def list_agents(
         agents = [a for a in agents if a["effective_status"] in wanted]
     if params.get("connectivity"):
         agents = [a for a in agents if a["connectivity"] == params["connectivity"]]
+    if params.get("project_id"):
+        agents = [a for a in agents if a.get("project_id") == params["project_id"]]
     if params.get("repository"):
         repo = params["repository"].lower()
         agents = [a for a in agents if ((a.get("git") or {}).get("repository") or "").lower() == repo]
@@ -188,7 +190,7 @@ def list_agents(
         "total": total,
         "next_cursor": encode_cursor("off", next_offset) if next_offset < total else None,
     }
-    return page, pagination, {"projects": projects, "statuses": statuses, "effective_statuses": effective}
+    return page, pagination, {"projects": projects, "statuses": statuses, "effective_statuses": effective_facet}
 
 
 def get_agent(account_id: str, agent_id: str, prefs: dict[str, Any] | None = None) -> dict[str, Any]:

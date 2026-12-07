@@ -528,15 +528,17 @@ def platform_dashboard(account_id: str, prefs: dict[str, Any], params: dict[str,
 
 
 def _dedupe(warnings: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    seen = set()
-    out = []
+    """One warning per subject. Pull-request and branch warnings are about GitHub objects, so the copy
+    raised while correlating an agent and the repository-level copy are the same warning (the agent
+    reference is kept)."""
+    by_key: dict[tuple, dict[str, Any]] = {}
     for w in warnings:
-        key = (w["code"], w.get("agent_id"), w.get("repo_id"), w.get("pr_number"), w.get("branch"))
-        if key in seen:
-            continue
-        seen.add(key)
-        out.append(w)
-    return out
+        about_github = w.get("pr_number") is not None or w["code"] == "branch_inactive"
+        agent = None if about_github else w.get("agent_id")
+        key = (w["code"], agent, w.get("repo_id"), w.get("pr_number"), w.get("branch"))
+        if key not in by_key or (w.get("agent_id") and not by_key[key].get("agent_id")):
+            by_key[key] = w
+    return list(by_key.values())
 
 
 def project_overview(account_id: str, prefs: dict[str, Any], project: dict[str, Any]) -> dict[str, Any]:
