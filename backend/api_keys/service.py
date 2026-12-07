@@ -32,6 +32,7 @@ PUBLIC_FIELDS = (
     "revoked_at",
     "rotated_from",
     "rotated_to",
+    "project_id",
 )
 
 
@@ -103,7 +104,31 @@ def list_keys(account_id: str) -> list[dict[str, Any]]:
             break
         kwargs["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
     # Defence in depth: never return a key that is not owned by the caller.
-    return [public_key(item) for item in items if item.get("account_id") == account_id]
+    owned = [item for item in items if item.get("account_id") == account_id]
+    _attach_scopes(owned)
+    return [public_key(item) for item in owned]
+
+
+def _attach_scopes(items: list[dict[str, Any]]) -> None:
+    """``project_id`` (v0.2) is not projected into the listing index; read it from the base table."""
+    if not items:
+        return
+    table_name = get_settings().api_keys_table
+    scopes: dict[str, str] = {}
+    for start in range(0, len(items), 100):
+        keys = [{"key_id": {"S": i["key_id"]}} for i in items[start : start + 100]]
+        request = {table_name: {"Keys": keys, "ProjectionExpression": "key_id, project_id"}}
+        for _ in range(5):
+            resp = db.dynamodb_client().batch_get_item(RequestItems=request)
+            for row in resp.get("Responses", {}).get(table_name, []):
+                if "project_id" in row:
+                    scopes[row["key_id"]["S"]] = row["project_id"]["S"]
+            request = resp.get("UnprocessedKeys") or {}
+            if not request:
+                break
+    for item in items:
+        if item["key_id"] in scopes:
+            item["project_id"] = scopes[item["key_id"]]
 
 
 def _new_item(account_id: str, name: str, expires_at: str | None, created_by: str, **extra) -> tuple[dict, str]:
@@ -128,10 +153,16 @@ def create_key(account_id: str, payload: Any, created_by: str, max_keys: int) ->
     if not isinstance(payload, dict):
         raise validation_error([{"field": "body", "issue": "must be a JSON object"}])
     issues: list[dict[str, str]] = []
-    for field in sorted(set(payload) - {"name", "expires_at"}):
+    for field in sorted(set(payload) - {"name", "expires_at", "project_id"}):
         issues.append({"field": field[:64], "issue": "unknown field"})
     name = _validate_name(payload.get("name"), issues)
     expires_at = _validate_expiry(payload.get("expires_at"), issues)
+    project_id = payload.get("project_id") or None
+    if project_id is not None:
+        from projects.service import project_exists
+
+        if not isinstance(project_id, str) or not project_exists(account_id, project_id):
+            issues.append({"field": "project_id", "issue": "must be one of your projects"})
     if issues:
         raise validation_error(issues)
 
@@ -139,7 +170,7 @@ def create_key(account_id: str, payload: Any, created_by: str, max_keys: int) ->
     if len(active) >= max_keys:
         raise conflict(f"Active API key limit reached ({max_keys}). Revoke an unused key first.", "key_limit")
 
-    item, plaintext = _new_item(account_id, name, expires_at, created_by)
+    item, plaintext = _new_item(account_id, name, expires_at, created_by, project_id=project_id)
     db.api_keys_table().put_item(Item=item, ConditionExpression="attribute_not_exists(key_id)")
     result = public_key(item)
     result["api_key"] = plaintext  # shown exactly once
@@ -203,6 +234,7 @@ def rotate_key(account_id: str, key_id: str, payload: Any, rotated_by: str) -> d
         expires_at if "expires_at" in payload else old.get("expires_at"),
         rotated_by,
         rotated_from=key_id,
+        project_id=old.get("project_id"),
     )
     at = now_iso()
     settings = get_settings()

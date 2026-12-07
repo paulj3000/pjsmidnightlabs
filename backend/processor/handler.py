@@ -15,7 +15,8 @@ from typing import Any
 from botocore.exceptions import BotoCoreError, ClientError
 
 from accounts.service import effective_limits, get_account
-from processor.store import PermanentError, TransientError, store_message, validate_envelope
+from processor.platform import PlatformCache, after_store
+from processor.store import PermanentError, TransientError, store_heartbeat, store_message, validate_envelope
 from shared import db
 from shared.config import Settings, get_settings
 from shared.logs import get_logger, log
@@ -99,6 +100,7 @@ def _dead_letter(record: dict[str, Any], reason: str, settings: Settings) -> boo
 def handler(event, context):
     settings = get_settings()
     cache = _Cache()
+    platform_cache = PlatformCache()
     failures: list[dict[str, str]] = []
     processed_by_account: dict[str, int] = {}
     stats = {"stored": 0, "duplicates": 0, "dead_lettered": 0, "retry": 0}
@@ -113,8 +115,14 @@ def handler(event, context):
             env = validate_envelope(env, settings)
             account = _verify_trusted_metadata(env, cache)
             limits = effective_limits(account, settings)
-            result = store_message(env, settings, limits["max_agents"])
-            if result.duplicate:
+            if env.get("event") == "heartbeat":
+                result = store_heartbeat(env, settings, limits["max_agents"])
+            else:
+                result = store_message(env, settings, limits["max_agents"])
+            after_store(env, result, account, platform_cache)
+            if env.get("event") == "heartbeat":
+                stats["heartbeats"] = stats.get("heartbeats", 0) + 1
+            elif result.duplicate:
                 stats["duplicates"] += 1
             else:
                 stats["stored"] += 1

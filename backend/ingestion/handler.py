@@ -142,6 +142,12 @@ def process(event: dict[str, Any], settings: Settings) -> dict:
     except UnicodeDecodeError as exc:
         raise bad_request("Request body must be UTF-8 encoded JSON.", "invalid_json") from exc
     report = validate_report(parse_json_body(text), settings)
+    context = dict(report.context)
+    if key_ctx.project_id:
+        # Project-scoped key: the project is fixed by the key, never by the caller.
+        if context.get("project_id") not in (None, key_ctx.project_id):
+            raise forbidden("This API key is restricted to a different project.", "key_project_mismatch")
+        context["project_id"] = key_ctx.project_id
 
     account = get_account(key_ctx.account_id)
     if not account:
@@ -180,6 +186,10 @@ def process(event: dict[str, Any], settings: Settings) -> dict:
         }
         if report.status is not None:
             envelope["status"] = report.status
+        if report.event != "message":
+            envelope["event"] = report.event
+        if context:
+            envelope["context"] = context
         db.sqs_client().send_message(
             QueueUrl=settings.queue_url,
             MessageBody=json.dumps(envelope, separators=(",", ":"), ensure_ascii=False),

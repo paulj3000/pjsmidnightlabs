@@ -22,9 +22,17 @@ from shared.errors import not_found, validation_error
 from shared.ids import new_account_id
 from shared.timeutil import now_iso
 
-DEFAULT_PREFERENCES = {"freshness_minutes": 15, "timezone": "local", "date_format": "locale"}
+DEFAULT_PREFERENCES = {
+    "freshness_minutes": 15,
+    "timezone": "local",
+    "date_format": "locale",
+    "heartbeat_warning_minutes": 5,
+    "heartbeat_offline_minutes": 15,
+}
 PREFERENCE_RULES = {
     "freshness_minutes": (int, 1, 10080),
+    "heartbeat_warning_minutes": (int, 1, 1440),
+    "heartbeat_offline_minutes": (int, 1, 10080),
     "timezone": (str, 1, 64),
     "date_format": (str, 1, 16),
 }

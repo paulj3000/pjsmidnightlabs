@@ -9,6 +9,14 @@ from typing import Any
 from boto3.dynamodb.conditions import Attr, Key
 
 from shared import db
+from shared.agent_status import (
+    DEFAULT_HEARTBEAT_OFFLINE_MINUTES,
+    DEFAULT_HEARTBEAT_WARNING_MINUTES,
+    connectivity,
+    effective_status,
+    last_seen,
+    normalize_status,
+)
 from shared.errors import bad_request, not_found
 from shared.ids import AGENT_ID_RE, is_ulid, ulid_time_bound
 from shared.pagination import decode_message_cursor, decode_offset_cursor, encode_cursor
@@ -30,7 +38,49 @@ def _data(raw: str | None) -> Any:
         return None
 
 
-def public_agent(item: dict[str, Any]) -> dict[str, Any]:
+def _int(value: Any) -> int | None:
+    try:
+        return int(value) if value is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def public_agent(item: dict[str, Any], prefs: dict[str, Any] | None = None) -> dict[str, Any]:
+    prefs = prefs or {}
+    seen = last_seen(item)
+    observed = connectivity(
+        seen,
+        int(prefs.get("heartbeat_warning_minutes", DEFAULT_HEARTBEAT_WARNING_MINUTES)),
+        int(prefs.get("heartbeat_offline_minutes", DEFAULT_HEARTBEAT_OFFLINE_MINUTES)),
+    )
+    reported = item.get("agent_status") or normalize_status(item.get("latest_status"))
+    git = {
+        k: (_int(item.get(f"git_{k}")) if k in ("pull_request", "issue") else item.get(f"git_{k}"))
+        for k in ("repository", "branch", "commit_sha", "pull_request", "issue")
+        if item.get(f"git_{k}") is not None
+    }
+    host = {k: item.get(a) for k, a in (("hostname", "hostname"), ("os", "os")) if item.get(a)}
+    ai = {k: item.get(f"ai_{k}") for k in ("provider", "model") if item.get(f"ai_{k}")}
+    execution = {k: item.get(f"execution_{k}") for k in ("started_at", "completed_at") if item.get(f"execution_{k}")}
+    return {
+        **_legacy_agent(item),
+        "agent_status": reported,
+        "connectivity": observed,
+        "effective_status": effective_status(reported, observed),
+        "last_heartbeat_at": item.get("last_heartbeat_at"),
+        "last_seen_at": seen,
+        "project_id": item.get("project_id"),
+        "assignment": item.get("assignment"),
+        "session_id": item.get("session_id"),
+        "host": host or None,
+        "ai": ai or None,
+        "git": git or None,
+        "execution": execution or None,
+        "metadata": _data(item.get("metadata_json")),
+    }
+
+
+def _legacy_agent(item: dict[str, Any]) -> dict[str, Any]:
     return {
         "agent_id": item["agent_id"],
         "agent_name": item.get("agent_name"),
@@ -58,13 +108,20 @@ def public_message(item: dict[str, Any]) -> dict[str, Any]:
         "project": item.get("project"),
         "status": item.get("status"),
         "source": item.get("source", "api"),
+        "session_id": item.get("session_id"),
+        "git": {
+            k: item.get(f"git_{k}")
+            for k in ("repository", "branch", "commit_sha", "pull_request")
+            if item.get(f"git_{k}") is not None
+        }
+        or None,
     }
 
 
 # ---------------------------------------------------------------- agents
 
 
-def load_agents(account_id: str) -> list[dict[str, Any]]:
+def load_agents(account_id: str, prefs: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     table = db.agents_table()
     kwargs: dict[str, Any] = {"KeyConditionExpression": Key("account_id").eq(account_id)}
     items: list[dict[str, Any]] = []
@@ -74,7 +131,7 @@ def load_agents(account_id: str) -> list[dict[str, Any]]:
         if "LastEvaluatedKey" not in resp or len(items) >= MAX_AGENTS_LOADED:
             break
         kwargs["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
-    return [public_agent(i) for i in items if i.get("account_id") == account_id]
+    return [public_agent(i, prefs) for i in items if i.get("account_id") == account_id]
 
 
 SORTS = {
@@ -82,13 +139,18 @@ SORTS = {
     "message_count": lambda a: a.get("message_count") or 0,
     "name": lambda a: (a.get("agent_name") or "").lower(),
     "first_reported": lambda a: a.get("first_reported_at") or "",
+    "last_seen": lambda a: a.get("last_seen_at") or "",
+    "status": lambda a: a.get("effective_status") or "",
 }
 
 
-def list_agents(account_id: str, params: dict[str, str], limit: int) -> tuple[list, dict, dict]:
-    agents = load_agents(account_id)
+def list_agents(
+    account_id: str, params: dict[str, str], limit: int, prefs: dict[str, Any] | None = None
+) -> tuple[list, dict, dict]:
+    agents = load_agents(account_id, prefs)
     projects = sorted({a["latest_project"] for a in agents if a.get("latest_project")}, key=str.lower)
     statuses = sorted({a["latest_status"] for a in agents if a.get("latest_status")}, key=str.lower)
+    effective = sorted({a["effective_status"] for a in agents})
 
     q = (params.get("q") or "").strip().lower()[:MAX_TEXT_QUERY]
     project = params.get("project")
@@ -99,6 +161,15 @@ def list_agents(account_id: str, params: dict[str, str], limit: int) -> tuple[li
         agents = [a for a in agents if a.get("latest_project") == project]
     if status:
         agents = [a for a in agents if a.get("latest_status") == status]
+    effective = params.get("effective_status")
+    if effective:
+        wanted = set(effective.split(","))
+        agents = [a for a in agents if a["effective_status"] in wanted]
+    if params.get("connectivity"):
+        agents = [a for a in agents if a["connectivity"] == params["connectivity"]]
+    if params.get("repository"):
+        repo = params["repository"].lower()
+        agents = [a for a in agents if ((a.get("git") or {}).get("repository") or "").lower() == repo]
 
     sort = params.get("sort") or "last_reported"
     if sort not in SORTS:
@@ -117,16 +188,16 @@ def list_agents(account_id: str, params: dict[str, str], limit: int) -> tuple[li
         "total": total,
         "next_cursor": encode_cursor("off", next_offset) if next_offset < total else None,
     }
-    return page, pagination, {"projects": projects, "statuses": statuses}
+    return page, pagination, {"projects": projects, "statuses": statuses, "effective_statuses": effective}
 
 
-def get_agent(account_id: str, agent_id: str) -> dict[str, Any]:
+def get_agent(account_id: str, agent_id: str, prefs: dict[str, Any] | None = None) -> dict[str, Any]:
     if not AGENT_ID_RE.match(agent_id or ""):
         raise not_found("Agent not found.")
     item = db.agents_table().get_item(Key={"account_id": account_id, "agent_id": agent_id}).get("Item")
     if not item:
         raise not_found("Agent not found.")
-    return public_agent(item)
+    return public_agent(item, prefs)
 
 
 # ---------------------------------------------------------------- messages
@@ -253,6 +324,36 @@ def query_messages(
     return [public_message(i) for i in results], pagination
 
 
+def list_executions(account_id: str, agent_id: str, limit: int = 50) -> list[dict[str, Any]]:
+    from shared.platform_keys import agent_partition
+
+    resp = db.platform_table().query(
+        KeyConditionExpression=Key("pk").eq(agent_partition(account_id, agent_id)) & Key("sk").begins_with("EXEC#"),
+    )
+    items = [i for i in resp.get("Items", []) if i.get("account_id") == account_id]
+    items.sort(key=lambda i: i.get("updated_at") or "", reverse=True)
+    out = []
+    for i in items[:limit]:
+        out.append(
+            {
+                "execution_key": i["sk"][5:],
+                "session_id": i.get("session_id"),
+                "assignment": i.get("assignment"),
+                "status": i.get("status"),
+                "reported_status": i.get("reported_status"),
+                "started_at": i.get("started_at"),
+                "completed_at": i.get("completed_at"),
+                "updated_at": i.get("updated_at"),
+                "last_message": i.get("last_message"),
+                "hostname": i.get("hostname"),
+                "project_ids": sorted(i.get("project_ids") or []),
+                "git": _data(i.get("git_json")),
+                "ai": _data(i.get("ai_json")),
+            }
+        )
+    return out
+
+
 def get_message(account_id: str, message_id: str) -> dict[str, Any]:
     if not is_ulid(message_id):
         raise not_found("Message not found.")
@@ -285,9 +386,10 @@ def dashboard_summary(
     freshness_minutes: int,
     today_start: datetime | None,
     active_keys: int,
+    prefs: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     current = now()
-    agents = load_agents(account_id)
+    agents = load_agents(account_id, prefs)
     threshold = current - timedelta(minutes=freshness_minutes)
     recent, stale = 0, 0
     for agent in agents:

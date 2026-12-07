@@ -28,6 +28,7 @@ logger = get_logger("authorizer")
 class KeyContext:
     key_id: str
     account_id: str
+    project_id: str | None = None  # project-scoped keys may only report for this project
 
 
 def header(event: dict, name: str) -> str | None:
@@ -57,7 +58,7 @@ def authenticate(raw_key: str | None, last_used_update_seconds: int = 60) -> Key
     if not account_id:
         raise ApiError(401, "invalid_api_key", "Invalid API key.")
     _touch_last_used(key_id, last_used_update_seconds)
-    return KeyContext(key_id=key_id, account_id=account_id)
+    return KeyContext(key_id=key_id, account_id=account_id, project_id=item.get("project_id"))
 
 
 def _touch_last_used(key_id: str, min_interval_seconds: int) -> None:
