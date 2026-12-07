@@ -28,6 +28,17 @@ def test_arbitrary_data_supported():
     assert r.data == data
 
 
+def test_top_level_status():
+    r = validate_report(
+        {"agent": "LAI-15", "message": "Agent started", "status": " running ", "data": {"key": "value"}}, settings()
+    )
+    assert r.status == "running" and r.data == {"key": "value"}
+
+
+def test_status_is_optional():
+    assert validate_report({"agent": "a", "message": "m"}, settings()).status is None
+
+
 def test_agent_is_trimmed():
     assert validate_report({"agent": "  LAI-15 ", "message": "x"}, settings()).agent == "LAI-15"
 
@@ -46,6 +57,12 @@ def test_agent_is_trimmed():
         ({"agent": "a", "message": "m", "data": [1, 2]}, "data"),
         ({"agent": "a", "message": "m", "data": "str"}, "data"),
         ({"agent": "a", "message": "m", "account_id": "acct_x"}, "account_id"),
+        ({"agent": "a", "message": "m", "status": ""}, "status"),
+        ({"agent": "a", "message": "m", "status": "  "}, "status"),
+        ({"agent": "a", "message": "m", "status": 5}, "status"),
+        ({"agent": "a", "message": "m", "status": {"x": 1}}, "status"),
+        ({"agent": "a", "message": "m", "status": "s" * 65}, "status"),
+        ({"agent": "a", "message": "m", "status": "a\nb"}, "status"),
     ],
 )
 def test_invalid_reports(payload, field):

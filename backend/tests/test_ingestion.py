@@ -49,6 +49,19 @@ def test_report_with_data_and_no_raw_key_in_queue(aws, key):
     assert json.loads(raw)["data"] == payload["data"]
 
 
+def test_top_level_status_in_envelope(aws, key):
+    payload = {"agent": "LAI-15", "message": "Agent started", "status": "running", "data": {"key": "value"}}
+    assert ingestion.handler(report_event(payload, key["api_key"]), None)["statusCode"] == 202
+    env = json.loads(aws["sqs"].receive_message(QueueUrl=aws["queue_url"])["Messages"][0]["Body"])
+    assert env["status"] == "running" and env["data"] == {"key": "value"}
+
+
+def test_status_absent_from_envelope_when_not_sent(aws, key):
+    ingestion.handler(report_event({"agent": "a", "message": "m"}, key["api_key"]), None)
+    env = json.loads(aws["sqs"].receive_message(QueueUrl=aws["queue_url"])["Messages"][0]["Body"])
+    assert "status" not in env
+
+
 def test_client_supplied_account_is_rejected(aws, key):
     resp = ingestion.handler(
         report_event({"agent": "a", "message": "m", "account_id": "acct_" + "0" * 32}, key["api_key"]), None

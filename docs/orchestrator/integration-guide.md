@@ -25,8 +25,8 @@ _reporter = Reporter(background=True, outbox_path=".pml-outbox.sqlite3")
 
 
 def report_status(agent: str, message: str, *, project: str | None = None, status: str | None = None, **extra):
-    data = {k: v for k, v in {"project": project, "status": status, **extra}.items() if v is not None}
-    _reporter.report(agent, message, data or None)
+    data = {k: v for k, v in {"project": project, **extra}.items() if v is not None}
+    _reporter.report(agent, message, data or None, status=status)
 
 
 def shutdown():
@@ -46,13 +46,13 @@ Then, at each lifecycle point:
 Register `shutdown()` with `atexit` (or call it at the end of the run) so queued reports are flushed.
 
 ## 3. Mapping from the legacy JSON
-`agent` → agent name; `said`/`message`/`summary` → `message`; `project`, `ticket`, `code`/`state` → `data.project`,
-`data.ticket`, `data.status`; everything else → `data`. Timestamps are assigned by the server.
+`agent` → agent name; `said`/`message`/`summary` → `message`; `code`/`state` → `status` (top level, beside `data`);
+`project`, `ticket` → `data.project`, `data.ticket`; everything else → `data`. Timestamps are assigned by the server.
 
 ## 4. Other languages
 ```bash
 curl -sS -X POST "$PML_API_URL" -H "Content-Type: application/json" -H "X-API-Key: $PML_API_KEY" \
-  -d '{"agent":"Builder Agent","message":"Started PJS-142","data":{"status":"in_progress"}}'
+  -d '{"agent":"Builder Agent","message":"Started PJS-142","status":"in_progress","data":{"ticket":"PJS-142"}}'
 ```
 ```js
 await fetch(process.env.PML_API_URL, { method: "POST",

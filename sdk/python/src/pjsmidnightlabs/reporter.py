@@ -38,6 +38,7 @@ logger = logging.getLogger("pjsmidnightlabs")
 PERMANENT_STATUSES = {400, 401, 403, 404, 405, 413, 415, 422}
 MAX_AGENT_LENGTH = 128
 MAX_MESSAGE_LENGTH = 8192
+MAX_STATUS_LENGTH = 64
 MAX_BODY_BYTES = 32 * 1024
 USER_AGENT = "pjsmidnightlabs-python/2.0.0"
 
@@ -148,11 +149,15 @@ class Reporter:
         message: str,
         data: dict[str, Any] | None = None,
         *,
+        status: str | None = None,
         idempotency_key: str | None = None,
     ) -> ReportResult:
-        """Send a report. Never raises unless ``raise_errors=True``."""
+        """Send a report. Never raises unless ``raise_errors=True``.
+
+        ``status`` (e.g. ``"running"``) is sent as a top-level field beside ``data``.
+        """
         try:
-            return self._report(agent, message, data, idempotency_key)
+            return self._report(agent, message, data, idempotency_key, status=status)
         except Exception as exc:  # pragma: no cover - last-resort safety net
             logger.warning("Pjs Midnight Labs report failed unexpectedly: %s", type(exc).__name__)
             if self.raise_errors:
@@ -233,7 +238,7 @@ class Reporter:
             raise RuntimeError(f"Pjs Midnight Labs report failed: {result.error}")
         return result
 
-    def _build_body(self, agent: Any, message: Any, data: Any) -> str:
+    def _build_body(self, agent: Any, message: Any, data: Any, status: Any = None) -> str:
         if not isinstance(agent, str) or not agent.strip():
             raise _PermanentFailure("agent must be a non-empty string")
         if len(agent.strip()) > MAX_AGENT_LENGTH:
@@ -245,6 +250,12 @@ class Reporter:
         if len(message) > MAX_MESSAGE_LENGTH:
             message = message[: MAX_MESSAGE_LENGTH - 1] + "…"
         payload: dict[str, Any] = {"agent": agent.strip(), "message": message}
+        if status is not None:
+            if not isinstance(status, str) or not status.strip():
+                raise _PermanentFailure("status must be a non-empty string")
+            if len(status.strip()) > MAX_STATUS_LENGTH:
+                raise _PermanentFailure(f"status must be at most {MAX_STATUS_LENGTH} characters")
+            payload["status"] = status.strip()
         if data is not None:
             if not isinstance(data, dict):
                 raise _PermanentFailure("data must be a dict")
@@ -258,13 +269,21 @@ class Reporter:
             raise _PermanentFailure(f"report exceeds {MAX_BODY_BYTES} bytes")
         return body
 
-    def _report(self, agent: str, message: str, data: dict[str, Any] | None, key: str | None) -> ReportResult:
+    def _report(
+        self,
+        agent: str,
+        message: str,
+        data: dict[str, Any] | None,
+        key: str | None,
+        *,
+        status: str | None = None,
+    ) -> ReportResult:
         if not self.enabled:
             return ReportResult(ok=False, error="reporting disabled")
         if self._config_error:
             return self._fail(ReportResult(ok=False, error=self._config_error, permanent=True))
         try:
-            body = self._build_body(agent, message, data)
+            body = self._build_body(agent, message, data, status)
         except _PermanentFailure as exc:
             logger.warning("Pjs Midnight Labs report rejected locally: %s", exc)
             return self._fail(ReportResult(ok=False, error=str(exc), permanent=True))
@@ -392,6 +411,6 @@ def get_default_reporter() -> Reporter:
         return _default
 
 
-def report(agent: str, message: str, data: dict[str, Any] | None = None) -> ReportResult:
-    """Module-level convenience: ``pjsmidnightlabs.report("LAI-15", "Agent started")``."""
-    return get_default_reporter().report(agent, message, data)
+def report(agent: str, message: str, data: dict[str, Any] | None = None, *, status: str | None = None) -> ReportResult:
+    """Module-level convenience: ``pjsmidnightlabs.report("LAI-15", "Agent started", status="running")``."""
+    return get_default_reporter().report(agent, message, data, status=status)

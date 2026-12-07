@@ -1,8 +1,8 @@
 """Validation for the simple reporting protocol.
 
-A report contains exactly three fields: ``agent``, ``message`` and an
-optional ``data`` object of arbitrary JSON. Everything else is managed by
-the server.
+A report contains ``agent``, ``message``, an optional top-level ``status``
+string and an optional ``data`` object of arbitrary key/value JSON.
+Everything else is managed by the server.
 """
 
 from __future__ import annotations
@@ -16,7 +16,8 @@ from typing import Any
 from .config import Settings
 from .errors import ApiError, bad_request, validation_error
 
-ALLOWED_FIELDS = {"agent", "message", "data"}
+ALLOWED_FIELDS = {"agent", "message", "status", "data"}
+MAX_STATUS_LENGTH = 64
 
 
 @dataclass(frozen=True)
@@ -24,6 +25,7 @@ class ReportInput:
     agent: str
     message: str
     data: dict[str, Any] | None
+    status: str | None = None
 
 
 def _reject_constant(value: str) -> Any:
@@ -100,6 +102,17 @@ def validate_report(payload: Any, settings: Settings) -> ReportInput:
         elif _has_disallowed_control(message, allow_newlines=True):
             issues.append({"field": "message", "issue": "must not contain control characters"})
 
+    status = payload.get("status")
+    if status is not None:
+        if not isinstance(status, str) or not status.strip():
+            issues.append({"field": "status", "issue": "must be a non-empty string when provided"})
+        else:
+            status = status.strip()
+            if len(status) > MAX_STATUS_LENGTH:
+                issues.append({"field": "status", "issue": f"must be at most {MAX_STATUS_LENGTH} characters"})
+            elif _has_disallowed_control(status, allow_newlines=False):
+                issues.append({"field": "status", "issue": "must not contain control characters"})
+
     data = payload.get("data")
     if data is not None:
         if not isinstance(data, dict):
@@ -117,7 +130,7 @@ def validate_report(payload: Any, settings: Settings) -> ReportInput:
 
     if issues:
         raise validation_error(issues)
-    return ReportInput(agent=agent, message=message, data=data or None)
+    return ReportInput(agent=agent, message=message, data=data or None, status=status)
 
 
 def extract_scalar(data: dict[str, Any] | None, key: str, max_length: int = 256) -> str | None:

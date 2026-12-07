@@ -11,11 +11,12 @@ from pjsmidnightlabs import Reporter
 
 reporter = Reporter()  # reads PML_API_URL / PML_API_KEY
 
-reporter.report("LAI-15", "Agent started")
+reporter.report("LAI-15", "Agent started", status="running")
 reporter.report(
     "LAI-15",
     "Development completed",
-    {"project": "Learning Adventure Island", "ticket": "LAI-JMP-06", "status": "released", "steps": 107},
+    {"project": "Learning Adventure Island", "ticket": "LAI-JMP-06", "steps": 107},
+    status="released",
 )`,
     },
     {
@@ -27,7 +28,12 @@ import requests
 resp = requests.post(
     os.environ["PML_API_URL"],
     headers={"X-API-Key": os.environ["PML_API_KEY"]},
-    json={"agent": "LAI-15", "message": "Agent started", "data": {"status": "running"}},
+    json={
+        "agent": "LAI-15",
+        "message": "Agent started",
+        "status": "running",
+        "data": {"project": "Learning Adventure Island"},
+    },
     timeout=10,
 )
 resp.raise_for_status()
@@ -45,8 +51,9 @@ curl -X POST "$PML_API_URL" \\
   -d '{
     "agent": "LAI-15",
     "message": "Agent started",
+    "status": "running",
     "data": {
-      "status": "running"
+      "project": "Learning Adventure Island"
     }
   }'`,
     },
@@ -60,6 +67,7 @@ const res = await fetch(process.env.PML_API_URL, {
   body: JSON.stringify({
     agent: 'Stocks-03',
     message: 'Paper trading analysis completed',
+    status: 'completed',
     data: { symbols_analyzed: 150, candidates: 12 },
   }),
   signal: AbortSignal.timeout(10_000),
@@ -71,12 +79,12 @@ if (!res.ok) console.error('PML report failed', res.status, await res.text());`,
       label: 'JavaScript',
       code: `// Server-side JavaScript (Deno, Bun, Cloudflare Workers, etc.).
 // Never embed an API key in code that runs in a user's browser.
-async function report(agent, message, data) {
+async function report(agent, message, status, data) {
   try {
     const res = await fetch(PML_API_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-API-Key': PML_API_KEY },
-      body: JSON.stringify(data ? { agent, message, data } : { agent, message }),
+      body: JSON.stringify({ agent, message, status, data }), // undefined fields are omitted
     });
     return res.ok ? (await res.json()).message_id : null;
   } catch {
@@ -84,7 +92,7 @@ async function report(agent, message, data) {
   }
 }
 
-await report('LAI-15', 'Agent started', { status: 'running' });`,
+await report('LAI-15', 'Agent started', 'running', { project: 'Learning Adventure Island' });`,
     },
     {
       id: 'powershell',
@@ -95,7 +103,8 @@ $env:PML_API_KEY = "pml_live_..."
 $body = @{
   agent   = "Grayskull-WSL"
   message = "Nightly build finished"
-  data    = @{ status = "success"; duration_seconds = 412 }
+  status  = "success"
+  data    = @{ duration_seconds = 412 }
 } | ConvertTo-Json -Depth 10
 
 Invoke-RestMethod -Method Post -Uri $env:PML_API_URL \`

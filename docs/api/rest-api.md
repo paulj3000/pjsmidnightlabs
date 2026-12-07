@@ -20,8 +20,15 @@ Content-Type: application/json
 X-API-Key: pml_live_...
 Idempotency-Key: optional-unique-string        (optional, ≤ 128 chars, replay window 24 h)
 
-{"agent": "Builder Agent", "message": "Started PJS-142", "data": {"status": "in_progress", "project": "PJS"}}
+{"agent": "Builder Agent", "message": "Started PJS-142", "status": "in_progress", "data": {"project": "PJS", "ticket": "PJS-142"}}
 ```
+
+| Field | Required | Rules |
+| --- | --- | --- |
+| `agent` | yes | String, 1–128 chars after trimming |
+| `message` | yes | String, 1–8,192 chars |
+| `status` | no | String, 1–64 chars, no control characters. Becomes the agent's latest status and drives the status filter |
+| `data` | no | JSON object of arbitrary key/value pairs, depth ≤ 10. `data.project` drives the project filter; `data.status` is honoured only when no top-level `status` is sent (older clients) |
 
 `202 {"success": true, "message_id": "01J…", "status": "accepted"}` — the message is queued; it appears in the
 dashboard a few seconds later.
@@ -33,7 +40,7 @@ dashboard a few seconds later.
 | 403 | `account_disabled` | Account suspended |
 | 413 | `payload_too_large` | Body > 32 KiB |
 | 415 | `unsupported_media_type` | Content-Type is not JSON |
-| 422 | `validation_error` | Missing/empty/too long agent or message, data not an object, data too deep, unknown fields (`error.details` lists fields) |
+| 422 | `validation_error` | Missing/empty/too long agent or message, invalid status, data not an object, data too deep, unknown fields (`error.details` lists fields) |
 | 429 | `rate_limited` / `quota_exceeded` | Per-minute rate or daily quota; `Retry-After` header |
 | 503 | `service_unavailable` | Temporary dependency failure; safe to retry |
 

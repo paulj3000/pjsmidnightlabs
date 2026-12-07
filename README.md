@@ -5,7 +5,7 @@ application, script or AI agent report what it is doing with one HTTP call:
 
 ```bash
 curl -X POST "$PML_API_URL" -H "Content-Type: application/json" -H "X-API-Key: $PML_API_KEY" \
-  -d '{"agent":"Builder Agent","message":"Started PJS-142","data":{"status":"in_progress","project":"PJS"}}'
+  -d '{"agent":"Builder Agent","message":"Started PJS-142","status":"in_progress","data":{"project":"PJS"}}'
 # → 202 {"success":true,"message_id":"01J...","status":"accepted"}
 ```
 

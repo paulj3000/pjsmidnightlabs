@@ -55,7 +55,7 @@ export default function Home() {
         <pre className="code-block">{`curl -X POST "$PML_API_URL" \\
   -H "Content-Type: application/json" \\
   -H "X-API-Key: $PML_API_KEY" \\
-  -d '{"agent": "LAI-15", "message": "Agent started", "data": {"status": "running"}}'`}</pre>
+  -d '{"agent": "LAI-15", "message": "Agent started", "status": "running", "data": {"key": "value"}}'`}</pre>
       </section>
     </div>
   );

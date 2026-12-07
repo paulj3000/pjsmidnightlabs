@@ -50,10 +50,10 @@ Content-Type: application/json
 {
   "agent": "LAI-15",
   "message": "Platforming QA completed",
+  "status": "released",
   "data": {
     "project": "Learning Adventure Island",
     "ticket": "LAI-JMP-06",
-    "status": "released",
     "steps": 107
   }
 }`}</pre>
@@ -85,12 +85,23 @@ Content-Type: application/json
           </tr>
           <tr>
             <td>
+              <code>status</code>
+            </td>
+            <td>No</td>
+            <td>
+              Short status string such as <code>running</code> or <code>released</code>, up to 64 characters.
+              Shown as the agent&apos;s latest status and used by the dashboard status filter.
+            </td>
+          </tr>
+          <tr>
+            <td>
               <code>data</code>
             </td>
             <td>No</td>
             <td>
-              Any JSON object (strings, numbers, booleans, null, arrays, nested objects) up to 10 levels deep.
-              The well-known keys <code>status</code> and <code>project</code> power dashboard filters.
+              Any JSON object of key/value pairs (strings, numbers, booleans, null, arrays, nested objects) up
+              to 10 levels deep. The well-known key <code>project</code> powers the project filter; a{' '}
+              <code>data.status</code> is still honoured when no top-level <code>status</code> is sent.
             </td>
           </tr>
         </tbody>

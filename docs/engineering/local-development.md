@@ -16,7 +16,7 @@ make dev            # local API on 127.0.0.1:8787 + Vite on http://localhost:517
 
 ```bash
 curl -s -X POST http://127.0.0.1:8787/v1/report -H 'Content-Type: application/json' \
-  -H "X-API-Key: $PML_API_KEY" -d '{"agent":"Builder Agent","message":"Hello","data":{"status":"ok"}}'
+  -H "X-API-Key: $PML_API_KEY" -d '{"agent":"Builder Agent","message":"Hello","status":"ok","data":{"key":"value"}}'
 ```
 
 ## Quality gates

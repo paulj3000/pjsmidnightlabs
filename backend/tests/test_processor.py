@@ -29,9 +29,9 @@ def message_items(account_id):
     )
 
 
-def envelope(account_id, key_id, agent="LAI-15", message="hello", data=None, at=None, mid=None):
+def envelope(account_id, key_id, agent="LAI-15", message="hello", data=None, at=None, mid=None, status=None):
     at = at or datetime.now(UTC)
-    return {
+    env = {
         "schema_version": 1,
         "message_id": mid or ulid(at),
         "account_id": account_id,
@@ -42,6 +42,9 @@ def envelope(account_id, key_id, agent="LAI-15", message="hello", data=None, at=
         "data": data,
         "source": "api",
     }
+    if status is not None:
+        env["status"] = status
+    return env
 
 
 def record(env, sqs_id=None):
@@ -138,6 +141,33 @@ def test_out_of_order_status_newer_than_stored_status(aws, ctx):
     assert agent["latest_status"] == "second"
 
 
+def test_top_level_status(aws, ctx):
+    env = envelope(ctx["account_id"], ctx["key_id"], status="running", data={"key": "value"})
+    processor.handler(sqs_event([record(env)]), None)
+    [msg] = message_items(ctx["account_id"])
+    assert msg["status"] == "running"
+    assert json.loads(msg["data_json"]) == {"key": "value"}
+    [agent] = agents_items(ctx["account_id"])
+    assert agent["latest_status"] == "running"
+
+
+def test_top_level_status_without_data(aws, ctx):
+    processor.handler(sqs_event([record(envelope(ctx["account_id"], ctx["key_id"], status="idle"))]), None)
+    assert message_items(ctx["account_id"])[0]["status"] == "idle"
+    assert agents_items(ctx["account_id"])[0]["latest_status"] == "idle"
+
+
+def test_top_level_status_wins_over_data_status(aws, ctx):
+    env = envelope(ctx["account_id"], ctx["key_id"], status="top", data={"status": "nested"})
+    processor.handler(sqs_event([record(env)]), None)
+    assert message_items(ctx["account_id"])[0]["status"] == "top"
+
+
+def test_data_status_still_supported(aws, ctx):
+    processor.handler(sqs_event([record(envelope(ctx["account_id"], ctx["key_id"], data={"status": "legacy"}))]), None)
+    assert message_items(ctx["account_id"])[0]["status"] == "legacy"
+
+
 def test_partial_batch_failure(aws, ctx):
     good = envelope(ctx["account_id"], ctx["key_id"], message="good")
     flaky = envelope(ctx["account_id"], ctx["key_id"], agent="Flaky", message="flaky")
@@ -163,10 +193,11 @@ def test_permanent_failures_go_to_dlq(aws, ctx):
     bad_schema = record({**envelope(ctx["account_id"], ctx["key_id"]), "schema_version": 99}, "m2")
     foreign_key = record(envelope(ctx["account_id"], "zzzzzzzzzzzzzzzzzzzz"), "m3")
     missing_account = record(envelope("acct_" + "f" * 32, ctx["key_id"]), "m4")
-    result = processor.handler(sqs_event([bad_json, bad_schema, foreign_key, missing_account]), None)
+    bad_status = record({**envelope(ctx["account_id"], ctx["key_id"]), "status": 7}, "m5")
+    result = processor.handler(sqs_event([bad_json, bad_schema, foreign_key, missing_account, bad_status]), None)
     assert result == {"batchItemFailures": []}
     dlq = aws["sqs"].receive_message(QueueUrl=aws["dlq_url"], MaxNumberOfMessages=10, MessageAttributeNames=["All"])
-    assert len(dlq["Messages"]) == 4
+    assert len(dlq["Messages"]) == 5
     assert all("failure_reason" in m["MessageAttributes"] for m in dlq["Messages"])
 
 

@@ -55,6 +55,7 @@ export function MessageCard({
             message_id: message.message_id,
             agent: message.agent_name,
             message: message.message,
+            ...(message.status ? { status: message.status } : {}),
             data: message.data,
             received_at: message.received_at,
           }}

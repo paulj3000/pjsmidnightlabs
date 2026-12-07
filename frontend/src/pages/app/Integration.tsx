@@ -47,7 +47,7 @@ PML_API_KEY=pml_live_...`}</pre>
         <pre className="code-block">{`from pjsmidnightlabs import Reporter
 
 reporter = Reporter(background=True, outbox_path="~/.pml/outbox.sqlite3")
-reporter.report("LAI-15", "Agent started", {"project": "Learning Adventure Island", "status": "running"})
+reporter.report("LAI-15", "Agent started", {"project": "Learning Adventure Island"}, status="running")
 ...
 reporter.close()  # flushes pending reports`}</pre>
       </section>
@@ -56,7 +56,8 @@ reporter.close()  # flushes pending reports`}</pre>
         <h2>Tips</h2>
         <ul>
           <li>
-            Put <code>status</code> and <code>project</code> in <code>data</code> to enable dashboard filters.
+            Send <code>status</code> beside <code>data</code>, and put <code>project</code> in{' '}
+            <code>data</code>, to enable dashboard filters.
           </li>
           <li>Use one key per machine or pipeline so you can rotate or revoke them independently.</li>
           <li>

@@ -13,7 +13,7 @@ from pjsmidnightlabs import Reporter
 
 reporter = Reporter()  # or Reporter(api_url=..., api_key=...)
 reporter.report("LAI-15", "Agent started")
-reporter.report("LAI-15", "Development completed", {"project": "Learning Adventure Island", "status": "released"})
+reporter.report("LAI-15", "Development completed", {"project": "Learning Adventure Island"}, status="released")
 ```
 
 * Never raises into your code (unless `raise_errors=True`); returns a `ReportResult`.

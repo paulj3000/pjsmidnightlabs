@@ -178,6 +178,8 @@ def process(event: dict[str, Any], settings: Settings) -> dict:
             "data": report.data,
             "source": "api",
         }
+        if report.status is not None:
+            envelope["status"] = report.status
         db.sqs_client().send_message(
             QueueUrl=settings.queue_url,
             MessageBody=json.dumps(envelope, separators=(",", ":"), ensure_ascii=False),

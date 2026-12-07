@@ -47,7 +47,8 @@ paths:
                 value:
                   agent: LAI-15
                   message: Platforming QA completed
-                  data: { project: Learning Adventure Island, ticket: LAI-JMP-06, status: released, steps: 107 }
+                  status: released
+                  data: { project: Learning Adventure Island, ticket: LAI-JMP-06, steps: 107 }
       responses:
         '202':
           description: Accepted and durably queued
@@ -290,6 +291,11 @@ components:
       properties:
         agent: { type: string, minLength: 1, maxLength: 128 }
         message: { type: string, minLength: 1, maxLength: 8192 }
+        status:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: Optional reported status (e.g. running, released). Takes precedence over data.status.
         data: { oneOf: [{ $ref: '#/components/schemas/JsonObject' }, { type: 'null' }] }
     ReportAccepted:
       type: object

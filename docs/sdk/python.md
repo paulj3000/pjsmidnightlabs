@@ -18,10 +18,10 @@ export PML_API_KEY=pml_live_...          # from the dashboard, shown once
 ```python
 from pjsmidnightlabs import Reporter, report
 
-report("Builder Agent", "Started PJS-142", {"status": "in_progress", "project": "PJS", "ticket": "PJS-142"})
+report("Builder Agent", "Started PJS-142", {"project": "PJS", "ticket": "PJS-142"}, status="in_progress")
 
 with Reporter(background=True, outbox_path="pml-outbox.sqlite3") as pml:
-    pml.report("QA Agent", "Tests passed", {"status": "success", "passed": 128})
+    pml.report("QA Agent", "Tests passed", {"passed": 128}, status="success")
     pml.flush()  # wait for the background queue (optional; close() flushes too)
 ```
 

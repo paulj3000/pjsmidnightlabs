@@ -28,7 +28,7 @@ from shared import db
 from shared.config import Settings
 from shared.ids import agent_id_for
 from shared.timeutil import now_iso, parse_iso
-from shared.validation import extract_scalar
+from shared.validation import MAX_STATUS_LENGTH, extract_scalar
 
 _ser = TypeSerializer()
 
@@ -90,7 +90,8 @@ def build_message_item(env: dict[str, Any], settings: Settings) -> dict[str, Any
     if data:
         item["data_json"] = json.dumps(data, separators=(",", ":"), ensure_ascii=False)
         item["project"] = extract_scalar(data, "project")
-        item["status"] = extract_scalar(data, "status")
+    # A top-level status (protocol field) wins; data.status is the older convention.
+    item["status"] = env.get("status") or extract_scalar(data, "status")
     if env.get("legacy_s3_key"):
         item["legacy_s3_key"] = env["legacy_s3_key"]
     if settings.message_retention_days > 0:
@@ -128,6 +129,9 @@ def validate_envelope(env: Any, settings: Settings) -> dict[str, Any]:
         raise PermanentError("invalid message")
     if env.get("data") is not None and not isinstance(env["data"], dict):
         raise PermanentError("invalid data")
+    status = env.get("status")
+    if status is not None and (not isinstance(status, str) or not status or len(status) > MAX_STATUS_LENGTH):
+        raise PermanentError("invalid status")
     return env
 
 

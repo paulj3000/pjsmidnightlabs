@@ -31,6 +31,29 @@ def test_report_with_data(server):
     assert server.requests[0]["body"]["data"] == data
 
 
+def test_report_with_top_level_status(server):
+    assert fast(server).report("LAI-15", "Agent started", {"key": "value"}, status="running")
+    assert server.requests[0]["body"] == {
+        "agent": "LAI-15",
+        "message": "Agent started",
+        "status": "running",
+        "data": {"key": "value"},
+    }
+
+
+def test_status_without_data(server):
+    assert fast(server).report("LAI-15", "Idle", status="idle")
+    assert server.requests[0]["body"] == {"agent": "LAI-15", "message": "Idle", "status": "idle"}
+
+
+def test_invalid_status_is_permanent(server):
+    r = fast(server)
+    assert r.report("a", "m", status="").permanent
+    assert r.report("a", "m", status="s" * 65).permanent
+    assert r.report("a", "m", status=5).permanent  # type: ignore[arg-type]
+    assert not server.requests
+
+
 def test_env_configuration(server, monkeypatch):
     monkeypatch.setenv("PML_API_URL", server.url)
     monkeypatch.setenv("PML_API_KEY", KEY)
@@ -42,6 +65,8 @@ def test_module_level_report(server, monkeypatch):
     monkeypatch.setenv("PML_API_KEY", KEY)
     monkeypatch.setattr(pjsmidnightlabs.reporter, "_default", None)
     assert pjsmidnightlabs.report("a", "b").ok
+    assert pjsmidnightlabs.report("a", "b", status="done").ok
+    assert server.requests[-1]["body"]["status"] == "done"
 
 
 def test_retries_transient_errors_with_same_idempotency_key(server):
