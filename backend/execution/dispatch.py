@@ -8,6 +8,12 @@ the host claims it. Host choice is deterministic (no AI scheduling):
 
 Dispatch also requires the job-level rules (account, project, agent, approval) and that the task's gating
 dependencies are satisfied (``work.dependencies.unsatisfied``). Claim re-checks everything again.
+
+WIP limits (``work.wip``, v0.5.1): a host at its active-job limit is not eligible (reason in its candidate
+entry); an agent profile or capability group at its limit is a job-level reason. Dispatch answers
+``409 wip_limit_reached`` naming the limit and the current count; the count items are updated in the same
+transaction as the dispatch, so concurrent dispatches cannot exceed a limit. A user may override a WIP limit
+(``wip_override: true`` + ``wip_override_reason``) only where the project's work settings allow it.
 """
 
 from __future__ import annotations
@@ -20,6 +26,7 @@ from qa.common import Issues, body_object
 from shared import db
 from shared.errors import ApiError, conflict
 from shared.responses import ok
+from work import wip as work_wip
 
 from . import bridge, eligibility, jobs, jobstore, keys, profiles
 from .clock import now_iso
@@ -58,9 +65,13 @@ def job_level_reasons(account_id: str, job: dict[str, Any], settings: dict[str, 
 def candidates(account_id: str, job: dict[str, Any], settings: dict[str, Any]) -> list[dict[str, Any]]:
     agent = profiles.find_agent_profile(account_id, job.get("agent_profile_id"))
     out = []
+    wip_cache: dict[str, Any] = {}
     for host in bridge.list_hosts(account_id):
         status = bridge.host_status(host, settings)
         reasons = eligibility.host_reasons(host, job, agent, status=status)
+        wip_reason = work_wip.host_block(account_id, job, host["host_id"], wip_cache)
+        if wip_reason:
+            reasons.append(wip_reason)
         used = len(jobstore.slot_jobs(account_id, SLOT_HOST, host["host_id"]))
         maximum = bridge.host_max_concurrent(host)
         out.append(
@@ -74,6 +85,7 @@ def candidates(account_id: str, job: dict[str, Any], settings: dict[str, Any]) -
                 "max_concurrent": maximum,
                 "queued_jobs": _queued_count(account_id, host["host_id"]) if not reasons else None,
                 "preferred": bool(agent and agent.get("host_id") == host["host_id"]),
+                "wip_limited": bool(wip_reason),
             }
         )
     out.sort(
@@ -95,6 +107,9 @@ def preview(account_id: str, job_id: str) -> dict[str, Any]:
     blocked = bridge.unsatisfied_dependencies(account_id, job["project_id"], job["task_id"])
     if blocked:
         job_reasons.append(f"{len(blocked)} prerequisite task(s) are not complete.")
+    work_policy = work_wip.project_policy(account_id, job["project_id"])
+    wip_violations = work_wip.job_level_block(account_id, job, work_policy)
+    job_reasons.extend(v["message"] for v in wip_violations)
     items = candidates(account_id, job, settings)
     for item in items:
         if job_reasons:
@@ -106,6 +121,11 @@ def preview(account_id: str, job_id: str) -> dict[str, Any]:
         "job_reasons": job_reasons,
         "dependencies": blocked,
         "selected_host_id": selected,
+        "wip": {
+            "violations": wip_violations,
+            "hosts_at_limit": [c["host_id"] for c in items if c.get("wip_limited")],
+            "override_possible": bool(work_policy.get("allow_wip_override")),
+        },
     }
 
 
@@ -113,17 +133,42 @@ def dispatch_job(account_id: str, job_id: str, payload: Any, actor: str) -> dict
     payload = body_object(payload)
     issues = Issues()
     for key in payload:
-        if key != "host_id":
+        if key not in ("host_id", "wip_override", "wip_override_reason"):
             issues.add(str(key)[:64], "unknown field")
     host_id = payload.get("host_id")
     if host_id is not None and not is_id("host", host_id):
         issues.add("host_id", "host not found")
+    override = payload.get("wip_override", False)
+    if not isinstance(override, bool):
+        issues.add("wip_override", "must be a boolean")
+    reason = payload.get("wip_override_reason")
+    if reason is not None and (not isinstance(reason, str) or len(reason) > 2000):
+        issues.add("wip_override_reason", "must be text of at most 2000 characters")
     issues.raise_if_any()
     job = jobstore.get_job(account_id, job_id, consistent=True)
-    return jobs.public_job(dispatch_item(account_id, job, actor, host_id=host_id))
+    return jobs.public_job(
+        dispatch_item(
+            account_id,
+            job,
+            actor,
+            host_id=host_id,
+            wip_override=override is True,
+            wip_override_reason=(reason or "").strip() or None,
+            by_user=True,
+        )
+    )
 
 
-def dispatch_item(account_id: str, job: dict[str, Any], actor: str, *, host_id: str | None = None) -> dict[str, Any]:
+def dispatch_item(
+    account_id: str,
+    job: dict[str, Any],
+    actor: str,
+    *,
+    host_id: str | None = None,
+    wip_override: bool = False,
+    wip_override_reason: str | None = None,
+    by_user: bool = False,
+) -> dict[str, Any]:
     settings = bridge.get_settings(account_id)
     if job.get("status") not in DISPATCHABLE:
         raise conflict(
@@ -141,18 +186,36 @@ def dispatch_item(account_id: str, job: dict[str, Any], actor: str, *, host_id: 
         ]
         raise ApiError(409, "dependencies_incomplete", "Prerequisite tasks are not complete.", details)
     options = candidates(account_id, job, settings)
+
+    def only_wip(c: dict[str, Any]) -> bool:  # ineligible solely because of its WIP limit
+        return not c["eligible"] and c.get("wip_limited") and len(c["reasons"]) == 1
+
     if host_id:
         chosen = next((c for c in options if c["host_id"] == host_id), None)
         if chosen is None:
             raise ApiError(404, "not_found", "Host not found.")
-        if not chosen["eligible"]:
+        if not chosen["eligible"] and not only_wip(chosen):
             raise ApiError(
                 409, "host_not_eligible", "The host cannot run this job.", [{"reason": r} for r in chosen["reasons"]]
             )
     else:
-        chosen = next((c for c in options if c["eligible"]), None)
+        chosen = next((c for c in options if c["eligible"]), None) or next((c for c in options if only_wip(c)), None)
         if chosen is None:
             raise conflict("No eligible host is available for this job.", "no_eligible_host")
+    work_policy = work_wip.project_policy(account_id, job["project_id"])
+
+    def plan() -> work_wip.Guard:
+        return work_wip.plan_dispatch(
+            account_id,
+            job,
+            chosen["host_id"],
+            policy=work_policy,
+            override=wip_override,
+            reason=wip_override_reason,
+            actor_is_user=by_user,
+        )
+
+    guard = plan()
     at = now_iso()
     upd = Update(account_id, job)
     not_before = job.get("scheduled_at") if job.get("status") == "scheduled" else (job.get("queued_at") or at)
@@ -163,14 +226,22 @@ def dispatch_item(account_id: str, job: dict[str, Any], actor: str, *, host_id: 
         updated_at=at,
         **jobstore.queue_keys(account_id, job, chosen["host_id"], not_before),
     )
-    return jobs.transition(
-        account_id,
-        job,
-        job["status"],
-        actor,
-        reason=f"dispatched to host {chosen['display_name']}",
-        update=upd,
-    )
+    try:
+        updated = jobs.transition(
+            account_id,
+            job,
+            job["status"],
+            actor,
+            reason=f"dispatched to host {chosen['display_name']}",
+            update=upd,
+            extra=guard.items or None,
+        )
+    except ApiError as exc:
+        if exc.status == 409 and guard.items:
+            plan()  # a concurrent dispatch took the last slot: answer wip_limit_reached with the fresh count
+        raise
+    work_wip.record_dispatch_override(account_id, job, guard, actor=actor, reason=wip_override_reason)
+    return updated
 
 
 # ---------------------------------------------------------------- routes

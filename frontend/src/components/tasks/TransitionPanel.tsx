@@ -1,7 +1,8 @@
 /**
  * Status change for one task. Lists every transition the API reported (allowed ones selectable, the
  * others with the reason they are unavailable). An override is offered only when the API says one is
- * possible (project policy allows dependency overrides); it always requires a reason and is audited.
+ * possible (project policy allows dependency or WIP-limit overrides); it always requires a reason and is
+ * audited.
  */
 import { useId, useState, type FormEvent } from 'react';
 import { useApi } from '../../services/ApiContext';
@@ -98,6 +99,13 @@ export function TransitionPanel({
           {chosen?.reason && (
             <p className={chosen.allowed ? 'text-muted' : 'text-warn'} data-testid="transition-reason">
               {chosen.reason}
+            </p>
+          )}
+          {chosen?.wip_limited && (
+            <p className="text-[0.88rem] text-muted" data-testid="transition-wip">
+              {chosen.override_possible
+                ? 'This move would exceed a work-in-progress limit. You can override it with a reason; the override is recorded in the task history and the audit log.'
+                : 'This move would exceed a work-in-progress limit and this project does not allow WIP overrides. Finish or move other work first, or ask a project owner to raise the limit.'}
             </p>
           )}
           {needsOverride && (

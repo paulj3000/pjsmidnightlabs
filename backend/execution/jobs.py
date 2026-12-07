@@ -420,6 +420,16 @@ def create_job(account_id: str, project_id: str, task_id: str, payload: Any, act
         {"project_id": project_id, "task_id": job["task_id"], "agent_profile_id": job["agent_profile_id"]},
     )
     after_transition(account_id, job, None, "draft", actor, None)
+    bridge.record_task_branch(
+        account_id,
+        project_id,
+        job["task_id"],
+        actor,
+        repository=job.get("repository"),
+        branch=job.get("target_branch"),
+        job_id=job_id,
+        base_branch=job.get("base_branch"),
+    )
     return public_job(job)
 
 
@@ -1011,6 +1021,18 @@ def record_completion_effects(account_id: str, job: dict[str, Any], outcome: str
         duration_seconds=duration,
         job_id=job["job_id"],
         outcome=outcome,
+    )
+    worktree = plain(job.get("worktree") or {})
+    bridge.record_task_branch(
+        account_id,
+        job["project_id"],
+        job["task_id"],
+        f"agent:{job.get('agent_profile_id')}",
+        repository=job.get("repository"),
+        branch=result.get("branch") or job.get("target_branch"),
+        job_id=job["job_id"],
+        base_branch=job.get("base_branch"),
+        worktree_id=worktree.get("worktree_id") if isinstance(worktree, dict) else None,
     )
 
 

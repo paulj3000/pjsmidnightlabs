@@ -11,6 +11,7 @@ import { RefreshBar } from '../../../components/RefreshBar';
 import { ErrorState, Loading, Notice } from '../../../components/States';
 import { TaskPriorityBadge } from '../../../components/tasks/TaskBadges';
 import { isVersionConflict, taskErrorText } from '../../../components/tasks/TaskError';
+import { WipStatusPanel } from '../../../components/tasks/WipStatusPanel';
 import { TaskPage } from '../../../components/tasks/TaskPage';
 import { useAutoRefresh } from '../../../hooks/useAutoRefresh';
 import { useDocumentTitle } from '../../../hooks/useDocumentTitle';
@@ -176,6 +177,7 @@ function Board() {
 
   return (
     <>
+      <WipStatusPanel projectId={projectId} compact />
       <div className={FILTER_ROW} role="search">
         <input
           type="search"

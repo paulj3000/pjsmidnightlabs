@@ -10,10 +10,34 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from . import corrective, dependencies, milestones, overview, requirements, settings, task_github, tasks, views
+from . import (
+    branches,
+    corrective,
+    dependencies,
+    milestones,
+    overview,
+    requirements,
+    settings,
+    task_github,
+    tasks,
+    views,
+    wip,
+)
 
 WORK_ROUTES: dict[str, Callable[[Any], dict]] = {}
-for _module in (settings, tasks, dependencies, views, requirements, milestones, overview, corrective, task_github):
+for _module in (
+    settings,
+    tasks,
+    dependencies,
+    views,
+    requirements,
+    milestones,
+    overview,
+    corrective,
+    task_github,
+    branches,
+    wip,
+):
     for _key, _fn in _module.ROUTES.items():
         if _key in WORK_ROUTES:
             raise RuntimeError(f"duplicate work route {_key}")

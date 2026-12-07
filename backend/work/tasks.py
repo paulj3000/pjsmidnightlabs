@@ -39,8 +39,10 @@ from shared.pagination import decode_offset_cursor, encode_cursor, parse_limit
 from shared.responses import ok
 from shared.timeutil import now_iso, parse_iso
 
+from . import branches as br
 from . import common as c
 from . import dependencies as deps
+from . import wip
 from .keys import MS, REQ, TASK, TASK_SEQ_SK, TASKCMT, TASKHIST, task_agent_gsi, work_partition
 from .settings import edge_allowed, get_work_settings, plain
 
@@ -144,7 +146,10 @@ EDITABLE = {
     "milestone_id",
     "due_date",
     "metadata",
+    "branches",
 }
+# Request-only keys of PATCH (not stored): a user's WIP-limit override for an assignment change.
+OVERRIDE_KEYS = {"wip_override", "override_reason"}
 READ_ONLY = {
     "task_id",
     "project_id",
@@ -170,6 +175,7 @@ LIST_DEFAULTS = (
     "test_plan_ids",
     "labels",
     "external_refs",
+    "branches",
 )
 NULL_DEFAULTS = (
     "description",
@@ -580,6 +586,7 @@ def _validate(
     actor: str,
     source: str,
     allow_external: bool = False,
+    trusted_branches: bool = False,
 ) -> tuple[dict[str, Any], list[str]]:
     """Returns (sets, removes). ``None`` in PATCH payloads clears optional fields."""
     issues = c.Issues()
@@ -587,8 +594,7 @@ def _validate(
     sets: dict[str, Any] = {}
     removes: list[str] = []
     allowed = EDITABLE | {"expected_version"}
-    if creating:
-        allowed = allowed | {"status"}
+    allowed = allowed | ({"status"} if creating else OVERRIDE_KEYS)
     if source != "user" or allow_external:
         allowed = allowed | {"external_refs"}
     for key in payload:
@@ -716,6 +722,20 @@ def _validate(
     meta = c.metadata(payload.get("metadata"), issues)
     if meta is not None:
         sets["metadata"] = meta
+    if "branches" in payload:
+        entries = br.normalize(
+            payload["branches"],
+            list(plain(current.get("branches") or [])),
+            issues,
+            trusted=trusted_branches,
+            job_exists=br._job_exists_fn(account_id, project_id),
+        )
+        if entries is not None:
+            sets["branches"] = entries
+    if "wip_override" in payload and not isinstance(payload["wip_override"], bool):
+        issues.add("wip_override", "must be a boolean")
+    if payload.get("override_reason") is not None:
+        c.text(payload, "override_reason", 2000, issues, multiline=True)
     c.expected_version(payload, issues)
     issues.raise_if_any()
     return sets, removes
@@ -783,6 +803,54 @@ def _changes(current: dict[str, Any], sets: dict[str, Any], removes: list[str]) 
     return out
 
 
+# ---------------------------------------------------------------- WIP-guarded writes
+
+
+def _task_update_item(pk: str, sk: str, version: int, sets: dict[str, Any], removes: list[str] | None) -> dict:
+    """The transaction form of ``common.versioned_update`` (``version = :v`` → ``version + 1``)."""
+    names: dict[str, str] = {}
+    vals: dict[str, Any] = {":v": version, ":next": version + 1}
+    parts = ["version = :next"]
+    for idx, (key, value) in enumerate(sets.items()):
+        names[f"#s{idx}"] = key
+        vals[f":s{idx}"] = value
+        parts.append(f"#s{idx} = :s{idx}")
+    expression = "SET " + ", ".join(parts)
+    if removes:
+        for idx, key in enumerate(removes):
+            names[f"#r{idx}"] = key
+        expression += " REMOVE " + ", ".join(f"#r{idx}" for idx in range(len(removes)))
+    spec: dict[str, Any] = {
+        "TableName": c.table_name(),
+        "Key": c.attr({"pk": pk, "sk": sk}),
+        "UpdateExpression": expression,
+        "ConditionExpression": "attribute_exists(sk) AND version = :v",
+        "ExpressionAttributeValues": c.values(vals),
+    }
+    if names:
+        spec["ExpressionAttributeNames"] = names
+    return {"Update": spec}
+
+
+def _guarded(base: list[dict[str, Any]], plan, *, fallback=None) -> wip.Guard:
+    """Write ``base`` (+ the WIP count-item operations of ``plan()``) in one transaction.
+
+    A count-item condition failure means a concurrent writer took the last slot: the plan is re-evaluated
+    (raising ``409 wip_limit_reached`` with the fresh count) and the write retried at most twice.
+    ``fallback`` performs the plain write when no count item is involved (keeps the v0.4 code path).
+    """
+    for _attempt in range(3):
+        guard = plan()
+        if not guard.items and fallback is not None:
+            fallback()
+            return guard
+        outcome = wip.run_task_transaction([*base, *guard.items], counter_start=len(base))
+        if outcome is None:
+            return guard
+    plan()
+    raise conflict("The WIP count changed while this request ran. Try again.", "wip_limit_reached")
+
+
 # ---------------------------------------------------------------- create / update
 
 
@@ -836,18 +904,24 @@ def _create(
         task_id,
         {"type": "created", "to": item["status"], "reason": note, "actor": actor, "actor_type": source, "at": at},
     )
-    c.transact(
-        [
-            {
-                "Put": {
-                    "TableName": c.table_name(),
-                    "Item": c.attr(item),
-                    "ConditionExpression": "attribute_not_exists(sk)",
-                }
-            },
-            {"Put": {"TableName": c.table_name(), "Item": c.attr(history)}},
-        ]
-    )
+    base = [
+        {
+            "Put": {
+                "TableName": c.table_name(),
+                "Item": c.attr(item),
+                "ConditionExpression": "attribute_not_exists(sk)",
+            }
+        },
+        {"Put": {"TableName": c.table_name(), "Item": c.attr(history)}},
+    ]
+    policy = get_work_settings(account_id, project_id)
+
+    def plan() -> wip.Guard:
+        return wip.plan_task(
+            account_id, project_id, task_id, None, item, policy=policy, override=False, actor_type=source, reason=None
+        )
+
+    _guarded(base, plan)
     record_activity(
         account_id,
         type="work.task_created",
@@ -874,8 +948,14 @@ def update_task(
     *,
     actor_type: str = "user",
     allow_external: bool = False,
+    trusted_branches: bool = False,
 ) -> dict[str, Any]:
-    """Field edits with optimistic concurrency. Returns the stored (raw) task after the update."""
+    """Field edits with optimistic concurrency. Returns the stored (raw) task after the update.
+
+    An assignment change that puts an in-progress task into a limited agent or capability group is checked
+    against the WIP limits (``409 wip_limit_reached``); ``wip_override: true`` + ``override_reason`` lets a
+    user override it when the project allows WIP overrides.
+    """
     payload = c.body_object(payload)
     item = get_task(account_id, project_id, task_id, consistent=True)
     sets, removes = _validate(
@@ -887,6 +967,7 @@ def update_task(
         actor=actor,
         source=actor_type,
         allow_external=allow_external,
+        trusted_branches=trusted_branches,
     )
     version = c.check_expected(item, payload.get("expected_version"), "task")
     if sets.get("parent_task_id") and sets["parent_task_id"] != item.get("parent_task_id"):
@@ -902,10 +983,33 @@ def update_task(
         removes.extend(key_removes)
     at = now_iso()
     sets.update({"updated_at": at, "updated_by": actor[:200]})
-    c.versioned_update(
-        item["pk"], item["sk"], current_version=version, sets=to_ddb(sets), removes=removes or None, label="task"
+    after_state = {k: v for k, v in {**item, **sets}.items() if k not in removes}
+    policy = get_work_settings(account_id, project_id)
+    override = payload.get("wip_override") is True
+    override_reason = (payload.get("override_reason") or "").strip() or None
+
+    def plan() -> wip.Guard:
+        return wip.plan_task(
+            account_id,
+            project_id,
+            task_id,
+            item,
+            after_state,
+            policy=policy,
+            override=override,
+            actor_type=actor_type,
+            reason=override_reason,
+        )
+
+    guard = _guarded(
+        [_task_update_item(item["pk"], item["sk"], version, to_ddb(sets), removes or None)],
+        plan,
+        fallback=lambda: c.versioned_update(
+            item["pk"], item["sk"], current_version=version, sets=to_ddb(sets), removes=removes or None, label="task"
+        ),
     )
-    link_only = set(changes) <= set(LINK_FIELDS)
+    wip.record_task_override(account_id, project_id, item, guard, actor=actor, reason=override_reason, action="assign")
+    link_only = set(changes) <= {*LINK_FIELDS, "branches"}
     write_history(
         account_id,
         project_id,
@@ -1015,8 +1119,21 @@ def evaluate_transition(
             )
 
 
-def allowed_transitions(item: dict[str, Any], policy: dict[str, Any], blocked_by: list[dict[str, Any]]) -> list:
+def allowed_transitions(
+    item: dict[str, Any],
+    policy: dict[str, Any],
+    blocked_by: list[dict[str, Any]],
+    *,
+    account_id: str | None = None,
+    project_id: str | None = None,
+) -> list:
+    """Every target of the workflow with whether it is allowed now, why not and whether an override is possible.
+
+    With ``account_id``/``project_id`` the WIP limits are checked too (read-only): a target over a limit is
+    not allowed, with ``wip_limited: true`` and ``override_possible`` when the project allows WIP overrides.
+    """
     current = item.get("status", "backlog")
+    wip_cache: dict[str, Any] = {}
     targets = list(c.TRANSITIONS.get(current, ()))
     if current == "ready_for_qa" and edge_allowed(policy, current, "completed"):
         targets.append("completed")
@@ -1034,6 +1151,21 @@ def allowed_transitions(item: dict[str, Any], policy: dict[str, Any], blocked_by
                     entry["override_possible"] = True
                 except ApiError:
                     pass
+        if account_id and project_id and target in c.TASK_STATUSES:
+            blocked = (not entry["allowed"]) and not entry["override_possible"]
+            violations = (
+                [] if blocked else wip.transition_block(account_id, project_id, item, target, policy, wip_cache)
+            )
+            if violations:
+                message = " ".join(v["message"] for v in violations)
+                entry["reason"] = f"{entry['reason']} {message}" if entry["reason"] else message
+                entry["wip_limited"] = True
+                entry["wip"] = violations
+                was_allowed = entry["allowed"]
+                entry["allowed"] = False
+                entry["override_possible"] = bool(policy.get("allow_wip_override")) and (
+                    was_allowed or entry["override_possible"]
+                )
         out.append(entry)
     return out
 
@@ -1091,8 +1223,27 @@ def transition_task(
             sets["actual_duration_seconds"] = max(0, seconds)
         except ValueError:
             pass
-    c.versioned_update(
-        item["pk"], item["sk"], current_version=version, sets=sets, removes=removes or None, label="task"
+    after_state = {k: v for k, v in {**item, **sets}.items() if k not in removes}
+
+    def plan() -> wip.Guard:
+        return wip.plan_task(
+            account_id,
+            project_id,
+            task_id,
+            item,
+            after_state,
+            policy=policy,
+            override=bool(override),
+            actor_type=actor_type,
+            reason=reason,
+        )
+
+    guard = _guarded(
+        [_task_update_item(item["pk"], item["sk"], version, sets, removes or None)],
+        plan,
+        fallback=lambda: c.versioned_update(
+            item["pk"], item["sk"], current_version=version, sets=sets, removes=removes or None, label="task"
+        ),
     )
     write_history(
         account_id,
@@ -1103,7 +1254,7 @@ def transition_task(
             "from": current,
             "to": to,
             "reason": reason,
-            "override": used_override,
+            "override": used_override or bool(guard.overridden),
             "actor": actor,
             "actor_type": actor_type,
             "at": at,
@@ -1126,6 +1277,7 @@ def transition_task(
                 "unsatisfied": keys,
             },
         )
+    wip.record_task_override(account_id, project_id, item, guard, actor=actor, reason=reason, action=f"transition:{to}")
     record_activity(
         account_id,
         type="work.task_transitioned",
@@ -1141,6 +1293,7 @@ def transition_task(
             "to": to,
             "actor_type": actor_type,
             "override": used_override,
+            "wip_override": bool(guard.overridden),
         },
     )
     return public_task(get_task(account_id, project_id, task_id, consistent=True))
@@ -1173,7 +1326,9 @@ def task_detail(account_id: str, project_id: str, item: dict[str, Any]) -> dict[
     ]
     out["dependencies"] = dependencies
     out["blocked_by"] = blocked_by
-    out["allowed_transitions"] = allowed_transitions(item, policy, blocked_by)
+    out["allowed_transitions"] = allowed_transitions(
+        item, policy, blocked_by, account_id=account_id, project_id=project_id
+    )
     requirements = []
     for rid in list(item.get("requirement_ids") or [])[:MAX_ID_LINKS]:
         req = c.get_item(pk, f"{REQ}{rid}")

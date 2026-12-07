@@ -273,6 +273,46 @@ def record_task_result(
         log(logger, logging.WARNING, "task result not recorded", job_id=job_id, error=type(exc).__name__)
 
 
+def record_task_branch(
+    account_id: str,
+    project_id: str,
+    task_id: str,
+    actor: str,
+    *,
+    repository: str | None,
+    branch: str | None,
+    job_id: str,
+    base_branch: str | None = None,
+    worktree_id: str | None = None,
+) -> None:
+    """Associate a job's branch (and reported worktree) with its task (``work.branches``, source ``job``).
+
+    Called when a job is created with a target branch and when it completes. Only adds or merges an entry
+    (never removes one, never touches ``status``). Fail-safe: errors are logged, never raised.
+    """
+    if not repository or not branch:
+        return
+    fn = _official("work.branches", "record_job_branch")
+    if fn is None:
+        return
+    try:
+        fn(
+            account_id,
+            project_id,
+            task_id,
+            actor,
+            repository=repository,
+            branch=branch,
+            job_id=job_id,
+            base_branch=base_branch,
+            worktree_id=worktree_id,
+        )
+    except NotImplementedError:
+        return
+    except Exception as exc:
+        log(logger, logging.WARNING, "task branch not recorded", job_id=job_id, error=type(exc).__name__)
+
+
 # ---------------------------------------------------------------- notifications (v0.5)
 
 

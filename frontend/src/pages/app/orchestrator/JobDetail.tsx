@@ -16,6 +16,7 @@ import {
   type ReconcileResolution,
 } from '../../../components/orchestrator/constants';
 import { PageHeader } from '../../../components/Platform';
+import { JobTaskBranch } from '../../../components/tasks/JobTaskBranch';
 import { RefreshBar } from '../../../components/RefreshBar';
 import { EmptyState, ErrorState, Loading, Notice } from '../../../components/States';
 import { useAutoRefresh } from '../../../hooks/useAutoRefresh';
@@ -89,6 +90,7 @@ export default function JobDetail() {
         <div className="min-w-0">
           <Summary job={job} />
           <LinkedTask job={job} />
+          <JobTaskBranch job={job} />
           <UsageSection result={job.result} />
         </div>
       </div>

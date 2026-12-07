@@ -8,6 +8,7 @@ import { RetestPanel } from '../../../components/tasks/RetestPanel';
 import { TaskComments, TaskHistory } from '../../../components/tasks/TaskActivity';
 import { TaskPriorityBadge, TaskStatusBadge, TaskTypeBadge } from '../../../components/tasks/TaskBadges';
 import { TaskActionError } from '../../../components/tasks/TaskError';
+import { TaskBranchesPanel } from '../../../components/tasks/TaskBranchesPanel';
 import { TaskGitHubPanel } from '../../../components/tasks/TaskGitHubPanel';
 import { TaskPage } from '../../../components/tasks/TaskPage';
 import { TransitionPanel } from '../../../components/tasks/TransitionPanel';
@@ -54,6 +55,7 @@ function TaskBody({ projectId, taskId }: { projectId: string; taskId: string }) 
           <AcceptanceCriteriaPanel task={task} projectId={projectId} onChanged={setData} onReload={reload} />
           <DependenciesPanel task={task} projectId={projectId} onReload={reload} />
           <Subtasks task={task} projectId={projectId} />
+          <TaskBranchesPanel task={task} projectId={projectId} onReload={reload} />
           <TaskGitHubPanel task={task} projectId={projectId} onChanged={setData} onReload={reload} />
           <TaskComments projectId={projectId} taskId={task.task_id} />
         </div>
