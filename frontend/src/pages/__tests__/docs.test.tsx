@@ -8,6 +8,7 @@ import { gravatarUrl } from '../../utils/gravatar';
 import { parseBlocks, slugify } from '../../utils/markdown';
 import { fakeApi, renderApp, signedInMockAuth } from '../../test/utils';
 import { QA_DOCS } from '../public/docs/qaDocs';
+import { INTEGRATION_DOCS, INTEGRATION_DOC_LINKS, TASK_DOCS, TASK_DOC_LINKS } from '../public/docs/workDocs';
 
 describe('Documentation', () => {
   it('has a docs home linking to the guides, reachable from the footer', async () => {
@@ -170,5 +171,62 @@ describe('Quality Assurance documentation', () => {
     renderApp('/docs/qa-automated', { auth: createMockAuth() });
     expect(await screen.findByRole('heading', { level: 1, name: 'Automated results' })).toBeInTheDocument();
     expect(screen.getByTestId('location')).toHaveTextContent(/^\/docs\/qa\/automated$/);
+  });
+});
+
+describe('Task Manager and Integrations documentation', () => {
+  it.each([...TASK_DOCS, ...INTEGRATION_DOCS].map((d) => [`/docs/${d.path}`, d.title]))(
+    'renders %s',
+    async (path, title) => {
+      renderApp(path, { auth: createMockAuth() });
+      expect(await screen.findByRole('heading', { level: 1, name: title })).toBeInTheDocument();
+      expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+      expect(screen.getAllByRole('heading', { level: 2 }).length).toBeGreaterThan(1);
+    },
+  );
+
+  it('lists the task and integration guides on the docs home and in the side navigation', async () => {
+    const user = userEvent.setup();
+    renderApp('/docs', { auth: createMockAuth() });
+    const tasks = await screen.findByRole('region', { name: 'Tasks and requirements' });
+    expect(within(tasks).getAllByRole('link')).toHaveLength(TASK_DOCS.length);
+    const integrations = screen.getByRole('region', { name: 'Integrations' });
+    expect(within(integrations).getAllByRole('link')).toHaveLength(INTEGRATION_DOCS.length);
+    const nav = screen.getByRole('navigation', { name: 'Documentation' });
+    await user.click(within(nav).getByRole('link', { name: 'Trello' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Trello integration' })).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/docs\/integrations\/trello$/);
+    expect(screen.getByRole('heading', { level: 2, name: /Webhooks/ })).toBeInTheDocument();
+    await user.click(within(nav).getByRole('link', { name: 'Kanban board' }));
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Kanban board, lists and saved views' }),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/docs\/tasks\/kanban$/);
+  });
+
+  it('links between task, integration and QA documents inside the help pages', async () => {
+    renderApp('/docs/tasks', { auth: createMockAuth() });
+    await screen.findByRole('heading', { level: 1, name: 'Task Manager' });
+    const table = screen.getAllByRole('table')[0];
+    expect(within(table).getByRole('link', { name: 'Kanban board' })).toHaveAttribute(
+      'href',
+      '/docs/tasks/kanban',
+    );
+    expect(within(table).getByRole('link', { name: 'Integrations overview' })).toHaveAttribute(
+      'href',
+      '/docs/integrations',
+    );
+  });
+
+  it('maps every relative document link to a help route', () => {
+    expect(TASK_DOC_LINKS['dependencies.md']).toBe('/docs/tasks/dependencies');
+    expect(TASK_DOC_LINKS['../integrations/trello.md']).toBe('/docs/integrations/trello');
+    expect(TASK_DOC_LINKS['../qa-manager/release-readiness.md']).toBe('/docs/qa/readiness');
+    expect(INTEGRATION_DOC_LINKS['synchronization-policies.md']).toBe('/docs/integrations/synchronization');
+    expect(INTEGRATION_DOC_LINKS['../work/owner-qa-checklist.md']).toBe('/docs/tasks/owner-qa');
+    const paths = [...TASK_DOCS, ...INTEGRATION_DOCS].map((d) => d.path);
+    expect(new Set(paths).size).toBe(paths.length);
+    const labels = [...QA_DOCS, ...TASK_DOCS, ...INTEGRATION_DOCS].map((d) => d.label);
+    expect(new Set(labels).size).toBe(labels.length);
   });
 });

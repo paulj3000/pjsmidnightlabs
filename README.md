@@ -89,6 +89,8 @@ PML_ENVIRONMENT=local python scripts/seed_qa_samples.py --email you@example.com 
 | Security | [docs/security/security.md](docs/security/security.md) |
 | Operations | [monitoring](docs/operations/monitoring.md), [troubleshooting](docs/operations/troubleshooting.md) |
 | Legacy S3 reports | [docs/migration/legacy-s3.md](docs/migration/legacy-s3.md) |
+| Task Manager, requirements, milestones (v0.4) | [task manager](docs/work/task-manager.md), [Kanban](docs/work/kanban.md), [requirements](docs/work/requirements.md), [milestones](docs/work/milestones.md), [dependencies](docs/work/dependencies.md), [defect-to-task](docs/work/defect-to-task.md), [security](docs/work/security.md), [costs](docs/work/costs.md), [owner QA checklist](docs/work/owner-qa-checklist.md), [owner QA test plans](docs/work/owner-qa-plans.md) |
+| Integrations (v0.4) | [overview](docs/integrations/overview.md), [Trello setup](docs/integrations/trello.md), [GitHub Issues](docs/integrations/github-issues.md), [synchronization policies](docs/integrations/synchronization-policies.md) |
 | QA Manager (v0.3) | [overview](docs/qa-manager/overview.md), [automated results](docs/qa-manager/automated-results.md), [GitHub Actions](docs/qa-manager/github-actions.md), [security](docs/qa-manager/security.md), [infrastructure](docs/qa-manager/infrastructure.md), [owner QA checklist](docs/qa-manager/owner-qa-checklist.md), [self-test plan](docs/qa-manager/self-test-plan.md) |
 | Owner QA checklist, QA integration | [docs/qa/owner-qa-checklist.md](docs/qa/owner-qa-checklist.md), [docs/qa/qa-integration.md](docs/qa/qa-integration.md) |
 | Changes | [CHANGELOG.md](CHANGELOG.md) |
@@ -98,7 +100,7 @@ PML_ENVIRONMENT=local python scripts/seed_qa_samples.py --email you@example.com 
 
 ```
 backend/      Lambda code (shared, authorizer, ingestion, processor, dashboard, accounts, api_keys, projects, github,
-              correlation, activity, qa, notifications, realtime) + tests (backend/tests/fake_github.py is an offline GitHub for tests/local dev)
+              correlation, activity, qa, notifications, realtime, work, integrations) + tests (backend/tests/fake_github.py is an offline GitHub for tests/local dev)
 frontend/     React SPA (src/, e2e/)
 sdk/python/   pjsmidnightlabs reporting SDK
 scripts/      local_api.py (local dev server), migrate_s3_reports.py, seed_qa_samples.py (local QA sample data)
@@ -122,3 +124,10 @@ v0.3 resources are additive as well (a QA reports queue and DLQ, a private QA ev
 processor Lambdas, a WebSocket API with its Lambda, routes and alarms); see
 [docs/qa-manager/infrastructure.md](docs/qa-manager/infrastructure.md). They have not been verified against a live AWS
 deployment; see the [QA Manager owner checklist](docs/qa-manager/owner-qa-checklist.md).
+
+v0.4 adds the Task Manager (tasks, Kanban board, requirements with traceability, milestones, dependencies,
+defect-to-task) and the Universal Integration Engine (Trello, GitHub Issues). Task data lives in the existing
+`pml-platform` table (no new table); integrations add a sync queue with DLQ, webhook/processor/reconcile Lambdas and
+one Secrets Manager secret per Trello connection. External writes are disabled by default and GitHub stays read-only.
+A real Trello account and the Amplify deployment have not been verified by the automated tests; see the
+[v0.4 owner checklist](docs/work/owner-qa-checklist.md) and [Trello setup](docs/integrations/trello.md).

@@ -349,6 +349,98 @@ message sent by the client is answered with `{"type": "pong"}`. An account can h
 connection attempts are refused. While connected, the dashboard polls every 5 minutes as a safety net; without a live
 connection it polls every 60 seconds.
 
+## Task Manager, requirements and milestones (v0.4)
+
+Guides: [Task Manager](../work/task-manager.md), [Kanban](../work/kanban.md), [requirements](../work/requirements.md),
+[milestones](../work/milestones.md), [dependencies](../work/dependencies.md),
+[defect-to-task](../work/defect-to-task.md). Field-level shapes: `frontend/src/types/work.ts`; contract:
+[docs/work/api-contract.md](../work/api-contract.md); OpenAPI tags `Tasks`, `Requirements`, `Milestones`.
+
+Same conventions as the QA Manager routes: Cognito access token; the account comes only from the token; every
+`{projectId}` (and every id) of another account, or malformed, is `404 not_found`; versioned entities (settings, tasks,
+requirements, milestones) take `expected_version` and answer `409 version_conflict` when stale; field rule violations
+are `422 validation_error`; unknown fields are rejected; lists answer `{items}` + `pagination` (`limit` ≤ 100, default
+25, `next_cursor`).
+
+| Method & path | Query / body | Response `data` |
+| --- | --- | --- |
+| `GET`, `PUT /v1/projects/{projectId}/work/settings` | `require_verification_before_completion`, `allow_dependency_override`, `disabled_transitions` (`[[from, to]]`), `require_acceptance_criteria_for_qa`, `wip_limits`, `subsystems`, `components`, `expected_version` | Workflow policy (defaults with version 1 when never saved; changes audited) |
+| `GET`, `POST /v1/projects/{projectId}/tasks` | List: `status` (comma list), `type`, `priority`, `assigned_agent_id`, `assigned_agent_group`, `assigned_developer`, `subsystem`, `component`, `milestone_id`, `repository`, `label`, `requirement_id`, `parent_task_id`, `blocked=true`, `include_archived=true`, `q`, `sort` (`priority`, `updated_at`, `created_at`, `due_date`, `number`, `status`; `-` prefix descending; default `-updated_at`), `limit`, `cursor`. Create: task fields, `title` required, `status` one of backlog/planning/ready_for_development | Tasks / `201` task |
+| `POST /v1/projects/{projectId}/tasks/bulk` | `task_ids` (≤ 100), `action` (`transition` + `to`/`reason`/`override`; `assign` + assignment fields; `set_priority`; `set_milestone`; `add_labels`/`remove_labels` + `labels`; `archive` + `reason`) | `{results: [{task_id, ok, error?}], succeeded, failed}` |
+| `GET`, `PATCH /v1/projects/{projectId}/tasks/{taskId}` | Task fields and link lists (`pull_requests`, `commits`, `issues`, `requirement_ids`, `defect_ids`, `test_case_ids`, `test_plan_ids`), `expected_version` | Task detail (`subtasks`, `dependencies`, `blocked_by`, `allowed_transitions`, `requirements`, `milestone`) |
+| `POST /v1/projects/{projectId}/tasks/{taskId}/transition` | `to` (required), `reason`, `override`, `expected_version` | Task detail. Errors: `409 invalid_transition`, `403 user_action_required`, `409 dependencies_incomplete`, `409 acceptance_criteria_required`, `409 acceptance_criteria_unmet` |
+| `POST /v1/projects/{projectId}/tasks/{taskId}/duplicate` | — | `201` new task |
+| `GET /v1/projects/{projectId}/tasks/{taskId}/history` | `limit`, `cursor` | History entries, newest first |
+| `GET`, `POST /v1/projects/{projectId}/tasks/{taskId}/comments` | Create: `body` (≤ 10,000), `attachments` | Comments oldest first / `201` comment |
+| `GET /v1/tasks` | `assigned_agent_id`, `assigned_developer`, `status`, `project_id`, `limit`, `cursor` | Tasks across the account (bounded) |
+| `GET`, `POST /v1/projects/{projectId}/tasks/{taskId}/dependencies` | Create: `task_id` (prerequisite), `project_id` (same account), `type` (`prerequisite` default, `blocks`, `related`) | `{prerequisites, dependents}` / `201` edge. Errors: `409 dependency_cycle` (details carry the path), `dependency_exists`, `dependency_limit_reached`, `dependency_graph_too_large` |
+| `DELETE /v1/projects/{projectId}/tasks/{taskId}/dependencies/{prerequisiteTaskId}` | — | `{deleted: true}` |
+| `GET /v1/projects/{projectId}/dependency-graph` | — | `{nodes, edges: [{from, to, type, satisfied}], truncated}`; `from` is the prerequisite |
+| `GET`, `POST /v1/projects/{projectId}/task-views` | Create: `name`, `filters`, `sort`, `layout` (`list`/`board`) | Views / `201` view (≤ 50 per project, `409 view_limit_reached`) |
+| `DELETE /v1/projects/{projectId}/task-views/{viewId}` | — | `{deleted: true}` |
+| `GET`, `POST /v1/projects/{projectId}/requirements` | List: `status`, `type`, `priority`, `q`, `limit`, `cursor`. Create: `title` (required), `description`, `business_justification`, `acceptance_criteria`, `type`, `priority`, `test_case_ids`, `defect_ids`, `repositories` | Requirements / `201` requirement (`REQ-<n>`, version 1) |
+| `GET`, `PATCH /v1/projects/{projectId}/requirements/{requirementId}` | Requirement fields, `expected_version` | Detail (tasks, test cases, defects, allowed transitions, history); content changes create a new version |
+| `POST /v1/projects/{projectId}/requirements/{requirementId}/transition` | `to`, `reason`, `expected_version` | Requirement. `verified` needs linked tasks verified/completed and passing linked test cases (`409 verification_incomplete`) |
+| `GET /v1/projects/{projectId}/requirements/{requirementId}/versions[/{version}]` | — | Version list / one immutable version |
+| `GET /v1/projects/{projectId}/requirements/{requirementId}/traceability` | — | `{requirement, tasks: [{task, pull_requests, automated, manual, verified}], test_cases, defects, verdict, explanation}` |
+| `GET /v1/projects/{projectId}/traceability` | `include_archived=true` | `{items, truncated}` (≤ 500 requirements) |
+| `GET`, `POST /v1/projects/{projectId}/milestones` | List: `status` (comma list), `q`, `limit`, `cursor`. Create: `name` (required), `description`, `target_date`, `status`, `requirement_ids`, `test_plan_ids`, `depends_on`, `completion_criteria`, `release_candidate_id` | Milestones with `progress` / `201` milestone (`MS-<n>`) |
+| `GET`, `PATCH /v1/projects/{projectId}/milestones/{milestoneId}` | Milestone fields, `expected_version` | Milestone with `progress` (`MilestoneProgress` with `explanation`), `tasks`, `requirements`, `dependencies` |
+| `GET /v1/projects/{projectId}/work/overview` | — | Task dashboard: status counts, `sync_failures`, `requirements` coverage, `milestones`, `links` |
+| `GET /v1/work/overview` | — | The same across the account (bounded; `projects_included`, `truncated`) |
+| `POST /v1/qa/projects/{projectId}/defects/{defectId}/corrective-task` | `priority`, `assigned_agent_id`, `assigned_developer`, `milestone_id`, `acceptance_criteria` (extra, ≤ 20) | `{task, created}`: `201` new, `200` existing; `409 corrective_task_in_progress` |
+| `GET /v1/projects/{projectId}/tasks/{taskId}/retest` | — | `{recommend, reasons, defects}` |
+| `POST /v1/projects/{projectId}/tasks/{taskId}/request-retest` | `note` | Recommendation + `moved`, `skipped` (`409 task_not_ready_for_retest`) |
+| `GET /v1/projects/{projectId}/tasks/{taskId}/github` | — | Linked and detected pull requests, commits, branches and issues with synchronized state |
+| `GET /v1/projects/{projectId}/tasks/{taskId}/github-issue-draft` | — | `{title, body, labels, repository, new_issue_url}` (nothing is written to GitHub) |
+
+Enumerations: task types `feature`, `bug`, `defect`, `enhancement`, `refactoring`, `technical_debt`, `documentation`,
+`infrastructure`, `security`, `testing`, `research`, `integration`, `release`, `maintenance`; priorities `critical`,
+`high`, `medium`, `low`, `backlog` (requirements: without `backlog`); task statuses and transitions:
+[task-manager.md](../work/task-manager.md#lifecycle); requirement types and statuses:
+[requirements.md](../work/requirements.md). Only a signed-in user can move a task to `verified`/`completed` or a
+requirement to `verified`.
+
+## Integrations (v0.4)
+
+Guides: [overview](../integrations/overview.md), [Trello](../integrations/trello.md),
+[GitHub Issues](../integrations/github-issues.md), [synchronization policies](../integrations/synchronization-policies.md).
+Shapes: `frontend/src/types/integrations.ts`. Responses never contain a credential. Connection, binding and conflict
+ids of another account are `404`.
+
+| Method & path | Query / body | Response `data` |
+| --- | --- | --- |
+| `GET /v1/integrations` | — | `{items}` connections |
+| `POST /v1/integrations/trello` | `name`, `api_key`, `token`, `app_secret` (optional; needed for webhooks) | `201` connection (`write_enabled: false`). `400 invalid_credentials`, `502 provider_error`, `503 provider_rate_limited`, `409 limit_reached` |
+| `GET`, `PATCH /v1/integrations/{connectionId}` | `name`, `write_enabled`, `write_permissions` (subset of discovered `create_item`, `update_item`, `move_item`, `comment`), `auto_sync`, `expected_version` | Connection (changes audited) |
+| `POST /v1/integrations/{connectionId}/credentials` | `token` (required), `api_key`, `app_secret` | Connection (verified first; `409 account_mismatch` for another Trello member) |
+| `POST /v1/integrations/{connectionId}/disconnect` | — | Connection `disconnected` (webhooks removed, writes off, secret scheduled for deletion; tasks kept) |
+| `GET /v1/integrations/{connectionId}/containers` | — | `{items: [{external_id, name, url, closed, bound_project_id}]}` boards |
+| `GET /v1/integrations/{connectionId}/containers/{containerId}` | — | Board with `lists`, `labels`, `members`, `custom_fields`, `bound_project_id` |
+| `GET`, `POST /v1/integrations/{connectionId}/bindings` | Create: `container_id`, `project_id` (required), mapping fields as in PATCH | Bindings / `201` binding (initial import queued; `409 already_bound`) |
+| `GET`, `PATCH`, `DELETE /v1/integrations/{connectionId}/bindings/{bindingId}` | `list_status_map`, `label_priority_map`, `label_type_map`, `field_ownership`, `status_sync_policy`, `allowed_move_lists`, `completion_lists`, `import_comments`, `import_members`, `expected_version` | Binding / `{deleted: true}` (never deletes external data) |
+| `POST /v1/integrations/{connectionId}/bindings/{bindingId}/sync` | — | `202` queued sync run |
+| `GET /v1/integrations/{connectionId}/sync-runs` | `binding_id`, `limit`, `cursor` | Runs, newest first (90 days) |
+| `GET /v1/integrations/conflicts` | `project_id`, `status` (`open`/`resolved`), `limit`, `cursor` | Conflicts |
+| `POST /v1/integrations/conflicts/{conflictId}/resolve` | `resolution` (`keep_midnight_labs`, `keep_external`, `dismiss`), `expected_version` | Conflict (audited; `409 conflict_resolved`) |
+| `POST /v1/projects/{projectId}/tasks/{taskId}/external-actions` | `connection_id`, `action` (`create_card` + `binding_id`, `list_id?`; `update_card`; `move_card` + `list_id`; `comment` + `body`; `link_pull_request` + `repository`, `number`; `qa_comment` + `execution_id` or `note`) | `{action, external_id, url, status: "done"}`; `403 external_write_disabled` unless enabled, granted and discovered |
+| `POST /v1/qa/projects/{projectId}/defects/{defectId}/external-actions` | Same as for tasks | Same |
+| `GET /v1/projects/{projectId}/github-issues` | `repo_id`, `state` (`open` default, `closed`, `all`), `linked`, `q`, `limit`, `cursor` | Synchronized issues with `linked_task` |
+| `POST /v1/projects/{projectId}/tasks/import/github-issues` | `repo_id`, `numbers` (1–50) | `{created, existing, skipped}` (deduplicated per project) |
+
+### Trello webhook receiver
+
+`HEAD` and `POST /v1/integrations/trello/webhooks/{connectionId}` are **public** (no Cognito token) and served by their
+own Lambda.
+
+* `HEAD` → `200` for a known connection (Trello's check when a webhook is created), `404` for an unknown or malformed
+  id, `410` for a disconnected connection (Trello then deletes the webhook).
+* `POST` must carry `X-Trello-Webhook: base64(HMAC-SHA1(application secret, raw body + callback URL))`, verified with
+  the connection's own secret and the exact registered callback URL, in constant time, before the body is parsed.
+  Missing or invalid → `401` (no detail). Body > 1 MiB → `413`.
+* A valid delivery answers `200 {"success": true, "status": "accepted"}` (queued, identifiers only) or `"ignored"`
+  (inactive connection or unsupported payload). Payloads and headers are never stored or logged.
+
 ## Pagination
 
 Responses include `next_cursor` (null at the end). Pass it back unchanged as `cursor`. Cursors are opaque and only

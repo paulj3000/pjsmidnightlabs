@@ -151,6 +151,74 @@ QA settings changes, case imports, plan updates/archiving, run aborts, execution
 evidence rejection/deletion, release candidate changes and release decisions are written to the audit log; case
 versions, execution corrections, defect history, assessments and approvals are immutable records.
 
+## v0.4: Task Manager, requirements and integrations
+
+Details: [docs/work/security.md](../work/security.md), [integrations overview](../integrations/overview.md),
+[Trello](../integrations/trello.md).
+
+### Tenant isolation
+* Work data lives in `ACCT#<account_id>#WORK#<project_id>` and integration data in `ACCT#<account_id>#INTEG`, built
+  from the authenticated account and validated project ids; ids of other accounts and malformed ids answer `404`
+  on every new endpoint (covered by cross-account tests). Cross-project dependencies require both projects to belong
+  to the caller's account.
+* Queue messages carry an account id and connection id produced by the platform itself; the processor re-checks the
+  connection in that account's partition before doing anything.
+
+### Credential handling
+* Trello API keys, tokens and application secrets are accepted only in the connect and rotate requests, format-checked
+  without echoing values, verified with Trello, and stored in AWS Secrets Manager, one secret per connection
+  (`<prefix>/integrations/<account_id>/<connection_id>`, [ADR-0021](../architecture/adr/0021-integration-credentials-secrets-manager.md)).
+* They are never written to DynamoDB, SQS, S3, activity, audit or logs, and never returned to the frontend (connection
+  responses list capabilities and the external username only). The Trello adapter sends them in the
+  `Authorization: OAuth …` header (never in URLs), never logs URLs, headers or bodies, and redacts itself in `repr`.
+* Rotation verifies the new credentials first and requires the same Trello member. Disconnect schedules the secret
+  for deletion (7-day recovery window); a failed connect deletes it immediately. A provider `401` marks the connection
+  `revoked` and stops synchronization.
+
+### Webhook authentication
+* `HEAD|POST /v1/integrations/trello/webhooks/{connectionId}` is public (own Lambda, no Cognito). The connection id is
+  an unguessable ULID mapped to one account through a global lookup item.
+* Every `POST` must carry `X-Trello-Webhook = base64(HMAC-SHA1(app_secret, raw body + callback URL))`, computed with
+  the connection's own secret and its registered callback URL and compared in constant time before the body is
+  parsed. Missing/invalid signatures answer `401` without detail and are logged (connection id only).
+* Bodies are limited to 1 MiB; valid deliveries are reduced to identifiers and queued; the item is re-read from Trello
+  (payload content is never trusted, stored or logged); event ids are deduplicated (7 days). Disconnected
+  connections answer `410` so Trello deletes the webhook.
+
+### Write gating
+* External writes are disabled by default. A write needs the connection's `write_enabled`, the action's capability in
+  the user-granted `write_permissions` and the provider-discovered capability; otherwise `403 external_write_disabled`.
+  Enabling writes and granting permissions are audited.
+* There is no delete, archive or close action for external items. Moving a card into a completion list also needs a
+  user-verified task and the `export_verified_only` policy. GitHub remains read-only: no new GitHub App permission.
+* Only an authenticated user can move a task to `verified`/`completed` or a requirement to `verified`; agents, GitHub
+  events and synchronization are refused. Dependency overrides need a policy, a reason and are audited.
+
+### Untrusted external content
+* Card names, descriptions, comments, labels, member names, custom fields and GitHub issue titles are untrusted data:
+  sanitized and length-limited on import, stored and rendered as plain text (no HTML, no Markdown execution, no
+  `dangerouslySetInnerHTML`), links only for provider `https://` URLs.
+* Instructions found in task text or imported content are never executed and never change permissions, statuses or
+  settings.
+* Field ownership with conflicts (no last-write-wins) means an external tool cannot silently overwrite fields owned by
+  Midnight Labs ([ADR-0022](../architecture/adr/0022-field-ownership-no-last-write-wins.md)).
+
+### IAM additions
+| Function | Grants |
+| --- | --- |
+| `dashboard` | Secrets Manager create/put/get/delete on `<prefix>/integrations/*` only; `sqs:SendMessage` to the integration queue |
+| `integration-webhook` | Platform `GetItem`; Secrets Manager `GetSecretValue` on `<prefix>/integrations/*`; `sqs:SendMessage` to the integration queue |
+| `integration-processor` | Platform read/write (no `Scan`); Secrets Manager `GetSecretValue` on `<prefix>/integrations/*`; consume the integration queue, send to its DLQ |
+| `integration-reconcile` | Platform `Query` on `gsi1`; `sqs:SendMessage` to the integration queue |
+
+The infrastructure definition in `amplify/pml/resources.ts` is authoritative; the table describes the intended least
+privilege.
+
+### Audit
+Workflow policy changes, dependency overrides, integration connect, credential rotation, write and auto-sync changes,
+binding create/update/delete, external writes, conflict resolutions and disconnects are written to the audit log; task
+and requirement history, requirement versions and comments are immutable records.
+
 ## Known limitations / recommendations
 * Configure SES for Cognito; consider MFA (TOTP) and advanced security features for production.
 * Consider AWS WAF on the API (IP rate rules) if abuse appears.

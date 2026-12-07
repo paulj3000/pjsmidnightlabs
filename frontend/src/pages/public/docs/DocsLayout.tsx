@@ -1,5 +1,6 @@
 import { NavLink, Outlet } from 'react-router';
 import { QA_DOCS } from './qaDocs';
+import { INTEGRATION_DOCS, TASK_DOCS } from './workDocs';
 
 interface DocLink {
   to: string;
@@ -19,6 +20,18 @@ const DOC_GROUPS: { heading: string; pages: DocLink[] }[] = [
   {
     heading: 'Quality Assurance',
     pages: QA_DOCS.map((d) => ({ to: `/docs/${d.path}`, label: d.label, end: d.path === 'qa' })),
+  },
+  {
+    heading: 'Tasks and requirements',
+    pages: TASK_DOCS.map((d) => ({ to: `/docs/${d.path}`, label: d.label, end: d.path === 'tasks' })),
+  },
+  {
+    heading: 'Integrations',
+    pages: INTEGRATION_DOCS.map((d) => ({
+      to: `/docs/${d.path}`,
+      label: d.label,
+      end: d.path === 'integrations',
+    })),
   },
 ];
 

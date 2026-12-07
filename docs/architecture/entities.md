@@ -313,3 +313,43 @@ In `pml-accounts`: `RATE#qa#<key_id>#<minute>` (QA report rate limit) and `IDEMP
 Notifications are not stored: they are computed from the correlation warnings on request (see *Warning* above); only
 dismissals are kept.
 
+
+## v0.4 entities (Task Manager, requirements, milestones, integrations)
+
+Source of truth: `backend/work/keys.py` and `backend/integrations/keys.py` (key layout), `backend/work/*.py` and
+`backend/integrations/*.py` (rules, in each module's docstring), `frontend/src/types/work.ts` and
+`frontend/src/types/integrations.ts` (exact JSON shapes), [docs/work/api-contract.md](../work/api-contract.md). User
+guides: [../work/task-manager.md](../work/task-manager.md), [../integrations/overview.md](../integrations/overview.md).
+Decisions: [ADR-0019](adr/0019-task-manager-single-table.md) to [ADR-0023](adr/0023-dependency-engine.md).
+
+Work items of a project share the partition `ACCT#<account_id>#WORK#<project_id>`; integration items of an account
+share `ACCT#<account_id>#INTEG`. All items carry `account_id`. Ids are prefixed ULIDs.
+
+| Entity | Partition / sk | Id prefix | Notes |
+| --- | --- | --- | --- |
+| TaskWorkflow (settings) | WORK / `SETTINGS` | — | Policy: completion rule, dependency overrides, disabled transitions, QA criteria rule, WIP limits, subsystem/component catalog; `version` |
+| Counters | WORK / `SEQ#task`, `SEQ#req`, `SEQ#ms` | — | `TASK-<n>`, `REQ-<n>`, `MS-<n>` |
+| Task | WORK / `TASK#<task_id>` | `tsk_` | Fields in [task-manager.md](../work/task-manager.md#task-fields); embedded TaskAssignment (developer, agent, agent group), acceptance criteria with evidence, link lists, `external_refs` (TaskExternalReference); `gsi1` entry while an agent is assigned |
+| TaskHistory | WORK / `TASKHIST#<task_id>#<ulid>` | — | Immutable: `create`, `update` (`changes`), `transition` (`from`, `to`, `reason`, `override`, `actor`, `actor_type`), `link` |
+| TaskComment | WORK / `TASKCMT#<task_id>#<ulid>` | `tcm_` | Immutable plain text; imported comments carry `external {provider, id}` |
+| TaskDependency | WORK / `DEP#<task_id>#<prereq_task_id>` | — | `type` (`prerequisite`, `blocks`, `related`), `prerequisite_project_id` |
+| Reverse dependency | WORK (prerequisite's project) / `RDEP#<prereq_task_id>#<task_id>` | — | `dependent_project_id`; written with `DEP` in one transaction |
+| Corrective-task claim | WORK / `CORR#<defect_id>` | — | Conditional claim: one corrective task per defect (`state`, `claim_id`, `task_id`) |
+| Requirement | WORK / `REQ#<requirement_id>` | `req_` | Head; `version` = content version, `revision` = concurrency counter |
+| RequirementVersion | WORK / `REQV#<requirement_id>#<version:06d>` | — | Immutable snapshot of title, description, business justification, acceptance criteria, type, priority |
+| Requirement history | WORK / `REQHIST#<requirement_id>#<ulid>` | — | Immutable create / update / transition entries |
+| Milestone | WORK / `MS#<milestone_id>` | `ms_` | Requirements, test plans, `depends_on`, completion criteria, `release_candidate_id`; progress is computed, not stored |
+| Saved view | WORK / `VIEW#<view_id>` | `tvw_` | Filters, sort, layout; ≤ 50 per project |
+| ExternalIntegration (connection) | INTEG / `CONN#<connection_id>` | `int_` | Provider, status, external account, capabilities, `write_enabled`, `write_permissions`, `auto_sync`, `callback_url`; **no credentials** |
+| Binding | INTEG / `BIND#<connection_id>#<binding_id>` | `bnd_` | Board → project, list/label maps, field ownership, status policy, allowed/completion lists, `webhook_id` |
+| ExternalResource + SynchronizationState | INTEG / `XRES#<connection_id>#<kind>#<external_id>` | — | `task_id`, `base` (field hashes), `external_marker`, `sync_version`, `provenance`, open conflicts, imported comment ids, custom fields |
+| Task → external lookup | INTEG / `XTASK#<project_id>#<task_id>#<connection_id>#<external_id>` | — | Reverse lookup for external actions |
+| SynchronizationConflict | INTEG / `CONFLICT#<conflict_id>` | `cfl_` | Field, both values, status, resolution, resolver |
+| Sync run | INTEG / `SYNC#<sync_id>` | `syn_` | Type, status, counts, ≤ 20 errors; TTL 90 days |
+| Webhook dedupe | INTEG / `WHEVT#<connection_id>#<event_id>` | — | TTL 7 days |
+| Connection lookup | `INTEGCONN#<connection_id>` / `LOOKUP` | — | Connection → account, provider, status, callback URL (public webhook only); `gsi1pk = INTEG#ACTIVE` while auto-sync is on |
+| GitHub issue import claim | INTEG / `XRES#github_issues#issue#<project_id>:<repo_id>:<number>` | — | Dedupe of issue imports per project |
+
+Outside DynamoDB: Trello credentials in Secrets Manager, `<prefix>/integrations/<account_id>/<connection_id>`
+([ADR-0021](adr/0021-integration-credentials-secrets-manager.md)). The QA `Defect` gains the additive attribute
+`corrective_task_id`.

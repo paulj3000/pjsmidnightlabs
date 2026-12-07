@@ -2,6 +2,73 @@
 
 All notable changes to this project are documented here. Versions follow the product release names.
 
+## v0.4.0 — Task Management, Requirements and Integrations
+
+### Added
+- **Task Manager**: native per-project tasks (`TASK-n`) with type, priority, severity, subsystem, component,
+  developer/agent/agent-group assignment, acceptance criteria with evidence, links to requirements, pull requests,
+  commits, issues, defects, test cases and test plans, subtasks, labels, estimates, measured duration, milestone, due
+  date, external references and metadata; edits with optimistic concurrency, immutable history and comments,
+  duplicate, archive/restore, bulk operations (≤ 100 tasks), search/sort/filter, saved views and an account-wide task
+  list.
+- **Workflow**: the 15-status lifecycle (backlog … completed, cancelled, archived) with enforced transitions and a
+  per-project policy that can only remove edges, relax completion, require acceptance criteria for QA, allow audited
+  dependency overrides and set WIP limits. Only a signed-in user can verify or complete a task, and verification needs
+  evidence for every acceptance criterion; agent reports, pull requests, merges and green workflows never verify.
+- **Kanban board and views**: accessible drag and drop with a keyboard "Move to" alternative, live announcements,
+  conflict-safe moves, WIP limits, presets (backlog, assigned, agent assignments, blocked, ready for QA, completed),
+  responsive layouts, and a task dashboard with links to filtered views.
+- **Requirements Manager**: `REQ-n` requirements (8 types, 10 statuses) with immutable versions, history, links to
+  tasks, test cases, defects and repositories, a strict verification rule (verified tasks and passing linked tests;
+  code alone never verifies) and traceability per requirement and as a project matrix with verdicts and explanations.
+- **Milestones**: `MS-n` milestones with requirements, test plans, dependencies, completion criteria and an optional QA
+  release candidate; explainable progress (null instead of invented percentages) and release readiness from the v0.3
+  QA subsystem.
+- **Dependency engine**: prerequisite, blocks and related edges, parent/child (5 levels), cross-project edges inside
+  an account, bounded cycle detection, gating of development statuses, audited overrides and a dependency view.
+- **Defect-to-task**: one corrective task per defect (conditional claim), built from the defect's reproduction data,
+  failed test and evidence; retest recommendations from merged pull requests and automated results; explicit
+  retest requests that move defects to ready for retest. Defects are never closed automatically.
+- **GitHub association**: linked and detected (task key in branch, title or commit message) pull requests, commits,
+  branches and issues from the synchronized GitHub store; copyable GitHub issue drafts.
+- **Universal Integration Engine**: provider adapters behind one interface (connection, authentication, rotation,
+  capability discovery, container discovery, initial/incremental/webhook/manual/scheduled synchronization, mapping,
+  conflicts, retries, status, disconnect), explicit field ownership with user-resolved conflicts (no last-write-wins),
+  loop prevention, duplicate and out-of-order event handling, sync runs and failure reporting.
+- **Trello integration**: connect with API key, token and application secret (verified, stored in AWS Secrets Manager,
+  never returned), board discovery and binding to projects, import of lists, cards, labels, comments, members and
+  supported custom fields, list→status and label→priority/type mapping, signed webhooks (HEAD verification,
+  HMAC-SHA1), rate-limit backoff, revocation handling and disconnect. Write capabilities (create/update/move card,
+  progress, pull request and QA comments) are disabled by default and need explicit, audited, per-capability
+  permission; nothing is ever deleted or archived.
+- **GitHub Issues integration**: list synchronized issues with link state and import them as tasks (deduplicated),
+  using the existing read-only GitHub App with no new permission.
+- **API**: 40 Task Manager routes and 21 integration routes (Cognito) plus the public Trello webhook receiver
+  (`HEAD|POST /v1/integrations/trello/webhooks/{connectionId}`); OpenAPI and REST reference updated.
+- **Documentation**: Task Manager, Kanban, requirements, milestones, dependencies, defect-to-task, security,
+  troubleshooting, costs and owner QA guides (`docs/work/`), integration guides (`docs/integrations/`), all on the
+  public docs site under `/docs/tasks` and `/docs/integrations`; ADRs 0019–0023; v0.4 sections in entities, database
+  and security docs; importable owner QA test plans QA-V04-01 … QA-V04-05 (`docs/work/owner-qa-plans.json`, imported
+  manually, never seeded).
+
+### Changed
+- The main navigation adds **Requirements**, **Tasks** and **Integrations**.
+- QA defects gain an additive `corrective_task_id`; defect pages link to their corrective task.
+- The docs home lists the task and integration guides; the docs navigation has two new groups.
+
+### Compatibility
+- Additive only: v0.1–v0.3 reports, API keys, dashboard and QA endpoints and data are unchanged. Work and integration
+  data are new items in the existing `pml-platform` table (no new table, key schema or index); `gsi1` gains two sparse
+  uses. Integrations add a queue with DLQ, Lambdas and per-connection secrets that stay idle until a Trello connection
+  is created.
+
+### Not verified
+- **Real Trello account not verified**: the Trello adapter was built against the official Trello REST documentation
+  and tested against an offline fake Trello; connecting a real account, real webhook delivery and real rate limits
+  must be checked with `docs/work/owner-qa-checklist.md` (section 6) and plan QA-V04-03.
+- **Amplify deployment not verified**: no live AWS deployment of v0.4 (integration queue, webhook Lambda, Secrets
+  Manager permissions, scheduled reconciliation) was exercised by this change.
+
 ## v0.3.0 — QA Manager
 
 ### Added

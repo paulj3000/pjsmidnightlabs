@@ -121,6 +121,42 @@ items, filtered and sorted in the Lambda, offset cursors); point reads for singl
 versions, defect creation and execution corrections; `Query gsi1 gsi1pk = ACCT#a#QAAGENT#agent` for an agent's QA
 work; `Query pk = ACCT#a#WS` to publish live-update hints.
 
+## pml-platform (v0.4): Task Manager and integrations
+
+Work data of one project lives in one partition built from the authenticated account and a validated project id
+([ADR-0019](adr/0019-task-manager-single-table.md)); integration data of an account in one account partition
+([ADR-0020](adr/0020-universal-integration-engine.md)). Layouts in `backend/work/keys.py` and
+`backend/integrations/keys.py`; entity details in
+[entities.md](entities.md#v04-entities-task-manager-requirements-milestones-integrations).
+
+| `pk` | `sk` | Entity | Expiry (`expires_at`) |
+| --- | --- | --- | --- |
+| `ACCT#<a>#WORK#<p>` | `SETTINGS` | Workflow policy | none |
+| `ACCT#<a>#WORK#<p>` | `SEQ#task` / `SEQ#req` / `SEQ#ms` | Number counters | none |
+| `ACCT#<a>#WORK#<p>` | `TASK#<task_id>` / `TASKHIST#<task_id>#<ulid>` / `TASKCMT#<task_id>#<ulid>` | Task / immutable history / immutable comment | none |
+| `ACCT#<a>#WORK#<p>` | `DEP#<task_id>#<prereq_id>` / `RDEP#<prereq_id>#<task_id>` | Dependency edge / reverse edge (prerequisite's project) | none |
+| `ACCT#<a>#WORK#<p>` | `CORR#<defect_id>` | Corrective-task claim | none |
+| `ACCT#<a>#WORK#<p>` | `REQ#<id>` / `REQV#<id>#<v:06d>` / `REQHIST#<id>#<ulid>` | Requirement / immutable version / history | none |
+| `ACCT#<a>#WORK#<p>` | `MS#<milestone_id>` / `VIEW#<view_id>` | Milestone / saved view | none |
+| `ACCT#<a>#INTEG` | `CONN#<connection_id>` / `BIND#<connection_id>#<binding_id>` | Connection (no credentials) / binding | none |
+| `ACCT#<a>#INTEG` | `XRES#<connection_id>#<kind>#<external_id>` / `XTASK#<p>#<task>#<conn>#<ext>` | External resource with sync state / task lookup | none |
+| `ACCT#<a>#INTEG` | `CONFLICT#<conflict_id>` | Synchronization conflict | none |
+| `ACCT#<a>#INTEG` | `SYNC#<sync_id>` | Sync run | 90 days |
+| `ACCT#<a>#INTEG` | `WHEVT#<connection_id>#<event_id>` | Webhook event dedupe | 7 days |
+| `INTEGCONN#<connection_id>` | `LOOKUP` | Connection → account (public webhook) | none |
+
+`gsi1` gains two more sparse uses: tasks assigned to an agent (`gsi1pk = ACCT#<a>#TASKAGENT#<agent_id>`,
+`gsi1sk = TASK#<project_id>#<task_id>`) and connections with auto-sync on (`gsi1pk = INTEG#ACTIVE`,
+`gsi1sk = <connection_id>`, read by the scheduled reconciler in bounded pages). QA defects gain the additive attribute
+`corrective_task_id`. No table, key schema or index changes; credentials are in Secrets Manager, never in the table.
+
+Access patterns: one `Query pk = ACCT#a#WORK#p AND begins_with(sk, <prefix>)` per entity type (bounded to 5,000 items,
+filtered and sorted in the Lambda, offset cursors); point reads for single entities; transactions for requirement
+versions, dependency edges (both directions) and corrective-task claims; conditional puts for counters, claims and
+webhook dedupe; `Query gsi1 gsi1pk = ACCT#a#TASKAGENT#agent` for an agent's tasks; `Query pk = ACCT#a#INTEG AND
+begins_with(sk, CONN#|BIND#<c>#|SYNC#|CONFLICT#)` for integrations; `GetItem INTEGCONN#<id>/LOOKUP` for a webhook;
+`Query gsi1 gsi1pk = INTEG#ACTIVE` for reconciliation.
+
 ## Access patterns
 
 | Pattern | Operation |
