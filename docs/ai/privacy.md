@@ -106,7 +106,7 @@ expired items are already hidden by the code.
 | Usage records and budget counters | Provider, model, tokens, estimated cost, simulated flag — no content | **400** days |
 | Command Center conversations | Questions, replies and run links | **90** days after the last message, or until deleted |
 | Knowledge documents | Redacted document text, source metadata | Until deleted, or `retention_days` per document (1–3650) |
-| Recommendations | Title, summary, action, targets, evidence references, history | **Open item:** the code sets a 180-day `ttl_epoch` on terminal recommendations, but the table's TTL attribute is `expires_at`, so recommendations are currently **not** deleted automatically. There is no delete endpoint for recommendations in v0.6. |
+| Recommendations | Title, summary, action, targets, evidence references, history | 180 days after a terminal transition, or 180 days after the recommendation's own expiry if it is never decided (DynamoDB TTL attribute `expires_at`, fixed before the v0.6 merge; a legacy open recommendation stored before that fix gains the TTL on its next transition). No delete endpoint ([recommendations](recommendations.md)). |
 | Report schedule claims and history | Period, report type, status | 60 days |
 | Code reviews (v0.7, `ACCT#<account_id>#AIREVIEW`) | Review records, the **redacted snapshot** of the reviewed files (`SNAP#…`), findings with server-extracted code evidence, status history | **180** days after the last change (`expires_at`, `RETENTION_DAYS` in `backend/ai_features/_review/store.py`); idempotency records 1 day |
 | AI release readiness analyses (v0.7) | Link from the release candidate to its AI runs | 180 days |
@@ -142,7 +142,7 @@ Tests: `backend/tests/test_ai_engine_context.py`, `backend/tests/test_ai_recomme
 | Conversation | `DELETE /v1/ai/conversations/{conversationId}` (or ✕ in the Command Center) — conversation and messages; audited |
 | Knowledge document | `DELETE /v1/ai/projects/{projectId}/knowledge/{docId}`; audited |
 | Run records and bodies | No delete endpoint; they expire by retention. Lower `prompt_retention_days` / `run_retention_days` to shorten it for new runs. |
-| Recommendations | No delete endpoint and no effective TTL in v0.6 (see above). |
+| Recommendations | No delete endpoint; expired by TTL (see above). |
 | Code reviews, snapshots and findings (v0.7) | No delete endpoint; they expire after 180 days. Dismissing a finding does not delete it. |
 | Usage records | No delete endpoint; 400-day TTL. |
 | Data already sent to a provider | Governed by the provider's retention (table above); the platform cannot delete it. |
@@ -173,15 +173,16 @@ following are **not** in place:
   relies on the provider's default API terms and the owner's acknowledgement.
 * No per-customer region or residency choice beyond the Bedrock `us.` default.
 * No PII detection or classification; redaction is pattern-based for secrets and e-mail addresses only.
-* No self-service export of AI data, and no delete endpoint for runs, recommendations or usage records; terminal
-  recommendations are currently not expired by TTL (open item above).
+* No self-service export of AI data, and no delete endpoint for runs, recommendations or usage records (they expire by TTL).
 * Conversation and usage retention are fixed, not configurable per customer.
 * No per-project AI opt-out and no per-data-class sharing policy (v0.7 visual QA is the only per-project opt-in).
 * v0.7 code reviews keep redacted source snapshots for 180 days with no delete endpoint; secret redaction is
   pattern-based, so do not review code that contains unusual secret formats or personal data.
 * Provider adapters other than Bedrock and OpenAI are not verified against the real services, and no real provider
   has been exercised from this repository yet ([pilot](pilot.md)).
-* No independent security or privacy review of the AI features has been performed.
+* No external security or privacy audit has been performed. Before the v0.7 merge an independent, read-only internal
+  code review of the v0.7 QA and code review features found no high-severity issue; its two medium and four low
+  findings were fixed with regression tests (see the v0.7 CHANGELOG). The v0.6 features had no separate review.
 
 Related: [security model](security.md), [providers](providers.md), [credentials](credentials.md),
 [context and knowledge](context-and-knowledge.md), [ADR-0037](../architecture/adr/0037-ai-engine-architecture-and-safety-model.md).

@@ -1,11 +1,21 @@
-import { expect, test } from '@playwright/test';
-import { createApiKey, registerAndSignIn, report, uniqueEmail } from './helpers';
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { createApiKey, disconnectDemoInstallation, registerAndSignIn, report, uniqueEmail } from './helpers';
 
 // v0.2 end to end: projects, the GitHub App connect flow against the offline fake GitHub served by
 // scripts/local_api.py, repository tracking and sync, agent git context, correlation and activity.
 // No real GitHub or AWS is contacted.
 test('project, GitHub connection, agent correlation and activity', async ({ page, request }) => {
-  await registerAndSignIn(page, uniqueEmail('v02'));
+  const email = uniqueEmail('v02');
+  await registerAndSignIn(page, email);
+  try {
+    await runV02(page, request);
+  } finally {
+    // Release the shared demo installation so a CI retry (or a later spec) can connect it again.
+    await disconnectDemoInstallation(request, email);
+  }
+});
+
+async function runV02(page: Page, request: APIRequestContext) {
   const nav = page.getByRole('navigation', { name: 'Dashboard' });
   for (const name of ['Dashboard', 'Projects', 'Agents', 'GitHub', 'Activity', 'Settings']) {
     await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
@@ -89,4 +99,4 @@ test('project, GitHub connection, agent correlation and activity', async ({ page
   await page.getByLabel('Search activity').fill('Web-Agent-1');
   await expect(items.first()).toContainText('Web-Agent-1');
   await expect(page).toHaveURL(/q=Web-Agent-1/);
-});
+}

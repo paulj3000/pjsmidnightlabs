@@ -1,5 +1,11 @@
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { API, createProject, dashboardApi, registerAndSignIn, uniqueEmail } from './helpers';
+import { expect, test, type Page } from '@playwright/test';
+import {
+  createProject,
+  dashboardApi,
+  disconnectDemoInstallation,
+  registerAndSignIn,
+  uniqueEmail,
+} from './helpers';
 
 // v0.7 AI QA Manager and AI Code Review end to end, through the real UI against scripts/local_api.py started with
 // --ai (platform AI flag on; SIMULATED provider only, runs inline, nothing leaves the machine). Every AI result must
@@ -9,7 +15,6 @@ test.describe.configure({ mode: 'serial' });
 
 const HEAD_SHA = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
 const REPOSITORY = 'demo-org/web';
-const DEMO_INSTALLATION = 1001; // scripts/local_api.py
 const DIFF = [
   'diff --git a/app/login.py b/app/login.py',
   '--- a/app/login.py',
@@ -103,15 +108,6 @@ async function linkDemoRepository(page: Page, projectId: string) {
   await page.goto(`/projects/${projectId}/settings`);
   await page.getByRole('button', { name: `Link ${REPOSITORY}` }).click();
   await expect(page.getByRole('button', { name: `Unlink ${REPOSITORY}` })).toBeVisible();
-}
-
-/** Releases the shared demo installation so later specs (v02.spec.ts) can connect it to their own account. */
-async function disconnectDemoInstallation(request: APIRequestContext, email: string) {
-  const token = `dev:mock-${email.toLowerCase().replace(/[^a-z0-9]/g, '-')}:${email}`;
-  await request.fetch(`${API}/v1/github/installations/${DEMO_INSTALLATION}`, {
-    method: 'DELETE',
-    headers: { Authorization: `Bearer ${token}` },
-  });
 }
 
 test('AI Code Review: a supplied diff is reviewed at its exact SHA, Simulated and advisory, never approved or posted', async ({

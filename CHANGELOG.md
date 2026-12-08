@@ -146,8 +146,7 @@ All notable changes to this project are documented here. Versions follow the pro
 
 ### Known limitations
 - No real provider, AWS deployment or real OpenCode run verified (see the verification level above).
-- Terminal recommendations are not expired by DynamoDB TTL yet (the code sets `ttl_epoch`, the table's TTL attribute is
-  `expires_at`); there is no delete endpoint for runs or recommendations ([privacy](docs/ai/privacy.md)).
+- There is no delete endpoint for runs or recommendations; both expire by DynamoDB TTL ([privacy](docs/ai/privacy.md)).
 - Some account defaults are enforced in code without a test that reads the untouched default
   ([list](docs/ai/production-defaults.md#defaults-without-a-test-open-items)).
 - Provider failure-rate and spend alarms are not emitted yet; spend is enforced by budgets.

@@ -187,8 +187,8 @@ Full list, counts and diagrams: [infrastructure inventory](../architecture/infra
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `PML_AI_ENABLED` | `false` | Enables the AI worker's SQS event source. Off: nothing polls the AI queue. **Even when `true`, v0.5.2 makes no paid AI call**: no provider is integrated, and the worker refuses every request. Leave it off. |
-| `PML_AI_BEDROCK_ENABLED` | `false` | Grants the AI worker `bedrock:InvokeModel` / `InvokeModelWithResponseStream` on foundation models and inference profiles in the deployment region. No code uses it in v0.5.2. Leave it off. |
+| `PML_AI_ENABLED` | `false` | Platform AI flag: enables the AI worker's SQS event source and lets accounts turn AI on. Off: nothing polls the AI queue and every account's AI is off. When `true`, accounts still need to enable AI themselves, and **paid providers make calls only after an owner stores credentials and sets a budget** ([AI production defaults](../ai/production-defaults.md), [pilot](../ai/pilot.md)). |
+| `PML_AI_BEDROCK_ENABLED` | `false` | Grants the AI worker `bedrock:InvokeModel` / `InvokeModelWithResponseStream` on foundation models and inference profiles in the deployment region. Needed only for the Amazon Bedrock provider (v0.6); leave it off unless the owner runs the [AI pilot](../ai/pilot.md) on Bedrock. |
 | `PML_AI_API_THROTTLE_RATE_LIMIT` / `PML_AI_API_THROTTLE_BURST_LIMIT` | 10 / 20 | AI API stage throttling |
 | `PML_AI_WORKER_MAX_CONCURRENCY` | 2 | Maximum concurrent AI worker invocations (2–50) |
 

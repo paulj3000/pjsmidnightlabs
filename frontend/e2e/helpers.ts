@@ -81,3 +81,15 @@ export function dashboardApi(request: APIRequestContext, email: string) {
     patch: (path: string, data: unknown) => ok('PATCH', path, data),
   };
 }
+
+/** The fake GitHub App's demo installation (scripts/local_api.py); one account can hold it at a time. */
+export const DEMO_INSTALLATION = 1001;
+
+/** Releases the shared demo installation so a later spec, or a CI retry, can connect it to another account. */
+export async function disconnectDemoInstallation(request: APIRequestContext, email: string) {
+  const token = `dev:mock-${email.toLowerCase().replace(/[^a-z0-9]/g, '-')}:${email}`;
+  await request.fetch(`${API}/v1/github/installations/${DEMO_INSTALLATION}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
