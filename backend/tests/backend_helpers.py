@@ -170,3 +170,20 @@ def send_report(api_key: str, payload: dict[str, Any], headers: dict | None = No
 
     resp = ingestion.handler(report_event(payload, api_key, headers), None)
     return {**body(resp), "http_status": resp["statusCode"]}
+
+
+def serialize_moto(monkeypatch) -> None:
+    """moto is not thread-safe (its request parsing and its backends share state). Make each whole AWS request
+    atomic, as DynamoDB makes each request atomic, so threaded tests race only *between* requests."""
+    import threading
+
+    from moto.core.botocore_stubber import BotocoreStubber
+
+    lock = threading.RLock()
+    real_call = BotocoreStubber.__call__
+
+    def locked(self, *args, **kwargs):
+        with lock:
+            return real_call(self, *args, **kwargs)
+
+    monkeypatch.setattr(BotocoreStubber, "__call__", locked)
