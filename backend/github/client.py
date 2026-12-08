@@ -102,6 +102,12 @@ def _check(status: int, headers: dict[str, str], body: bytes) -> Any:
         raise Unavailable(status, "invalid JSON from GitHub") from exc
 
 
+def quote_path(path: str) -> str:
+    """A repository file path as URL path segments (``/`` kept, everything else percent-encoded), so that ``?``,
+    ``#`` or ``%`` in a path can never add a query (such as another ``ref``) or a fragment to an API URL."""
+    return urllib.parse.quote(path, safe="/")
+
+
 def request(
     method: str,
     path: str,

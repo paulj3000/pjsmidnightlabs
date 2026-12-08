@@ -180,6 +180,7 @@ set on every simulated run, usage record and API response; the UI must show the 
 | `ai_call_limit` | run error | More than 4 provider calls in one run (retries, repair and fallbacks included). |
 | `ai_expired` | run error | The run stayed queued for 30 minutes (lost message); closed without executing. |
 | `ai_internal_error` | run error | Unexpected engine error; open reservations are settled or released, the run closed. |
+| `ai_storage_error` | run error | The run finished but its record could not be stored; the run is closed as failed without a body and its in-flight slot released. |
 | `ai_interrupted` | run error | A worker stopped mid-run; the reservation is settled conservatively and the run is **not** retried automatically (no duplicate paid calls). |
 
 ## 3. Context (`ContextNeed`)
@@ -282,6 +283,13 @@ def test_status(aws):
     review store when a review is read (`backend/ai_features/_review/store.py`), which validates every source
     reference against the stored snapshot. Proposals from findings use the existing recommendation kinds `task`,
     `qa_plan` and `defect` (no new kind, no new executor) and are created only when a person asks.
+  * v0.7 fixes: the stored run body (`GET /v1/ai/runs/{runId}/body`) is bounded in UTF-8 bytes as well as
+    characters (system prompt 40,000 bytes, messages 160,000 bytes together, responses 80,000 bytes together), so it
+    always fits in one DynamoDB item; a cut text ends with an explicit
+    `[truncated: the stored copy of this text is limited to N bytes]` marker. What is sent to the provider is
+    unchanged. If the final run record still cannot be stored, the run is finalized as `failed` with error
+    `ai_storage_error` (no body kept) and its in-flight slot is released; it never stays `running`. Features see no
+    other change; `CONTRACT_VERSION` stays `"1"`.
 * Prompt wording changes bump `PromptTemplate.version`; output schema changes are breaking for stored results and need
   a new feature name or a version suffix.
 * Model identifiers never appear in feature code: they live in the platform catalog

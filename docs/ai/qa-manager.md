@@ -48,7 +48,9 @@ The routes are declared in `backend/ai_api/qa_routes.py`, `amplify/ai/resources.
 
 ## Untrusted data
 
-Requirements, cases, defects, evidence notes, CI reports, logs and coverage reports are untrusted. They are placed in
+Requirements, cases, defects, evidence notes, CI reports, logs and coverage reports are untrusted. Evidence notes
+(the evidence description written by a tester) reach a model only when the owner set `visual_qa_include_notes` (AI QA
+settings, default off); this applies to visual QA, defect analysis and the manual QA assistant alike. They are placed in
 the engine's data blocks, redacted (secrets, e-mail addresses), size-limited and never followed as instructions.
 Failure analysis flags any proposed task that would skip, delete or weaken tests (`test-integrity-review` label,
 impact `medium`, a "TEST INTEGRITY" risk first). The tests in `backend/tests/test_ai_qa_features.py` inject
@@ -75,7 +77,7 @@ Code review and security findings belong to the Code Review dashboard; release r
 | Operating mode | Advisory: recommendations only, nothing can be applied |
 | Visual QA | Off, no projects enabled |
 | Visual QA external providers | Not allowed (Simulated or a local OpenAI-compatible provider only) |
-| Visual QA tester notes | Not included |
+| Evidence tester notes (visual QA, defect analysis, manual QA assistant) | Not included unless `visual_qa_include_notes` is set |
 | Visual QA limits | 5 evidence items, 5 MB per item |
 
 ## Tests and evaluation

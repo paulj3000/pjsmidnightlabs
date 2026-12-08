@@ -7,7 +7,8 @@ kind               action.type              effect
 qa_plan            create_test_cases        ``qa.cases.create_case`` for each proposed case (max 30), marked as
                                             AI drafts (tags ``ai-generated`` + ``needs-review``, metadata
                                             ``review_status=draft``); a case whose title matches an existing active
-                                            case is skipped (no duplicates)
+                                            case is skipped (no duplicates); requirement links are kept only for
+                                            requirements of the account's project (others reported as skipped)
 qa_plan            create_plan_with_cases   the same cases, plus ``qa.plans.create_plan`` -- a ``draft`` plan whose
                                             description lists the created case ids (linking cases into a plan uses
                                             DynamoDB BatchWriteItem, which the AI API role deliberately lacks; the
@@ -107,6 +108,19 @@ def _metadata(item: dict[str, Any], case: dict[str, Any]) -> dict[str, str]:
     return {k: v for k, v in meta.items() if v}
 
 
+def _project_requirement_ids(account_id: str, project_id: str, cases: list[dict[str, Any]]) -> set[str]:
+    """Ids of the requirements of this account's project (read only when a proposed case names any)."""
+    if not any(case.get("requirements") for case in cases):
+        return set()
+    from work.requirements import load_requirements
+
+    return {
+        str(r["requirement_id"])
+        for r in load_requirements(account_id, project_id)
+        if r.get("requirement_id") and r.get("account_id", account_id) == account_id
+    }
+
+
 def _create_cases(account_id: str, item: dict[str, Any], actor: str) -> tuple[list[dict], list[dict]]:
     from ai_features.executors import _params, _pick
     from qa import common
@@ -117,7 +131,9 @@ def _create_cases(account_id: str, item: dict[str, Any], actor: str) -> tuple[li
     existing = {_norm(c.get("title")) for c in load_cases(account_id, pk) if c.get("status", "active") == "active"}
     created: list[dict[str, Any]] = []
     skipped: list[dict[str, Any]] = []
-    for case in _cases(params):
+    cases = _cases(params)
+    known_requirements = _project_requirement_ids(account_id, item["project_id"], cases)
+    for case in cases:
         title_key = _norm(case.get("title"))
         if title_key in existing:
             skipped.append({"type": "qa_case", "title": str(case.get("title"))[:200], "reason": "duplicate_title"})
@@ -128,6 +144,14 @@ def _create_cases(account_id: str, item: dict[str, Any], actor: str) -> tuple[li
             for s in payload.get("steps") or []
             if isinstance(s, dict)
         ]
+        if "requirements" in payload:  # only requirements of this account's project are ever linked
+            requested = payload["requirements"] if isinstance(payload["requirements"], list) else []
+            payload["requirements"] = [r for r in requested if isinstance(r, str) and r in known_requirements]
+            skipped.extend(
+                {"type": "requirement_link", "id": str(r)[:100], "reason": "requirement_not_found"}
+                for r in requested
+                if not (isinstance(r, str) and r in known_requirements)
+            )
         payload["tags"] = list(AI_TAGS)
         payload["metadata"] = _metadata(item, case)
         payload["change_note"] = f"Created from AI recommendation {item.get('recommendation_id')}"[:500]

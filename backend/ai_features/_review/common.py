@@ -136,6 +136,16 @@ def clean(value: Any, limit: int) -> str:
     return CONTROL_RE.sub("", str(value or "")).strip()[:limit]
 
 
+def code_span(value: Any) -> str:
+    """``value`` as one Markdown code span that its content cannot close: line breaks become spaces and the fence is
+    longer than any run of backticks inside (CommonMark), so no link, image or HTML can escape from a file path."""
+    text = CONTROL_RE.sub("", str(value or "")).replace("\r", " ").replace("\n", " ")
+    longest = max((len(run) for run in re.findall(r"`+", text)), default=0)
+    fence = "`" * (longest + 1)
+    pad = " " if text.startswith(("`", " ")) or text.endswith(("`", " ")) or longest else ""
+    return f"{fence}{pad}{text}{pad}{fence}"
+
+
 def file_ref(index: int) -> str:
     return f"file:f{index:03d}"
 

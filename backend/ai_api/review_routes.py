@@ -68,7 +68,7 @@ def finding_propose_route(ctx) -> dict:
     ctx.require_active()
     body = ctx.json_body(max_bytes=4096)
     out = store.propose(ctx.account_id, _review_id(ctx), ctx.path("findingId"), body, ctx.actor)
-    return ok(out, status=201)
+    return ok(out, status=200 if out.get("existing") else 201)
 
 
 def dashboard_route(ctx) -> dict:

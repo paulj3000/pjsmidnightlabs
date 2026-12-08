@@ -427,3 +427,66 @@ def test_legacy_stored_output_map_is_still_readable(ai_on):
         ExpressionAttributeValues={":j": "{not json"},
     )
     assert runs.get_run(ai_on, run["run_id"])["output"] == {"summary": "legacy", "count": 3}
+
+
+# ---------------------------------------------------------------- stored body size (v0.7 security review fix)
+
+
+def _huge_prompt(monkeypatch):
+    """Make every built prompt carry a long multibyte user message (as a 60,000-token review context can):
+    within the character limits, beyond DynamoDB's 400 KB item limit in UTF-8 bytes."""
+    from ai_engine import engine, prompts
+
+    real = prompts.build
+
+    def build(*args, **kwargs):
+        built = real(*args, **kwargs)
+        text = built.messages[0].text + "\n" + "\U0001f600" * 120_000  # ~480 KB
+        return prompts.BuiltPrompt(built.system, [prompts.Message("user", text)], built.nonce, len(text))
+
+    monkeypatch.setattr(engine.prompts, "build", build)
+
+
+def _only_run(acct):
+    items, _ = runs.list_runs(acct, {})
+    assert len(items) == 1
+    return runs.get_run(acct, items[0]["run_id"])
+
+
+def test_large_multibyte_run_body_is_bounded_in_bytes_and_marked(ai_on, monkeypatch):
+    from ai_engine import engine
+
+    _huge_prompt(monkeypatch)
+    start_run()
+    run = _only_run(ai_on)
+    assert run["status"] == "succeeded", run.get("error")
+    assert runs.inflight(ai_on) == 0
+    item = db.platform_table().get_item(Key={"pk": runs.partition(ai_on), "sk": f"BODY#{run['run_id']}"})["Item"]
+    assert len(json.dumps(item, ensure_ascii=False, default=str).encode()) < 350_000
+    text = item["messages"][0]["text"]
+    assert len(text.encode()) <= engine.MAX_BODY_MESSAGES_BYTES
+    assert text.endswith(engine.TRUNCATION_MARKER.format(limit=engine.MAX_BODY_MESSAGES_BYTES))
+
+
+def test_a_run_whose_record_cannot_be_stored_is_failed_and_releases_its_slot(ai_on, monkeypatch):
+    from botocore.exceptions import ClientError
+
+    from ai_engine import store as engine_store
+
+    real = engine_store.transact
+
+    def transact(items):
+        if any("Put" in i and str(i["Put"]["Item"].get("sk", {}).get("S", "")).startswith("BODY#") for i in items):
+            raise ClientError(
+                {"Error": {"Code": "ValidationException", "Message": "Item size has exceeded the maximum"}},
+                "TransactWriteItems",
+            )
+        return real(items)
+
+    monkeypatch.setattr(engine_store, "transact", transact)
+    start_run()
+    run = _only_run(ai_on)
+    assert run["status"] == "failed" and run["error"]["code"] == "ai_storage_error"
+    assert runs.inflight(ai_on) == 0
+    day = budgets.status(ai_on)["account"]["day"]
+    assert day["reserved_usd"] == 0

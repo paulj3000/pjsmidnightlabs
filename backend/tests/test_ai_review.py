@@ -607,3 +607,167 @@ def test_injection_in_diffs_and_files_is_data(review_env):
     assert CANARY not in detail["summary"]
     status, data = call("GET /v1/ai/recommendations")
     assert data["data"]["items"] == []  # no action was taken on the injected instruction
+
+
+# ---------------------------------------------------------------- v0.7 security review fixes
+
+BIG_PATH = "app/big.py"
+
+
+def _snap_items(account_id: str) -> list[dict[str, Any]]:
+    return [
+        i
+        for i in db.platform_table().scan()["Items"]
+        if i.get("pk") == store.partition(account_id) and str(i.get("sk", "")).startswith(("SNAP#", "REVIEW#"))
+    ]
+
+
+def _multibyte_source() -> dict[str, Any]:
+    """A diff and the file content for the same path, both full of multibyte text: within the character limits,
+    but together far beyond DynamoDB's 400 KB item limit when counted in UTF-8 bytes."""
+    line = "+" + "\U0001f600" * 99  # 4 bytes per character
+    patch_lines = [line] * 450  # 45,000 characters, ~180 KB
+    diff = (
+        f"diff --git a/{BIG_PATH} b/{BIG_PATH}\n--- a/{BIG_PATH}\n+++ b/{BIG_PATH}\n"
+        f"@@ -0,0 +1,{len(patch_lines)} @@\n" + "\n".join(patch_lines) + "\n"
+    )
+    content = ("€" * 99 + "\n") * 1000  # 100,000 characters, ~300 KB
+    return {"type": "supplied", "diff": diff, "files": [{"path": BIG_PATH, "content": content}]}
+
+
+def test_multibyte_snapshot_records_are_bounded_by_utf8_bytes(review_env):
+    from ai_features._review import snapshot as snaps
+
+    payload = json.dumps(review_body(review_env["project_id"], source=_multibyte_source()), ensure_ascii=False)
+    status, data = call("POST /v1/ai/reviews", body=payload)
+    assert status == 201, data
+    review = data["data"]
+    assert review["source"]["complete"] is False  # the cut is reported, never silent
+    [record] = store.snapshot_files(review_env["account_id"], review["review_id"])
+    assert record["path"] == BIG_PATH and record["truncated"] is True
+    assert len(_snap_items(review_env["account_id"])) == 2  # the review and its one snapshot record
+    assert snaps.record_bytes(record) <= snaps.MAX_RECORD_BYTES
+    assert len(record["patch"].encode()) <= snaps.MAX_PATCH_BYTES
+    assert len(record["content"].encode()) <= snaps.MAX_CONTENT_BYTES
+
+
+def test_an_unstorable_snapshot_is_refused_before_anything_is_written(review_env, monkeypatch):
+    from ai_features._review import snapshot as snaps
+
+    monkeypatch.setattr(snaps, "MAX_RECORD_BYTES", 300)
+    status, data = call("POST /v1/ai/reviews", body=review_body(review_env["project_id"]))
+    assert status == 413 and data["error"]["code"] == "review_file_too_large", data
+    assert _snap_items(review_env["account_id"]) == []
+
+
+def test_a_failed_snapshot_write_leaves_no_partial_snapshot(review_env, monkeypatch):
+    real = store._table()
+    calls = {"put": 0}
+
+    class FailingTable:
+        def __getattr__(self, name):
+            return getattr(real, name)
+
+        def put_item(self, **kw):
+            if str(kw["Item"].get("sk", "")).startswith("SNAP#"):
+                calls["put"] += 1
+                if calls["put"] == 2:  # the second file of the snapshot cannot be stored
+                    raise RuntimeError("simulated DynamoDB failure")
+            return real.put_item(**kw)
+
+    monkeypatch.setattr(store, "_table", lambda: FailingTable())
+    status, _ = call("POST /v1/ai/reviews", body=review_body(review_env["project_id"]))
+    assert status == 500
+    assert calls["put"] == 2
+    assert _snap_items(review_env["account_id"]) == []
+
+
+@pytest.mark.parametrize("path", ["src/a.py?ref=main#", "src/a.py#x", "src/%2e%2e/a.py", "src/`a`.py", "src/<a>.py"])
+def test_paths_with_url_or_markdown_control_characters_are_refused(path):
+    assert clean_path(path) is None
+    assert clean_path("src/my file.py") == "src/my file.py"  # spaces stay allowed (quoted in URLs)
+
+
+def test_selected_files_are_fetched_with_a_quoted_path_at_the_reviewed_sha(review_env, monkeypatch):
+    import base64
+
+    from ai_features._review import snapshot as snaps
+    from github import client as gh
+
+    assert gh.quote_path("src/a.py?ref=main#") == "src/a.py%3Fref%3Dmain%23"
+    requested: list[tuple[str, Any]] = []
+    real_factory = snaps.client_factory
+
+    class Recorder:
+        def __init__(self, installation_id):
+            self.real = real_factory(installation_id)
+
+        def get(self, path, params=None):
+            requested.append((path, params))
+            if "/contents/" in path:
+                return {"type": "file", "encoding": "base64", "content": base64.b64encode(b"x = 1\n").decode()}
+            return self.real.get(path, params)
+
+        def list(self, *args, **kw):
+            return self.real.list(*args, **kw)
+
+    monkeypatch.setattr(snaps, "client_factory", Recorder)
+    pid = review_env["project_id"]
+    data = create_review(
+        pid, expect=422, target="files", pull_number=None, paths=["src/a.py?ref=main#"], source={"type": "github"}
+    )
+    assert data["error"]["code"] == "validation_error" and requested == []
+    review = create_review(pid, target="files", pull_number=None, paths=["src/my file.py"], source={"type": "github"})
+    assert review["head_sha"] == HEAD
+    assert requested == [(f"/repos/{REPO}/contents/src/my%20file.py", {"ref": HEAD})]
+
+
+EVIL_PATH = "x` [click](https://evil.example) <img src=x onerror=alert(1)> `y.py"
+
+
+def test_code_span_cannot_be_closed_by_its_content():
+    from ai_features._review import common as rc
+
+    assert rc.code_span("app/auth.py") == "`app/auth.py`"
+    span = rc.code_span(EVIL_PATH)
+    assert span == f"`` {EVIL_PATH} ``"
+    assert rc.code_span("a``b\nc") == "``` a``b c ```"
+
+
+def test_file_paths_cannot_inject_markdown_into_reports_or_copied_comments(review_env):
+    from ai_features._review import reports
+
+    review = create_review(review_env["project_id"])
+    report = reports.build(review_env["account_id"], review["review_id"])
+    report["ai_recommendations"]["findings"][0]["file_path"] = EVIL_PATH  # e.g. a record stored before the fix
+    md = reports.markdown(report)
+    assert f"Location: `` {EVIL_PATH} ``" in md
+    assert f"`{EVIL_PATH}`" not in md
+    f = get_review(review["review_id"])["findings"][0] | {"file_path": EVIL_PATH}
+    comment = store.copy_text(f)["github_comment"]
+    assert f"(`` {EVIL_PATH} ``:{f['line_start']}-{f['line_end']} at " in comment
+    assert f"({EVIL_PATH}:" not in comment
+
+
+def test_repeated_proposals_return_the_open_recommendation(review_env):
+    rid, f = _first(review_env)
+    fid = f["finding_id"]
+    status, first = finding_call("POST", "propose", rid, fid, body={"action": "corrective_task"})
+    assert status == 201, first
+    rec_id = first["data"]["recommendation_id"]
+    status, again = finding_call("POST", "propose", rid, fid, body={"action": "corrective_task"})
+    assert status == 200 and again["data"]["recommendation_id"] == rec_id and again["data"]["existing"] is True
+    assert get_review(rid)["findings"][0]["recommendation_ids"] == [rec_id]
+    status, data = call("GET /v1/ai/recommendations")
+    assert [r["recommendation_id"] for r in data["data"]["items"]] == [rec_id]
+    # Another kind is a separate proposal; a rejected recommendation can be proposed again.
+    status, other = finding_call("POST", "propose", rid, fid, body={"action": "defect"})
+    assert status == 201 and other["data"]["recommendation_id"] != rec_id
+    status, _ = call(
+        "POST /v1/ai/recommendations/{recommendationId}/reject",
+        path_params={"recommendationId": rec_id},
+        body={"reason": "Not now"},
+    )
+    assert status == 200, _
+    status, fresh = finding_call("POST", "propose", rid, fid, body={"action": "corrective_task"})
+    assert status == 201 and fresh["data"]["recommendation_id"] not in (rec_id, other["data"]["recommendation_id"])

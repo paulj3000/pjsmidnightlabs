@@ -5668,6 +5668,7 @@ paths:
     post:
       tags: [AI]
       summary: "Propose corrective work for a finding as a pending recommendation (task, qa_plan or defect; applied only after owner approval)"
+      description: "Idempotent per finding and kind: while a recommendation of that kind proposed from this finding is still open, the request returns it (200, `existing: true`) instead of creating another one."
       parameters:
         - { $ref: '#/components/parameters/AiReviewId' }
         - { $ref: '#/components/parameters/AiFindingId' }
@@ -5677,6 +5678,7 @@ paths:
           application/json:
             schema: { $ref: '#/components/schemas/AiFindingProposalRequest' }
       responses:
+        '200': { $ref: '#/components/responses/AiObject' }
         '201': { $ref: '#/components/responses/AiObject' }
         '400': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }

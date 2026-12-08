@@ -23,6 +23,7 @@ from typing import Any
 from ai_engine import ContextNeed, FeatureSpec, PromptTemplate, SimulationInput, register_feature
 from ai_engine.features import ContextItem, ContextRequest, RunOutcome
 from ai_features import _qa_common as qa
+from ai_features import _qa_settings
 from ai_features.qa_test_plan import _regression_proposal
 
 NAME = "qa.manual_assistant"
@@ -147,7 +148,14 @@ def build_context(req: ContextRequest) -> list[ContextItem]:
         items.append(
             ContextItem(f"defect:{defect_id}", "defects", "qa.defects", qa.defect_data(defect, detail=True), project_id)
         )
-        items.extend(qa.evidence_items(account_id, project_id, qa.defect_evidence_ids(account_id, project_id, defect)))
+        items.extend(
+            qa.evidence_items(
+                account_id,
+                project_id,
+                qa.defect_evidence_ids(account_id, project_id, defect),
+                notes=_qa_settings.include_tester_notes(account_id),
+            )
+        )
         exclude = (defect_id,)
     items.extend(qa.case_items(account_id, project_id, limit=40, include=focus, steps_for=focus))
     items.extend(qa.requirement_items(account_id, project_id, limit=25))

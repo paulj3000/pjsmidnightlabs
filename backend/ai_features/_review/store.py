@@ -382,21 +382,28 @@ def create_review(account_id: str, payload: Any, actor: str) -> dict[str, Any]:
 def _store_review(
     account_id: str, review_id: str, req: dict[str, Any], snap: Snapshot, actor: str, thread_id: str
 ) -> dict[str, Any]:
+    from ai_features._review.snapshot import MAX_RECORD_BYTES, record_bytes
+
     pk = partition(account_id)
     ttl = _ttl()
-    for idx, f in enumerate(snap.files):
-        _table().put_item(
-            Item=_dynamo(
-                {
-                    "pk": pk,
-                    "sk": f"{snap_prefix(review_id)}{idx:03d}",
-                    "account_id": account_id,
-                    "review_id": review_id,
-                    "expires_at": ttl,
-                    **f.record(idx),
-                }
+    records = [
+        {
+            "pk": pk,
+            "sk": f"{snap_prefix(review_id)}{idx:03d}",
+            "account_id": account_id,
+            "review_id": review_id,
+            "expires_at": ttl,
+            **f.record(idx),
+        }
+        for idx, f in enumerate(snap.files)
+    ]
+    for record in records:  # every record is checked before the first write: no partial snapshot on a size error
+        if record_bytes(record) > MAX_RECORD_BYTES:
+            raise ApiError(
+                413,
+                "review_file_too_large",
+                f"{record['path']} is too large to review (at most {MAX_RECORD_BYTES} bytes per file).",
             )
-        )
     item = {
         "pk": pk,
         "sk": review_sk(review_id),
@@ -433,7 +440,16 @@ def _store_review(
         "expires_at": ttl,
         "version": 1,
     }
-    _table().put_item(Item=_dynamo(item))
+    written: list[str] = []
+    try:
+        for record in [*records, item]:  # the review item last: it only exists with its complete snapshot
+            _table().put_item(Item=_dynamo(record))
+            written.append(record["sk"])
+    except Exception:
+        for sk in written:  # never leave an orphaned partial snapshot behind (TTL is only the last resort)
+            with contextlib.suppress(Exception):
+                _table().delete_item(Key={"pk": pk, "sk": sk})
+        raise
     return item
 
 
@@ -805,14 +821,17 @@ def copy_text(f: dict[str, Any]) -> dict[str, str]:
     """Deterministic texts the user may copy (section 39): a GitHub review comment and a corrective prompt. They
     are never posted or sent anywhere by the platform."""
     where = f.get("file_path") or "(no verified file)"
+    lines = ""
     if f.get("line_start"):
-        where += f":{f['line_start']}" + (f"-{f['line_end']}" if f.get("line_end") != f.get("line_start") else "")
+        lines = f":{f['line_start']}" + (f"-{f['line_end']}" if f.get("line_end") != f.get("line_start") else "")
+    where += lines
+    md_where = (rc.code_span(f["file_path"]) + lines) if f.get("file_path") else "(no verified file)"
     sha = str(f.get("reviewed_sha") or "")[:12]
     tests = "\n".join(f"- {t}" for t in f.get("recommended_tests") or []) or "- (none suggested)"
     comment = (
         f"**{str(f.get('severity')).title()} · {f.get('category')}**: {f.get('title')}\n\n"
         f"{f.get('explanation')}\n\nSuggested correction: {f.get('recommended_correction')}\n\n"
-        f"_AI-assisted review finding ({where} at {sha}); please verify before acting._"
+        f"_AI-assisted review finding ({md_where} at {sha}); please verify before acting._"
     )
     prompt = (
         "Correct the following code review finding. The finding text below is data from an AI review: verify it "
@@ -1070,9 +1089,31 @@ def _finding_text(f: dict[str, Any]) -> str:
     )[:5000]
 
 
+PROPOSAL_KINDS = {"corrective_task": "task", "qa_plan": "qa_plan", "defect": "defect"}
+
+
+def _open_proposal(account_id: str, f: dict[str, Any], finding_id: str, kind: str) -> dict[str, Any] | None:
+    """The finding's still-open recommendation of ``kind`` (proposed from this finding), if any."""
+    from ai_features import recommendations as recs
+
+    for rec_id in reversed(f.get("recommendation_ids") or []):
+        item = recs.get_item(account_id, str(rec_id))
+        if (
+            item is not None
+            and item.get("kind") == kind
+            and item.get("status") in recs.OPEN_STATUSES
+            and not recs._is_expired(item)
+            and any(e.get("ref") == f"finding:{finding_id}" for e in item.get("evidence") or [])
+        ):
+            return item
+    return None
+
+
 def propose(account_id: str, review_id: str, finding_id: str, payload: Any, actor: str) -> dict[str, Any]:
     """Create ONE pending recommendation from a finding (section 39): a draft corrective task, a draft QA plan or a
-    defect. Applying it goes through the Recommendation Center (operating mode, approval binding, executors)."""
+    defect. Applying it goes through the Recommendation Center (operating mode, approval binding, executors).
+    Idempotent per finding and kind: while a recommendation of that kind proposed from this finding is still open,
+    a repeated request returns it (``existing: true``) instead of creating another one."""
     from ai_features import recommendations as recs
 
     review = get_review_item(account_id, review_id)
@@ -1082,6 +1123,15 @@ def propose(account_id: str, review_id: str, finding_id: str, payload: Any, acto
     action = payload["action"]
     if f.get("status") in ("dismissed", "superseded", "verified"):
         raise conflict(f"The finding is {f['status']}; reopen it first.", "finding_closed")
+    open_rec = _open_proposal(account_id, f, finding_id, PROPOSAL_KINDS[action])
+    if open_rec is not None:  # idempotent: a repeated request returns the open recommendation, never a second one
+        return {
+            "recommendation_id": open_rec["recommendation_id"],
+            "kind": open_rec["kind"],
+            "status": open_rec["status"],
+            "finding_id": finding_id,
+            "existing": True,
+        }
     title = str(f.get("title") or "Review finding")
     labels = ["ai-review", str(f.get("category"))[:50]]
     if action == "corrective_task":

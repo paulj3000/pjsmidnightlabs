@@ -389,8 +389,9 @@ def defect_evidence_ids(account_id: str, project_id: str, defect: dict[str, Any]
     return ids[:20]
 
 
-def evidence_items(account_id: str, project_id: str, ids: list[str], *, notes: bool = True) -> list[ContextItem]:
-    """Metadata of the account's *uploaded* evidence (never the object, never a URL)."""
+def evidence_items(account_id: str, project_id: str, ids: list[str], *, notes: bool = False) -> list[ContextItem]:
+    """Metadata of the account's *uploaded* evidence (never the object, never a URL). Tester notes (the evidence
+    description) only with ``notes=True``: callers pass ``_qa_settings.include_tester_notes(account_id)``."""
     out = []
     for evidence_id in ids[:20]:
         try:
@@ -652,8 +653,14 @@ propose_all = pm.propose_all
 
 def ai_case_payload(case: dict[str, Any], outcome: RunOutcome) -> dict[str, Any]:
     """A generated test case as the ``params`` of a draft-test-case recommendation. Only fields the existing QA case
-    validator accepts; the originating requirements and evidence travel with it."""
-    requirement_ids = [r.split(":", 1)[1] for r in case.get("requirement_refs") or [] if r.startswith("requirement:")]
+    validator accepts; the originating requirements and evidence travel with it. Only refs of this run's context are
+    kept: a model-supplied requirement id that was not in the context never becomes a requirement link."""
+    known = set(outcome.refs)
+    requirement_ids = [
+        r.split(":", 1)[1]
+        for r in case.get("requirement_refs") or []
+        if isinstance(r, str) and r.startswith("requirement:") and r in known
+    ]
     return {
         "title": case.get("title"),
         "description": case.get("description"),
@@ -667,7 +674,7 @@ def ai_case_payload(case: dict[str, Any], outcome: RunOutcome) -> dict[str, Any]
         "priority": case.get("priority"),
         "test_type": case.get("test_type"),
         "requirements": requirement_ids[:20],
-        "evidence_refs": [r for r in case.get("evidence_refs") or [] if r in set(outcome.refs)][:10],
+        "evidence_refs": [r for r in case.get("evidence_refs") or [] if r in known][:10],
         "source": {"ai_run_id": outcome.run_id, "feature": outcome.feature, "key": case.get("key")},
     }
 

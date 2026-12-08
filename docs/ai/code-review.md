@@ -46,8 +46,16 @@ against that stored snapshot, never against anything the model claims.
     `409 review_source_unavailable`; it is exercised in tests with the fake GitHub transport.
   * `supplied`: a unified diff and/or up to 20 files supplied in the request (`head_sha` required). The review records
     `verified_against_github: false` and whether GitHub Manager has seen the commit (`sha_known_to_github_manager`).
-* **Limits.** At most 80 files, 50 KB of patch and 100 KB of content per file, 800 KB in total; request body at most
-  1 MB. Binary files and files beyond the limits are listed as not reviewed and the snapshot is marked incomplete.
+* **Limits.** At most 80 files, 50,000 characters (and 100,000 UTF-8 bytes) of patch and 100,000 characters (and
+  200,000 UTF-8 bytes) of content per file, 800,000 characters in total; request body at most 1 MB. A diff and the
+  content of the same path are stored as one record of at most 350,000 bytes; every record is checked before anything
+  is stored (`413 review_file_too_large` otherwise) and a failed write removes what was already written, so a partial
+  snapshot is never left behind. Binary files and files beyond the limits are listed as not reviewed (or cut) and the
+  snapshot is marked incomplete.
+* **Paths.** Paths must be safe relative paths: absolute paths, `..`, backslashes, control characters, `?`, `#`,
+  `%`, `<`, `>` and backticks are refused (a GitHub file with such a path is skipped and noted). File paths are
+  percent-encoded in GitHub API URLs and quoted as code spans that their content cannot close in reports and copied
+  comments.
 * **Redaction.** Secrets are redacted line by line before the snapshot is stored or sent to a model.
 * **Staleness.** A review is shown as **out of date** when a newer commit was reviewed incrementally or GitHub Manager
   reports a newer pull request head.

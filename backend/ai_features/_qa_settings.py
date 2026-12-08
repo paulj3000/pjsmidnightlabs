@@ -12,7 +12,8 @@ times by default**:
   sent to an external AI provider automatically.
 
 Redaction and limits: evidence descriptions (tester notes) are only included with ``visual_qa_include_notes``
-(default false); every included string is redacted again by the engine; ``visual_qa_max_evidence`` (default 5, at
+(default false) -- by visual QA and by every other QA feature that reads evidence (defect analysis, manual QA
+assistant); every included string is redacted again by the engine; ``visual_qa_max_evidence`` (default 5, at
 most 10) and ``visual_qa_max_bytes`` (default 5 MB) bound what one run may reference; larger evidence is skipped and
 reported. Evidence retention stays the QA project's ``evidence_retention_days``; the run's prompt/response body
 follows the account's AI ``prompt_retention_days``. No image bytes are sent to any provider in v0.7: the engine
@@ -113,6 +114,12 @@ def update(account_id: str, payload: Any, actor: str) -> dict[str, Any]:
         {k: values[k] for k in BOOLEANS} | {"visual_qa_projects": len(values["visual_qa_project_ids"])},
     )
     return public(account_id)
+
+
+def include_tester_notes(account_id: str) -> bool:
+    """Whether evidence descriptions (tester notes) may be put into an AI context: only with
+    ``visual_qa_include_notes`` (default false). Every QA feature that reads evidence honours it, not only visual QA."""
+    return bool(get_settings(account_id).get("visual_qa_include_notes"))
 
 
 def visual_allowed(account_id: str, project_id: str | None) -> tuple[bool, str | None]:

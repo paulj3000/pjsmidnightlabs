@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import json
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -39,6 +40,13 @@ MAX_FILES = 80
 MAX_SELECTED_PATHS = 100
 MAX_PATCH_CHARS = 50_000
 MAX_CONTENT_CHARS = 100_000
+# DynamoDB items are limited to 400 KB of UTF-8, not characters: multibyte text (up to 4 bytes per character) could
+# turn the character limits above into an item that cannot be stored. Every file is therefore also bounded by UTF-8
+# bytes, and the stored record (patch + content + metadata, which may come from a diff AND a file of the same path)
+# is checked against MAX_RECORD_BYTES before anything is written.
+MAX_PATCH_BYTES = 100_000
+MAX_CONTENT_BYTES = 200_000
+MAX_RECORD_BYTES = 350_000
 MAX_TOTAL_CHARS = 800_000
 MAX_SUPPLIED_FILES = 20
 GITHUB_FILE_LIMIT = 300
@@ -99,13 +107,45 @@ def _redact(text: str) -> str:
     return "\n".join(redact_text(line) for line in text.splitlines())
 
 
-def _bounded(text: str | None, limit: int) -> tuple[str, bool]:
+def _utf8_len(text: str) -> int:
+    return len(text.encode("utf-8"))
+
+
+def _cut_bytes(text: str, max_bytes: int) -> str:
+    """The longest prefix of ``text`` of at most ``max_bytes`` UTF-8 bytes, ending at a line break when possible."""
+    cut = text.encode("utf-8")[:max_bytes].decode("utf-8", "ignore")
+    return cut[: cut.rfind("\n")] if "\n" in cut else cut
+
+
+def _bounded(text: str | None, limit: int, max_bytes: int) -> tuple[str, bool]:
+    """``text`` normalized, cut to ``limit`` characters AND ``max_bytes`` UTF-8 bytes, and redacted."""
     text = rc.CONTROL_RE.sub("", (text or "").replace("\r\n", "\n").replace("\r", "\n").replace("\t", "    "))
-    if len(text) <= limit:
-        return _redact(text), False
-    cut = text[:limit]
-    cut = cut[: cut.rfind("\n")] if "\n" in cut else cut
-    return _redact(cut), True
+    cut = False
+    if len(text) > limit:
+        text = text[:limit]
+        text, cut = (text[: text.rfind("\n")] if "\n" in text else text), True
+    if _utf8_len(text) > max_bytes:
+        text, cut = _cut_bytes(text, max_bytes), True
+    text = _redact(text)
+    if _utf8_len(text) > max_bytes:  # redaction markers can be longer than what they replace
+        text, cut = _cut_bytes(text, max_bytes), True
+    return text, cut
+
+
+def record_bytes(record: dict[str, Any]) -> int:
+    """Upper estimate of the stored size of a snapshot record (UTF-8 JSON of names and values)."""
+    return len(json.dumps(record, ensure_ascii=False, default=str).encode("utf-8"))
+
+
+def check_record_sizes(snap: Snapshot) -> None:
+    """Refuse (413, before anything is stored) a snapshot with a file record that cannot be stored."""
+    for idx, f in enumerate(snap.files):
+        if record_bytes(f.record(idx)) > MAX_RECORD_BYTES:
+            raise ApiError(
+                413,
+                "review_file_too_large",
+                f"{f.path} is too large to review (at most {MAX_RECORD_BYTES} bytes of diff and content per file).",
+            )
 
 
 # ---------------------------------------------------------------- authorization
@@ -173,7 +213,7 @@ def from_supplied(
         if not parsed and not files_in:
             raise ApiError(422, "review_diff_invalid", "The diff contains no files.")
         for f in parsed:
-            patch, cut = _bounded(f.patch, MAX_PATCH_CHARS)
+            patch, cut = _bounded(f.patch, MAX_PATCH_CHARS, MAX_PATCH_BYTES)
             snap.files.append(SnapFile(f.path, f.status, f.previous_path, patch, binary=f.binary, truncated=cut))
     if files_in:
         if not isinstance(files_in, list) or len(files_in) > MAX_SUPPLIED_FILES:
@@ -185,7 +225,7 @@ def from_supplied(
             path = clean_path(entry.get("path") if isinstance(entry.get("path"), str) else None)
             if path is None or not isinstance(entry.get("content"), str):
                 raise ApiError(422, "validation_error", f"files[{idx}] needs a relative path and text content.")
-            content, cut = _bounded(entry["content"], MAX_CONTENT_CHARS)
+            content, cut = _bounded(entry["content"], MAX_CONTENT_CHARS, MAX_CONTENT_BYTES)
             existing = by_path.get(path)
             if existing is not None:
                 existing.content, existing.truncated = content, existing.truncated or cut
@@ -219,7 +259,7 @@ def _github_files(entries: Any, snap: Snapshot) -> None:
         status = {"added": "added", "removed": "removed", "renamed": "renamed"}.get(entry.get("status"), "modified")
         prev = clean_path(entry.get("previous_filename")) if isinstance(entry.get("previous_filename"), str) else None
         raw = entry.get("patch")
-        patch, cut = _bounded(raw if isinstance(raw, str) else "", MAX_PATCH_CHARS)
+        patch, cut = _bounded(raw if isinstance(raw, str) else "", MAX_PATCH_CHARS, MAX_PATCH_BYTES)
         try:
             parse_hunks(patch)
         except DiffError:
@@ -292,7 +332,7 @@ def from_github(
             _github_files((data.get("files") or [])[:GITHUB_FILE_LIMIT], snap)
         else:  # selected source files at the SHA
             for path in (paths or [])[:MAX_SUPPLIED_FILES]:
-                data = client.get(f"/repos/{full}/contents/{path}", {"ref": head_sha}) or {}
+                data = client.get(f"/repos/{full}/contents/{gh.quote_path(path)}", {"ref": head_sha}) or {}
                 if not isinstance(data, dict) or data.get("type") != "file" or data.get("encoding") != "base64":
                     snap.notes.append(f"{path} is not a regular text file at this commit and was skipped.")
                     continue
@@ -301,7 +341,7 @@ def from_github(
                 except (binascii.Error, ValueError, UnicodeDecodeError):
                     snap.notes.append(f"{path} is not UTF-8 text and was skipped.")
                     continue
-                content, cut = _bounded(text, MAX_CONTENT_CHARS)
+                content, cut = _bounded(text, MAX_CONTENT_CHARS, MAX_CONTENT_BYTES)
                 snap.files.append(SnapFile(path, "unchanged", content=content, truncated=cut))
     except ApiError:
         raise
@@ -346,6 +386,7 @@ def _finish(snap: Snapshot, paths: list[str] | None) -> Snapshot:
         snap.notes.append("Some files are binary, too large or have no textual diff; their content is partial.")
     if not snap.files:
         raise ApiError(422, "review_snapshot_empty", "The snapshot contains no reviewable files.")
+    check_record_sizes(snap)
     return snap
 
 

@@ -21,6 +21,10 @@ HUNK_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 GIT_HEADER_RE = re.compile(r"^diff --git (\S+) (\S+)$")
 MAX_RANGE = 500
 MAX_LINE_CHARS = 2000
+# Characters a reviewed path never needs and that change meaning elsewhere: URL query/fragment/escape characters
+# (a path is placed in GitHub API URLs) and Markdown/HTML code-span delimiters (a path is quoted in reports and
+# copied comments). Paths containing them are refused (the file is skipped and the snapshot marked incomplete).
+UNSAFE_PATH_CHARS = frozenset("?#%`<>")
 
 
 class DiffError(ValueError):
@@ -28,7 +32,8 @@ class DiffError(ValueError):
 
 
 def clean_path(raw: str | None) -> str | None:
-    """Repository-relative path, or None when it is not a safe relative path."""
+    """Repository-relative path, or None when it is not a safe relative path (absolute, traversal, backslashes,
+    control characters or one of ``UNSAFE_PATH_CHARS``)."""
     if raw is None:
         return None
     path = raw.strip().strip('"')
@@ -42,6 +47,7 @@ def clean_path(raw: str | None) -> str | None:
         or path.startswith("/")
         or "\\" in path
         or any(ord(ch) < 32 or ord(ch) == 127 for ch in path)
+        or any(ch in UNSAFE_PATH_CHARS for ch in path)
         or any(part in ("", ".", "..") for part in path.split("/"))
     ):
         return None

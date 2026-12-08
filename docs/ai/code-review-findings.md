@@ -102,4 +102,6 @@ findings of those files as context.
 
 The recommendation is created as `proposed` with the finding as evidence (`finding:<id>`); nothing changes until an
 owner approves and applies it in the Recommendation Center (Assisted or Policy mode). Closed findings cannot be
-proposed (`409 finding_closed`). Review runs never create recommendations by themselves.
+proposed (`409 finding_closed`). Review runs never create recommendations by themselves. Proposing is idempotent
+per finding and kind: while a recommendation of that kind proposed from the finding is still open (draft, proposed,
+awaiting approval or approved), a repeated request returns it (`200`, `existing: true`) instead of creating another.

@@ -13,6 +13,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from ai_features._review import common as rc
 from ai_features._review import store
 from shared.timeutil import now_iso
 
@@ -128,7 +129,7 @@ def markdown(report: dict[str, Any]) -> str:
     ]
     for f in ai["findings"]:
         ref = f.get("reference") or {}
-        where = f"`{f['file_path']}`" if f.get("file_path") else "no verified file"
+        where = rc.code_span(f["file_path"]) if f.get("file_path") else "no verified file"
         if f.get("line_start"):
             where += f" lines {f['line_start']}-{f['line_end']}"
         if ref.get("status") in ("invalid_lines", "unknown_file"):

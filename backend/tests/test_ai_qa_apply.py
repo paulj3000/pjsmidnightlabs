@@ -348,3 +348,77 @@ def test_feature_list_includes_the_qa_features(qa_env):
     _status, body = call("GET /v1/ai/features")
     names = {f["name"] for f in body["data"]["items"]}
     assert {f.name for f in features.list_features() if f.subsystem == "qa"} <= names
+
+
+# ---------------------------------------------------------------- requirement links (v0.7 security review fix)
+
+
+def test_model_requirement_refs_outside_the_context_never_become_links(qa_env):
+    known = qa_env["approved"]["requirement_id"]
+    foreign = qa_env["other_requirement"]["requirement_id"]
+    outcome = features.RunOutcome(
+        account_id=qa_env["account_id"],
+        run_id="airun_x",
+        feature="qa.test_cases",
+        project_id=qa_env["project_id"],
+        output={},
+        simulated=True,
+        provider="simulated",
+        model="simulated",
+        refs=(f"requirement:{known}", "case:x"),
+        actor="user-a",
+        mode="assisted",
+    )
+    payload = _qa_common.ai_case_payload(
+        {"title": "t", "requirement_refs": [f"requirement:{known}", f"requirement:{foreign}"], "evidence_refs": []},
+        outcome,
+    )
+    assert payload["requirements"] == [known]
+
+
+def test_executor_links_only_requirements_of_the_project(qa_env):
+    enable_simulated(qa_env["account_id"], mode="assisted")
+    known = qa_env["approved"]["requirement_id"]
+    foreign = qa_env["other_requirement"]["requirement_id"]
+    rec = store.create(
+        qa_env["account_id"],
+        kind="qa_plan",
+        title="Cases with requirement links",
+        summary="",
+        action={
+            "type": "create_test_cases",
+            "params": {"cases": [{"title": "Linked case", "requirements": [known, foreign, "req_missing"]}]},
+        },
+        targets=[{"type": "project", "id": qa_env["project_id"], "version": None}],
+        evidence=[],
+        risks=[],
+        costs=None,
+        expected_outcome="",
+        impact="low",
+        project_id=qa_env["project_id"],
+        source_run_id=None,
+        feature="qa.test_cases",
+    )
+    out = apply(qa_env, rec)
+    assert case(qa_env, out["created"][0]["id"])["requirements"] == [known]
+    assert {s["id"] for s in out["skipped"] if s["type"] == "requirement_link"} == {foreign, "req_missing"}
+
+
+# ---------------------------------------------------------------- tester notes setting (v0.7 security review fix)
+
+
+@pytest.mark.parametrize("feature", ["qa.defect_analysis", "qa.manual_assistant"])
+def test_evidence_tester_notes_follow_the_include_notes_setting(qa_env, feature):
+    from ai_features import qa_defect_analysis, qa_manual_assistant
+
+    builder = {"qa.defect_analysis": qa_defect_analysis, "qa.manual_assistant": qa_manual_assistant}[feature]
+    run_input = {**inputs(qa_env, feature), "defect_id": qa_env["defect"]["defect_id"]}
+    req = ContextRequest(qa_env["account_id"], qa_env["project_id"], run_input, feature)
+    ref = f"evidence:{qa_env['evidence_id']}"
+
+    evidence = {i.ref: i.data for i in builder.build_context(req)}[ref]
+    assert "description" not in evidence  # default: tester notes are not sent to a model
+
+    _qa_settings.update(qa_env["account_id"], {"visual_qa_include_notes": True}, "user-a")
+    evidence = {i.ref: i.data for i in builder.build_context(req)}[ref]
+    assert evidence["description"]  # included only once the owner allowed it

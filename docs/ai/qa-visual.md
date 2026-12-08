@@ -16,7 +16,8 @@ Visual QA runs only when an owner enabled it **for the project** (`PUT /v1/ai/qa
 * Evidence is never made public, no URL is created and nothing is uploaded anywhere.
 * **No image bytes are sent to any provider in this version**: the engine contract has no image channel. The context
   holds evidence metadata only (file name, content type, size, linked case, run or defect) and, when the owner set
-  `visual_qa_include_notes`, the tester's notes. The policy item `metric:visual_qa_policy` records
+  `visual_qa_include_notes`, the tester's notes (the same setting governs evidence notes in defect analysis and the
+  manual QA assistant). The policy item `metric:visual_qa_policy` records
   `image_content_included: false`, which items were skipped and why.
 
 ## Provider restriction

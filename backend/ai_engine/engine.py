@@ -36,6 +36,12 @@ MAX_BACKOFF_SECONDS = 8.0
 DEFAULT_DEADLINE_SECONDS = 540.0
 MIN_CALL_SECONDS = 20.0
 MAX_STORED_TEXT = 60_000
+# The run body (prompt and responses kept for owner review) is one DynamoDB item: at most 400 KB of UTF-8, not
+# characters. Each part is bounded by bytes as well, with an explicit marker where it was cut.
+MAX_BODY_SYSTEM_BYTES = 40_000
+MAX_BODY_MESSAGES_BYTES = 160_000
+MAX_BODY_RESPONSES_BYTES = 80_000
+TRUNCATION_MARKER = "\n[truncated: the stored copy of this text is limited to {limit} bytes]"
 CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _sleep = time.sleep
 
@@ -46,6 +52,29 @@ class _Deadline:
 
     def remaining(self) -> float:
         return self.until - time.monotonic()
+
+
+def clip_bytes(text: str, max_chars: int, max_bytes: int) -> str:
+    """``text`` cut to ``max_chars`` characters and ``max_bytes`` UTF-8 bytes (marker included) for storage; a cut is
+    always marked, never silent."""
+    marker = TRUNCATION_MARKER.format(limit=max_bytes)
+    if len(text) <= max_chars and len(text.encode("utf-8")) <= max_bytes:
+        return text
+    room = max(0, max_bytes - len(marker.encode("utf-8")))
+    return text[:max_chars].encode("utf-8")[:room].decode("utf-8", "ignore") + marker
+
+
+def stored_body(built: Any, responses: list[str]) -> dict[str, Any]:
+    """System prompt, messages and up to four responses, bounded so that the body item always fits in DynamoDB."""
+    messages = list(built.messages)
+    per_message = MAX_BODY_MESSAGES_BYTES // max(1, len(messages))
+    kept = responses[:4]
+    per_response = MAX_BODY_RESPONSES_BYTES // max(1, len(kept))
+    return {
+        "system": clip_bytes(built.system, MAX_STORED_TEXT, MAX_BODY_SYSTEM_BYTES),
+        "messages": [{"role": m.role, "text": clip_bytes(m.text, MAX_STORED_TEXT * 2, per_message)} for m in messages],
+        "responses": [clip_bytes(r, MAX_STORED_TEXT, per_response) for r in kept],
+    }
 
 
 def sanitize(value: Any) -> Any:
@@ -327,12 +356,23 @@ def execute_run(account_id: str, run_id: str, *, deadline_seconds: float = DEFAU
             "sk": f"BODY#{run_id}",
             "account_id": account_id,
             "run_id": run_id,
-            "system": built.system[:MAX_STORED_TEXT],
-            "messages": [{"role": m.role, "text": m.text[: MAX_STORED_TEXT * 2]} for m in built.messages],
-            "responses": [r[:MAX_STORED_TEXT] for r in state.responses[:4]],
+            **stored_body(built, state.responses),
             "expires_at": int(now().timestamp()) + retention * 86400,
         }
-    runs.finalize(account_id, run_id, "running", status, fields, body=body, worker_attempt=worker_attempt)
+    try:
+        runs.finalize(account_id, run_id, "running", status, fields, body=body, worker_attempt=worker_attempt)
+    except Exception as exc:  # e.g. a record DynamoDB refuses: never leave the run running or its slot taken
+        log(logger, logging.ERROR, "ai run could not be stored", run_id=run_id, error=type(exc).__name__)
+        status = "failed"
+        fields = {
+            key: fields[key]
+            for key in ("provider", "model", "simulated", "label", "attempts", "usage", "cost")
+            if key in fields
+        }
+        fields["error"] = runs._err(
+            "ai_storage_error", "The run finished but its result could not be stored. Nothing was kept."
+        )
+        runs.finalize(account_id, run_id, "running", status, fields, body=None, worker_attempt=worker_attempt)
     _audit(state, status, fields)
     return runs.get_run(account_id, run_id)
 

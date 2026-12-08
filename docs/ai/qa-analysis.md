@@ -21,7 +21,8 @@ percentages are computed from the report's own counts (or null when the total is
 
 ## Defect analysis (`qa.defect_analysis`, §33)
 
-Input: `defect_id` (required), optional `question`. Context: the defect (with evidence metadata), similar defects by
+Input: `defect_id` (required), optional `question`. Context: the defect (with evidence metadata; the evidence's
+tester notes only when the owner set `visual_qa_include_notes`, default off), similar defects by
 keyword overlap, related cases and failure history. Causes are always `hypothesis` with a confidence and how to verify
 them. Proposals: corrective `task` / `create_task` and `regression_tests`. The defect itself is never changed.
 
