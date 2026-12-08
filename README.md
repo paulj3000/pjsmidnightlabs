@@ -99,6 +99,18 @@ pml-orchestrator doctor && pml-orchestrator start
   budgets and emergency stop.
 - **OpenCode runtime** for the Orchestrator, disabled by default and locked down.
 
+**v0.7 — AI QA Manager and AI Code Review** builds on the same engine, also **off by default** and advisory only:
+
+- **AI QA Manager** (`/ai/qa`) — test plan and test case generation, a manual QA assistant, visual QA (opt-in per
+  project, evidence metadata only), regression, coverage, defect and automated test failure analysis. AI never
+  records a test result: approved proposals create **draft** cases and plans; defects are never changed by AI.
+- **AI Code Review** (`/ai/review`) — code, security and architecture reviews of one exact commit of a linked
+  repository, with every source reference checked against a stored snapshot, incremental reviews, a person-only
+  finding workflow and corrective-work proposals. Deployed reviews use supplied diffs (the GitHub source is
+  unavailable to the AI API in v0.7); **nothing is posted to GitHub** and reviews never start automatically.
+- **AI release readiness** — an advisory analysis next to the QA Manager's deterministic gates, never more permissive
+  than the gates and never a formal approval (`formal_approval: false`).
+
 **Stack:** React 19 · TypeScript · Vite · React Router · Amazon Cognito · API Gateway (HTTP API) · Lambda (Python 3.13,
 arm64) · SQS + DLQ · DynamoDB · AWS Amplify Gen 2 (CDK) · Tailwind CSS · CloudWatch · GitHub Actions CI.
 
@@ -125,6 +137,7 @@ PML_ENVIRONMENT=local python scripts/seed_qa_samples.py --email you@example.com 
 | v0.5.1: security, reliability, production readiness | [owner decisions (ADR-0029)](docs/architecture/adr/0029-v051-owner-decisions.md), [budgets](docs/orchestrator/budgets.md), [runtime safety](docs/orchestrator/runtime-safety.md), [concurrency](docs/orchestrator/concurrency.md), [WIP limits](docs/work/wip-limits.md), [task branches](docs/work/branches.md), [email notifications](docs/notifications/email.md), [readiness page](docs/operations/readiness.md), [installer platforms](docs/orchestrator/install-platforms.md), [upgrade and uninstall](docs/orchestrator/upgrade-and-uninstall.md), [deployment verification](docs/deployment/verification-v0.5.1.md), [Orchestrator pilot](docs/orchestrator/pilot-v0.5.1.md), [Trello pilot](docs/integrations/trello-pilot-v0.5.1.md), [consolidated owner QA](docs/qa/v0.5.1-owner-qa.md), [architecture review](docs/architecture/review-v0.5.1.md), [AI context interfaces (v0.6 preparation)](docs/architecture/ai-context-interfaces.md) |
 | v0.5.2: modular infrastructure and scalability | [modular infrastructure](docs/architecture/modular-infrastructure.md), [infrastructure inventory](docs/architecture/infrastructure-inventory.md), ADRs [0030](docs/architecture/adr/0030-modular-infrastructure.md)–[0036](docs/architecture/adr/0036-ai-infrastructure-foundation.md), [v0.6/v0.7 infrastructure requirements](docs/architecture/v0.6-v0.7-infrastructure.md), [CSP enforcement plan](docs/operations/csp-enforcement.md), [v0.5.2 owner QA](docs/qa/v0.5.2-owner-qa.md) |
 | v0.6: AI Project Manager and shared AI Engine | [AI overview](docs/ai/README.md), [AI Engine contract](docs/architecture/ai-engine-contract.md), [providers](docs/ai/providers.md), [credentials](docs/ai/credentials.md), [routing](docs/ai/routing.md), [budgets](docs/ai/budgets.md), [context and knowledge](docs/ai/context-and-knowledge.md), [security](docs/ai/security.md), [evaluation](docs/ai/evaluation.md), [operations](docs/ai/operations.md), [Command Center](docs/ai/command-center.md), [Recommendation Center](docs/ai/recommendations.md), [operating modes](docs/ai/operating-modes.md), [agent coordination](docs/ai/agent-coordination.md), [AI Project Manager](docs/ai/project-manager.md), [production defaults](docs/ai/production-defaults.md), [data privacy](docs/ai/privacy.md), [AI pilot](docs/ai/pilot.md), [ADR-0037](docs/architecture/adr/0037-ai-engine-architecture-and-safety-model.md), [OpenCode](docs/orchestrator/opencode.md), [v0.6 owner QA](docs/qa/v0.6-owner-qa.md) |
+| v0.7: AI QA Manager and AI Code Review | [AI QA Manager](docs/ai/qa-manager.md), [test generation](docs/ai/qa-test-generation.md), [visual QA](docs/ai/qa-visual.md), [QA analyses](docs/ai/qa-analysis.md), [AI Code Review](docs/ai/code-review.md), [findings](docs/ai/code-review-findings.md), [reports and workflows](docs/ai/code-review-workflows.md), [release readiness](docs/ai/release-readiness.md), [ADR-0038](docs/architecture/adr/0038-ai-qa-and-code-review-safety-model.md), [v0.7 owner QA](docs/qa/v0.7-owner-qa.md) |
 | Reporting integration for existing orchestrators | [docs/orchestrator/integration-guide.md](docs/orchestrator/integration-guide.md) |
 | Local development | [docs/engineering/local-development.md](docs/engineering/local-development.md) |
 | Deployment (Amplify Gen 2, costs) | [docs/deployment/amplify.md](docs/deployment/amplify.md), [cost-estimate.md](docs/deployment/cost-estimate.md) |
@@ -212,3 +225,11 @@ responses; the other adapters only with mocked HTTP. **No real AI provider reque
 OpenCode was tested with fake binaries only, and no AWS deployment of v0.6 was verified. The owner QA items are all
 *Not run* ([v0.6 owner QA](docs/qa/v0.6-owner-qa.md)); real-provider verification is the owner-authorized
 [AI pilot](docs/ai/pilot.md) ([changelog](CHANGELOG.md)).
+
+v0.7 (AI QA Manager and AI Code Review) adds features and routes to the same AI API, with no new stack, resource or
+environment variable. Visual QA is off and opt-in per project; reviews start only on request; the GitHub review source
+is unavailable to the AI API in deployed environments (`409 review_source_unavailable`, use supplied diffs); nothing is
+posted to GitHub; AI release readiness is advisory with `formal_approval: false`. **Verification level:** automated
+tests with the Simulated provider and the fake GitHub only; **no real AI provider request was made during
+development** and no AWS deployment of v0.7 was verified. The owner QA items are all *Not run*
+([v0.7 owner QA](docs/qa/v0.7-owner-qa.md)).

@@ -282,6 +282,13 @@ def test_status(aws):
     review store when a review is read (`backend/ai_features/_review/store.py`), which validates every source
     reference against the stored snapshot. Proposals from findings use the existing recommendation kinds `task`,
     `qa_plan` and `defect` (no new kind, no new executor) and are created only when a person asks.
+  * v0.7 (PML04, AI QA Manager): new features `qa.manager_report`, `qa.test_plan`, `qa.test_cases`,
+    `qa.manual_assistant`, `qa.visual_review`, `qa.regression`, `qa.coverage`, `qa.defect_analysis` and
+    `qa.failure_analysis` (subsystem `qa`, see [AI QA Manager](../ai/qa-manager.md)). No engine change. Where they
+    have an `on_result` hook (all but `qa.manager_report` and `qa.visual_review`), it creates only pending
+    recommendations of existing kinds (`qa_plan`, `regression_tests`, `defect`, `task`); two executors were added to the existing `qa_plan` kind (`create_test_cases`, `create_plan_with_cases`,
+    `backend/ai_features/_qa_executors.py`), which create draft cases and plans through the QA Manager's own code and
+    never a result. Visual QA settings live outside the engine (`backend/ai_features/_qa_settings.py`).
 * Prompt wording changes bump `PromptTemplate.version`; output schema changes are breaking for stored results and need
   a new feature name or a version suffix.
 * Model identifiers never appear in feature code: they live in the platform catalog

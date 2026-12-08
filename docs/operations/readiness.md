@@ -33,7 +33,7 @@ component reads `unverified` with a generic detail (the error is logged, never r
 | `remote_execution` | Off → `not_configured` (safe default); on → `configured` (with approval/dispatch state); emergency stop → `degraded`. |
 | `rules` | No rules → `not_configured`; failed or stuck (pending/running > 15 min) executions in the last 24 h → `degraded`; executions without failures → `healthy`; rules but no recent executions → `unverified`. |
 | `queues` | `ApproximateNumberOfMessages` of each dead-letter queue whose URL is configured (`DLQ_URL`, `GITHUB_DLQ_URL`, `QA_DLQ_URL`, `INTEGRATION_DLQ_URL`): any message → `degraded` (names the queue by purpose, no counts); all empty → `healthy`; not readable / not configured → `unverified`. |
-| `owner_qa` | QA cases tagged `owner-qa` in your active projects (max 50 projects): none → `not_configured` (import [the owner QA plans](../orchestrator/owner-qa-plans.md)); any `failed`/`blocked` → `failed`; any not yet passed → `unverified`; all passed → `healthy`. |
+| `owner_qa` | QA cases tagged `owner-qa` in your active projects (max 50 projects): none → `not_configured` (import [the owner QA plans](../orchestrator/owner-qa-plans.md); the component links the current release's checklist, [v0.7](../qa/v0.7-owner-qa.md)); any `failed`/`blocked` → `failed`; any not yet passed → `unverified`; all passed → `healthy`. |
 
 ## Safety
 

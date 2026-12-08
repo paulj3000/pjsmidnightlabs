@@ -534,9 +534,38 @@ describe('AI documentation (v0.6)', () => {
     expect(screen.getAllByText(/Requires a real provider \(paid\)/).length).toBeGreaterThan(1);
   });
 
+  it('registers the v0.7 owner QA and ADR-0038 and links them from the AI guides and readiness', () => {
+    const paths = PLATFORM_DOCS.map((d) => d.path);
+    expect(paths).toContain('operations/owner-qa-v0.7');
+    expect(paths).toContain('architecture/adr-0038');
+    expect(AI_DOC_LINKS['../qa/v0.7-owner-qa.md']).toBe('/docs/operations/owner-qa-v0.7');
+    expect(PLATFORM_DOC_LINKS['../qa/v0.7-owner-qa.md']).toBe('/docs/operations/owner-qa-v0.7');
+    expect(PLATFORM_DOC_LINKS['v0.6-owner-qa.md']).toBe('/docs/operations/owner-qa-v0.6');
+    expect(PLATFORM_DOC_LINKS['0038-ai-qa-and-code-review-safety-model.md']).toBe(
+      '/docs/architecture/adr-0038',
+    );
+  });
+
+  it('renders the v0.7 owner QA with every item not run and only the paid case marked', async () => {
+    renderApp('/docs/operations/owner-qa-v0.7', { auth: createMockAuth() });
+    expect(
+      await screen.findByRole('heading', { level: 2, name: 'QA-V07-12 AI Evaluation and Safety' }),
+    ).toBeInTheDocument();
+    for (let n = 1; n <= 12; n += 1) {
+      const id = `QA-V07-${String(n).padStart(2, '0')}`;
+      expect(screen.getByRole('heading', { level: 2, name: new RegExp(`^${id} `) })).toBeInTheDocument();
+    }
+    expect(screen.queryByText(/Status: Passed/)).toBeNull();
+    expect(screen.getAllByText(/Not run/).length).toBeGreaterThan(20);
+    expect(screen.getAllByText(/Requires a real provider \(paid\): owner authorization/)).toHaveLength(1);
+  });
+
   it('states that no real provider request was made during development', async () => {
     renderApp('/docs/ai/pilot', { auth: createMockAuth() });
-    await screen.findByRole('heading', { level: 1, name: 'Controlled real-world AI pilot (v0.6)' });
+    await screen.findByRole('heading', {
+      level: 1,
+      name: 'Controlled real-world AI pilot (v0.6 and v0.7)',
+    });
     expect(
       screen.getAllByText(/No real-provider request was made during development/).length,
     ).toBeGreaterThan(0);
