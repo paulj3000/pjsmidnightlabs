@@ -55,6 +55,18 @@ All notable changes to this project are documented here. Versions follow the pro
 - The readiness page's *Required owner QA* component links the v0.7 owner QA checklist
   (`/docs/operations/owner-qa-v0.7`).
 
+### Fixed (independent security review before merge)
+- Code review snapshots are bounded in UTF-8 bytes per stored record and validated before the first write
+  (`413 review_file_too_large`); a failed write leaves no partial snapshot.
+- AI Engine: the stored run body is bounded in UTF-8 bytes with an explicit truncation marker; a run whose record
+  cannot be stored is finalized as `failed` (`ai_storage_error`) and releases its in-flight slot instead of staying
+  `running` (this also affects v0.6 features).
+- Review file paths with ``? # % ` < >`` are refused and GitHub content paths are URL-quoted, so a path cannot select
+  another ref; file paths are escaped in Markdown reports and copied comments.
+- AI-drafted test cases link only requirements that were in the run's context and belong to the project.
+- Tester evidence descriptions reach any QA feature's context only with `visual_qa_include_notes` (default off).
+- Repeated proposals for the same finding and kind return the open recommendation (`200`, `existing: true`).
+
 ### Not in this version
 - No image content for visual QA (the engine has no image channel); no GitHub source for reviews in deployed
   environments; no automatic reviews; no posting to GitHub; no custom workflow templates or verification policies;
