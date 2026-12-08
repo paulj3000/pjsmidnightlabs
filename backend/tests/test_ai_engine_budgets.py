@@ -4,7 +4,6 @@ is serialised with a lock (moto itself is not thread-safe; DynamoDB serialises c
 
 from __future__ import annotations
 
-import threading
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 
@@ -37,26 +36,9 @@ def acct(aws, monkeypatch):
 
 @pytest.fixture
 def serialized_moto(monkeypatch):
-    from moto.dynamodb.models import DynamoDBBackend
+    from backend_helpers import serialize_moto
 
-    lock = threading.RLock()
-    for name in (
-        "transact_write_items",
-        "update_item",
-        "put_item",
-        "get_item",
-        "query",
-        "delete_item",
-        "batch_get_item",
-        "scan",
-    ):
-        original = getattr(DynamoDBBackend, name)
-
-        def locked(self, *args, __original=original, **kwargs):
-            with lock:
-                return __original(self, *args, **kwargs)
-
-        monkeypatch.setattr(DynamoDBBackend, name, locked)
+    serialize_moto(monkeypatch)
 
 
 def reserve(acct, run="airun_1", attempt=1, amount="0.30", feature="engine.smoke_test", project=None, simulated=False):

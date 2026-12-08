@@ -310,19 +310,10 @@ def test_parallel_transitions_never_exceed_the_limit(aws, monkeypatch):
     import threading
     from concurrent.futures import ThreadPoolExecutor
 
-    from moto.dynamodb.models import DynamoDBBackend
+    from backend_helpers import serialize_moto
 
-    lock = threading.RLock()
-    # moto is not thread-safe: serialise every operation the code under test uses (batch_get_item included).
-    ops = ("transact_write_items", "update_item", "put_item", "get_item", "query", "delete_item")
-    for name in (*ops, "batch_get_item", "batch_write_item", "scan", "transact_get_items"):
-        original = getattr(DynamoDBBackend, name)
-
-        def locked(self, *args, __original=original, **kwargs):
-            with lock:
-                return __original(self, *args, **kwargs)
-
-        monkeypatch.setattr(DynamoDBBackend, name, locked)
+    # Each whole request is atomic (as in DynamoDB); threads still interleave between requests.
+    serialize_moto(monkeypatch)
 
     from work import wip
 

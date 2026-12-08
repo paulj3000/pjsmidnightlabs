@@ -171,6 +171,9 @@ def test_concurrent_request_during_creation_never_duplicates(aws, monkeypatch):
 
 
 def test_parallel_threads_create_exactly_one_task(aws, monkeypatch):
+    from backend_helpers import serialize_moto
+
+    serialize_moto(monkeypatch)  # moto is not thread-safe; requests are atomic, threads race between them
     pid = create_project()
     account = account_of()
     defect = create_defect(pid)
