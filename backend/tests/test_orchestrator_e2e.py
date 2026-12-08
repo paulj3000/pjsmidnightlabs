@@ -31,7 +31,7 @@ for _p in (_ROOT / "orchestrator" / "src", _ROOT / "orchestrator" / "tests"):
     if str(_p) not in sys.path:
         sys.path.append(str(_p))
 
-from backend_helpers import dash  # noqa: E402
+from backend_helpers import dash as _dash  # noqa: E402
 from execution_helpers import (  # noqa: E402
     clock_fixture,  # noqa: F401 - registers the "clock" fixture
     create_agent_profile,
@@ -126,6 +126,16 @@ class _Response:
         return False
 
 
+# moto is not thread-safe. The host's background threads reach the server through LambdaTransport while the
+# test thread calls it directly (dashboard routes, maintenance, reads): one lock serializes all of them.
+_SERVER_LOCK = threading.RLock()
+
+
+def dash(*args: Any, **kwargs: Any):
+    with _SERVER_LOCK:
+        return _dash(*args, **kwargs)
+
+
 class LambdaTransport:
     """Stands in for the client's urllib opener: HTTP request → API Gateway v2 event → the real handler.
 
@@ -138,10 +148,15 @@ class LambdaTransport:
 
         self._handler = handler
         self._routes = [(key, *_route_pattern(key)) for key in handler.ROUTES]
-        self._lock = threading.Lock()
+        self._lock = _SERVER_LOCK
         self.calls: list[dict[str, Any]] = []
         self.tamper: dict[str, Any] = {}
         self.unavailable: set[str] = set()  # route-key suffixes answered 503 (simulated network outage)
+
+    def exclusive(self):
+        """Hold while the test calls server-side code directly (moto is not thread-safe, and the host's
+        background threads may be mid-request)."""
+        return self._lock
 
     def _match(self, method: str, path: str) -> tuple[str | None, dict[str, str]]:
         for key, route_method, pattern in self._routes:
@@ -314,7 +329,8 @@ def wait_for(cond, timeout: float = 30.0, interval: float = 0.1) -> None:
 
 
 def server_job(job_id: str) -> dict[str, Any]:
-    status, data = job_call("GET", "", job_id, SUB)
+    with _SERVER_LOCK:
+        status, data = job_call("GET", "", job_id, SUB)
     assert status == 200, data
     return data["data"]
 
@@ -533,7 +549,8 @@ def test_lease_expiry_while_running_requires_recovery_and_stops_the_host(aws, ho
     # Network outage for log events and lease renewals; the maintenance evaluator expires the lease.
     host.transport.unavailable |= {"/events", "/lease"}
     clock.advance(301)
-    assert maintenance.evaluate_leases() == {"recovery_required": [job["job_id"]]}
+    with host.transport.exclusive():
+        assert maintenance.evaluate_leases() == {"recovery_required": [job["job_id"]]}
     assert server_job(job["job_id"])["status"] == "recovery_required"
 
     # The next heartbeat tells the host to stop the job it no longer owns; its completion is refused.
@@ -557,7 +574,8 @@ def test_stale_lease_renewal_stops_the_agent(aws, host, clock):
     job, _orch, runner = start_slow_job(host, env)
     host.transport.unavailable.add("/events")  # only the lease renewal reaches the server
     clock.advance(301)
-    maintenance.evaluate_leases()
+    with host.transport.exclusive():
+        maintenance.evaluate_leases()
     runner._renew()  # the host's next renewal is rejected with 409 stale_lease
     runner.join(timeout=30)
     assert not runner.is_alive()
@@ -703,7 +721,8 @@ def test_credential_revocation_mid_run_stops_the_job_on_the_host(aws, host, cloc
     assert orch.can_claim()[0] is False
     # The website side resolves the attempt when its lease expires: a human decides what happens next.
     clock.advance(301)
-    maintenance.evaluate_leases()
+    with host.transport.exclusive():
+        maintenance.evaluate_leases()
     assert server_job(job["job_id"])["status"] == "recovery_required"
 
 
