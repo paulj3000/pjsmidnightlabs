@@ -1,13 +1,14 @@
-# v0.6 production defaults
+# Production defaults (v0.6 and v0.7)
 
-Deploying v0.6 changes nothing that costs money, sends data to an AI provider or executes work. Every AI capability
-has to be switched on deliberately: by the platform operator (build environment of the Amplify app) **and** by the
-account owner (AI settings). This page lists every v0.6 default, the code that enforces it and the automated test
-that checks it.
+Deploying v0.6 or v0.7 changes nothing that costs money, sends data to an AI provider or executes work. Every AI
+capability has to be switched on deliberately: by the platform operator (build environment of the Amplify app)
+**and** by the account owner (AI settings). This page lists every default, the code that enforces it and the
+automated test that checks it. v0.7 adds no platform switch and no environment variable; its defaults are listed in
+[v0.7: AI QA Manager and AI Code Review](#v07-ai-qa-manager-and-ai-code-review).
 
 > **Verification level.** The tests below ran in CI and locally against mocked AWS (moto), the Simulated provider,
-> CDK template assertions and fake OpenCode binaries. They prove the code paths, not a deployed environment: no AWS
-> deployment of v0.6 was verified. Where a default has **no test**, the table says so.
+> the fake GitHub, CDK template assertions and fake OpenCode binaries. They prove the code paths, not a deployed
+> environment: no AWS deployment of v0.6 or v0.7 was verified. Where a default has **no test**, the table says so.
 
 Test names: Python tests as `file::function`; TypeScript tests as `file › test name` (Vitest).
 
@@ -70,6 +71,29 @@ Test names: Python tests as `file::function`; TypeScript tests as `file › test
 | OpenCode 1.x refused (`allow_v1 = false`); web fetch and web search off; only the `build` agent allowed | `orchestrator/src/pml_orchestrator/config.py` | `orchestrator/tests/test_orch_opencode.py::test_configuration_defaults_and_validation` |
 | Deny-by-default generated configuration with hard-deny policies (2.x) | `orchestrator/src/pml_orchestrator/providers/opencode.py` | `orchestrator/tests/test_orch_opencode.py::test_v2_config_is_deny_by_default_with_hard_denies` |
 
+## v0.7: AI QA Manager and AI Code Review
+
+v0.7 adds features, three AI QA routes and twelve code review routes to the existing AI API (no new stack, Lambda,
+queue, table, bucket or environment variable). All of them sit behind the same platform and account switches as
+v0.6: while AI is off, nothing below runs.
+
+| Default | Value | Enforced in | Tests |
+| --- | --- | --- | --- |
+| AI off stops reviews before anything is fetched or stored | `POST /v1/ai/reviews` returns `409 ai_disabled`; no snapshot, review or run is stored | `backend/ai_features/_review/store.py` (`create_review` → `ensure_ready`) | `backend/tests/test_ai_review.py::test_ai_disabled_stores_nothing` (platform flag off). QA analyses use `POST /v1/ai/runs` and the v0.6 tests above. |
+| No automatic QA analyses or reviews | every QA analysis and every review is started by a person; no v0.7 feature is schedulable (`scheduled_allowed` stays `False`), and the only caller of `create_review` is the `POST /v1/ai/reviews` route. The dashboard reports `automatic_reviews: "off"` | `backend/ai_features/qa_*.py`, `backend/ai_features/review_*.py`, `backend/ai_api/review_routes.py`, `backend/ai_features/_review/store.py` | `backend/tests/test_ai_pm_scheduler.py::test_engine_refuses_scheduled_runs_of_unschedulable_features` (engine rule). **No backend test reads `automatic_reviews: "off"`**; the frontend test `frontend/src/pages/app/ai/review/__tests__/ReviewDashboard.test.tsx › shows counts, critical findings as plain text, history with the Simulated label and the off defaults` uses a fixture. |
+| No posting to GitHub | `github_posting: "disabled"`; no code path creates review comments, check runs or statuses; the GitHub review source only issues `GET` requests | `backend/ai_features/_review/store.py` (`GITHUB_POSTING`), `backend/ai_features/_review/snapshot.py` | `backend/tests/test_ai_review.py::test_supplied_review_is_bound_to_the_exact_sha_and_labelled` (`github_posting == "disabled"`); `backend/tests/test_ai_review.py::test_github_pull_request_snapshot` (only `GET` calls besides the installation token) |
+| GitHub review source unavailable in deployed environments | the AI functions have no GitHub App configuration, so `source: github` returns `409 review_source_unavailable` and nothing is stored; supplied diffs are labelled `verified_against_github: false` | `backend/ai_features/_review/snapshot.py` (`from_github`), `amplify/ai/resources.ts` (no GitHub secret for the AI functions) | `backend/tests/test_ai_review.py::test_github_source_unavailable_without_app_credentials`; `backend/tests/test_ai_review.py::test_supplied_review_is_bound_to_the_exact_sha_and_labelled` |
+| Reviews only of linked repositories of the caller's account | tracked by the account (`404` otherwise) and linked to the project (`409 repository_not_linked`) | `backend/ai_features/_review/snapshot.py` (`authorized_repository`) | `backend/tests/test_ai_review.py::test_validation_and_authorization`; `backend/tests/test_ai_review.py::test_tenant_isolation_of_reviews_and_findings` |
+| Findings never resolved or confirmed by AI | statuses change only through `POST …/status` by a person; incremental reviews mark prior findings `potentially_addressed` but keep them open; security findings stay `suspected` until a person confirms with evidence | `backend/ai_features/_review/store.py` | `backend/tests/test_ai_review.py::test_incremental_review_only_covers_changed_files_and_never_resolves`; `backend/tests/test_ai_review.py::test_security_findings_are_suspected_until_a_person_confirms_with_evidence`; `backend/tests/test_ai_review.py::test_runs_never_create_recommendations` |
+| Release readiness is advisory | the AI recommendation is clamped to the deterministic gates; the response always carries `formal_approval: false`; no approval, assessment or release-candidate change is recorded | `backend/ai_features/_review/readiness.py`, `backend/ai_features/review_release.py` | `backend/tests/test_ai_review_release.py::test_gate_ceiling_and_clamp`; `backend/tests/test_ai_review_release.py::test_ai_readiness_never_overrides_a_failed_gate_or_approves`; `backend/tests/test_ai_review_release.py::test_readiness_without_assessment_is_insufficient_information` |
+| AI never records a test result | no QA output schema has a result field; executors create draft cases (tags `ai-generated`, `needs-review`) and draft plans and refuse any result or non-draft status; defects are never transitioned by AI | `backend/ai_features/_qa_common.py`, `backend/ai_features/_qa_executors.py` | `backend/tests/test_ai_qa_features.py::test_no_qa_output_can_carry_a_test_result`; `backend/tests/test_ai_qa_features.py::test_ai_never_records_results_or_moves_defects_in_any_mode`; `backend/tests/test_ai_qa_apply.py::test_applied_test_cases_are_ai_drafts_without_results`; `backend/tests/test_ai_qa_apply.py::test_executor_refuses_results_and_non_draft_plans` |
+| Visual QA off | `visual_qa_enabled: false`, no project ids; the run fails with `ai_visual_qa_not_authorized` before any provider call | `backend/ai_features/_qa_settings.py` (`DEFAULTS`), `backend/ai_features/qa_visual.py` | `backend/tests/test_ai_qa_apply.py::test_visual_qa_is_off_by_default_and_per_project`; `backend/tests/test_ai_qa_apply.py::test_qa_settings_route_defaults_validation_and_isolation`; `frontend/src/pages/app/ai/qa/__tests__/VisualSettings.test.tsx › is off by default and enables visual QA for the chosen project only` |
+| Visual QA sends metadata only | no image bytes, URL or object key reach any model (`image_content_included: false`); tester notes only with `visual_qa_include_notes` (default `false`); at most 5 items of at most 5 MB by default | `backend/ai_features/qa_visual.py`, `backend/ai_features/_qa_common.py` (`evidence_data`) | `backend/tests/test_ai_qa_apply.py::test_visual_qa_data_handling_limits` |
+| Visual QA external providers | not allowed (`visual_qa_allow_external_providers: false`): only Simulated or a local OpenAI-compatible endpoint; otherwise `ai_visual_qa_external_provider` before routing | `backend/ai_features/qa_visual.py` (`_routing_check`) | `backend/tests/test_ai_qa_apply.py::test_visual_qa_refuses_external_providers_unless_allowed` |
+| Proposals only, through existing kinds | QA features and review proposals create **pending** recommendations of the existing kinds `qa_plan`, `regression_tests`, `defect`, `task`; Advisory mode cannot apply them | `backend/ai_features/qa_*.py`, `backend/ai_features/_review/store.py` (`propose`), `backend/ai_features/executors.py` | `backend/tests/test_ai_qa_apply.py::test_proposals_are_stored_pending_and_executable`; `backend/tests/test_ai_qa_apply.py::test_advisory_mode_cannot_apply`; `backend/tests/test_ai_review.py::test_corrective_task_is_a_pending_recommendation_applied_as_a_draft` |
+| Simulated labelled | QA runs, dashboard findings, reviews, findings and reports carry `simulated`/`Simulated` | `backend/ai_features/_qa_dashboard.py`, `backend/ai_features/_review/store.py`, `backend/ai_features/_review/reports.py` | `backend/tests/test_ai_qa_apply.py::test_dashboard_separates_measured_facts_from_ai_findings`; `backend/tests/test_ai_review.py::test_supplied_review_is_bound_to_the_exact_sha_and_labelled`; `frontend/src/pages/app/ai/qa/__tests__/Dashboard.test.tsx › keeps measured facts apart from labelled AI findings`; `frontend/e2e/ai-qa-review.spec.ts` (Playwright, local API) |
+| No real provider call in CI | the QA and review evaluation datasets run against the Simulated provider and fail on any network attempt | `backend/ai_engine/evals/` | `backend/tests/test_ai_qa_evals.py::test_qa_dataset_passes_against_simulated_provider`; `backend/tests/test_ai_review_evals.py::test_review_dataset_passes_against_simulated_provider` |
+
 ## Defaults without a test (open items)
 
 * Untouched account defaults that are only enforced in `DEFAULT_SETTINGS` / `DEFAULT_BUDGET`
@@ -78,6 +102,9 @@ Test names: Python tests as `file::function`; TypeScript tests as `file › test
   (`daily_limit_usd`/`monthly_limit_usd: None`, `per_request_max_usd: 1`, `per_request_max_tokens: 200000`). The
   behaviour behind each of them is tested with explicit values (see the tables above).
 * Run retention (`run_retention_days`, 90 days): no test at all.
+* v0.7: `automatic_reviews: "off"` is a constant in the dashboard response with no backend test (there is no code
+  path that starts a review automatically); the review retention of 180 days (`RETENTION_DAYS` in
+  `backend/ai_features/_review/store.py`) and the visual QA limits' default values are not asserted by a test.
 
 ## Turning AI off again (emergency AI shutdown)
 

@@ -1,6 +1,7 @@
-# AI data privacy (v0.6)
+# AI data privacy (v0.6 and v0.7)
 
-This page describes, factually, which customer data the v0.6 AI Engine sends to AI providers, what it stores and for
+This page describes, factually, which customer data the AI Engine (v0.6) and the v0.7 AI QA Manager and AI
+Code Review features send to AI providers, what it stores and for
 how long, how tenants are isolated, how data is deleted, and what is **not** yet in place for commercial use. It
 covers the AI Engine only (`backend/ai_engine`, `backend/ai_features`, the AI API). The Orchestrator's coding-agent
 runtimes (Claude Code, Codex, OpenCode) run on the customer's own hosts with the customer's own provider logins and are
@@ -36,7 +37,7 @@ For each run, exactly one request body per provider call (at most 4 calls per ru
 | Context items | Tenant-scoped snapshots of the run's project as declared by the feature: project, requirements, tasks, dependencies, milestones, agents and host availability, execution history, GitHub activity (event metadata only), QA results (aggregates), defects, release readiness, budget, workflow recommendations, knowledge documents (bounded excerpts), the account's project list for cross-project features | `backend/context/service.py`, `backend/ai_engine/context.py`, `backend/ai_engine/knowledge.py` |
 | Output schema | The feature's JSON schema (no customer data) | the feature |
 
-What is **not** sent in v0.6:
+What is **not** sent by the v0.6 features (for v0.7 see [below](#what-v07-adds)):
 
 * **Repository source code.** No v0.6 feature reads repository files. GitHub context is event metadata (type, title,
   repository name, time); event details, actors and URLs are omitted. A knowledge document can contain text copied from
@@ -45,6 +46,23 @@ What is **not** sent in v0.6:
   context is aggregated results; test output, evidence and tester identities are omitted; defect context omits
   reproduction steps, evidence and reporter identities.
 * **Provider credentials, platform API keys and host credentials.** They are not part of any snapshot.
+
+### What v0.7 adds
+
+v0.7 features read more of the account's own records. They are sent only when a person starts the analysis or
+review, with the same allow-list, acknowledgement, budget and redaction rules as above.
+
+| Feature | Additional content sent | Not sent |
+| --- | --- | --- |
+| AI QA Manager (`qa.*`) | Requirements with acceptance criteria, test cases with steps and expected results, plan names, QA facts; for defect analysis and the manual assistant the defect's description, reproduction steps, expected and actual behaviour (each clipped to 1,500 characters) and the metadata of its evidence (file name, type, size, links) **with the tester's evidence description**; automated test failure names and messages (clipped); a log excerpt or coverage report the person pasted into the request; tester observations typed into the manual assistant and, when a run and case are named, the recorded execution's step results, actual results and notes (clipped) | Evidence file content (screenshots, videos, logs in the evidence bucket) is never read; reporter and tester identities are not part of the context |
+| Visual QA (`qa.visual_review`) | Only when the owner enabled it for the project: evidence **metadata** of at most 5 items (default); the tester's notes only with `visual_qa_include_notes` | **No image bytes**, no URL, no object key (the engine has no image channel). External providers are refused unless `visual_qa_allow_external_providers` is set; by default only the Simulated provider or a local OpenAI-compatible endpoint may be used |
+| AI Code Review (`review.*`) | The **source code the person supplied**: a unified diff and/or up to 20 files (limits: 80 files, 50 KB of patch and 100 KB of content per file, 800 KB in total), redacted line by line before it is stored or sent; supplied static-analysis results; unresolved prior findings of the review thread; project knowledge | Nothing is fetched from GitHub in deployed environments: the AI API has no GitHub App credentials in v0.7, so the GitHub source returns `409 review_source_unavailable`. Where GitHub App credentials exist (local development with the fake GitHub, tests), only read-only `GET` requests are made for the repository linked to the project |
+| AI release readiness (`review.release_readiness`) | Release candidate name, environment, commits and gates; deterministic gate results; owner decisions; unresolved review findings of the project | — |
+
+Review sources are authorized: the repository must be tracked by the caller's account in GitHub Manager and linked
+to the review's project. A supplied diff is the person's own content; the review records `verified_against_github:
+false` and whether GitHub Manager has seen the commit. Nothing is ever posted to GitHub (`github_posting:
+"disabled"`).
 
 ### Redaction and size limits
 
@@ -90,6 +108,9 @@ expired items are already hidden by the code.
 | Knowledge documents | Redacted document text, source metadata | Until deleted, or `retention_days` per document (1–3650) |
 | Recommendations | Title, summary, action, targets, evidence references, history | **Open item:** the code sets a 180-day `ttl_epoch` on terminal recommendations, but the table's TTL attribute is `expires_at`, so recommendations are currently **not** deleted automatically. There is no delete endpoint for recommendations in v0.6. |
 | Report schedule claims and history | Period, report type, status | 60 days |
+| Code reviews (v0.7, `ACCT#<account_id>#AIREVIEW`) | Review records, the **redacted snapshot** of the reviewed files (`SNAP#…`), findings with server-extracted code evidence, status history | **180** days after the last change (`expires_at`, `RETENTION_DAYS` in `backend/ai_features/_review/store.py`); idempotency records 1 day |
+| AI release readiness analyses (v0.7) | Link from the release candidate to its AI runs | 180 days |
+| AI QA settings (v0.7) | Visual QA switches, project ids, limits | Until changed |
 | Audit log | Actor, action, ids, provider, model, tokens, cost — **never** prompt or response text | `AUDIT_RETENTION_DAYS` of the platform, default 730 days |
 | CloudWatch Logs | Ids, codes, counts and costs only; prompts, responses and keys are never logged | Log group retention of the `ai` stack |
 | Provider credentials | Secrets Manager only | Until replaced or deleted |
@@ -122,6 +143,7 @@ Tests: `backend/tests/test_ai_engine_context.py`, `backend/tests/test_ai_recomme
 | Knowledge document | `DELETE /v1/ai/projects/{projectId}/knowledge/{docId}`; audited |
 | Run records and bodies | No delete endpoint; they expire by retention. Lower `prompt_retention_days` / `run_retention_days` to shorten it for new runs. |
 | Recommendations | No delete endpoint and no effective TTL in v0.6 (see above). |
+| Code reviews, snapshots and findings (v0.7) | No delete endpoint; they expire after 180 days. Dismissing a finding does not delete it. |
 | Usage records | No delete endpoint; 400-day TTL. |
 | Data already sent to a provider | Governed by the provider's retention (table above); the platform cannot delete it. |
 
@@ -131,8 +153,8 @@ Tests: `backend/tests/test_ai_engine_context.py`, `backend/tests/test_ai_recomme
 | --- | --- |
 | Permitted AI providers | Yes: `allowed_providers`, data-handling acknowledgement per provider, explicit fallbacks |
 | Permitted projects | Partial: runs are per project and per account; per-project routing exists, but there is no per-project AI allow/deny list |
-| Repository content access | Not applicable in v0.6: no feature reads repository content (v0.7 code review will need an explicit control) |
-| QA evidence access | Not applicable in v0.6: evidence files are never read |
+| Repository content access | v0.7: only content a person supplies with a review request, for a repository tracked by the account and linked to the project; no GitHub fetch from deployed environments; no per-repository AI opt-out beyond not linking the repository |
+| QA evidence access | Evidence files are never read. v0.7 sends evidence metadata (and the tester's description for defect analysis and the manual assistant); visual QA is opt-in per project, metadata only, notes only by opt-in |
 | External provider data sharing | Provider allow-list and acknowledgement only; no per-data-class sharing policy |
 | Conversation retention | Fixed at 90 days (not configurable per account) |
 | Report retention | Reports are runs: `run_retention_days` |
@@ -154,7 +176,9 @@ following are **not** in place:
 * No self-service export of AI data, and no delete endpoint for runs, recommendations or usage records; terminal
   recommendations are currently not expired by TTL (open item above).
 * Conversation and usage retention are fixed, not configurable per customer.
-* No per-project AI opt-out and no per-data-class sharing policy.
+* No per-project AI opt-out and no per-data-class sharing policy (v0.7 visual QA is the only per-project opt-in).
+* v0.7 code reviews keep redacted source snapshots for 180 days with no delete endpoint; secret redaction is
+  pattern-based, so do not review code that contains unusual secret formats or personal data.
 * Provider adapters other than Bedrock and OpenAI are not verified against the real services, and no real provider
   has been exercised from this repository yet ([pilot](pilot.md)).
 * No independent security or privacy review of the AI features has been performed.

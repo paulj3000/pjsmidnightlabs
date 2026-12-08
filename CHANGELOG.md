@@ -2,6 +2,65 @@
 
 All notable changes to this project are documented here. Versions follow the product release names.
 
+## v0.7 (unreleased) — AI QA Manager, AI Code Review and AI release readiness
+
+> **Verification level.** Automated tests only, all with the **Simulated** provider (backend tests, evaluation
+> datasets, frontend tests and Playwright against the local API); the GitHub review source was tested only with the
+> fake GitHub. **No real AI provider request was made during development** and **no AWS deployment of v0.7 was
+> verified.** Simulated results prove the platform's controls, not model quality. The owner QA items are all *Not run*
+> ([v0.7 owner QA](docs/qa/v0.7-owner-qa.md)); real-provider verification is part of the owner-authorized
+> [AI pilot](docs/ai/pilot.md).
+
+### Added
+- **AI QA Manager** ([docs](docs/ai/qa-manager.md)) at `/ai/qa`, on the shared AI Engine: QA manager report, test
+  plan and test case generation ([docs](docs/ai/qa-test-generation.md)), manual QA assistant (prepare, observe,
+  report issue, retest), visual QA ([docs](docs/ai/qa-visual.md)), regression, coverage, defect and automated test
+  failure analysis ([docs](docs/ai/qa-analysis.md)). Dashboard that keeps measured QA facts apart from AI findings.
+  AI never records a test result: applied proposals create **draft** cases (`ai-generated`, `needs-review`, no result)
+  and draft plans through the QA Manager's own code; defects are never transitioned by AI; test-weakening proposals
+  are flagged for test-integrity review.
+- **Visual QA** off by default and opt-in **per project** (`GET`/`PUT /v1/ai/qa/settings`): evidence **metadata
+  only** (no image bytes, URLs or object keys), tester notes only by opt-in, external providers refused unless
+  allowed.
+- **AI Code Review Manager** ([docs](docs/ai/code-review.md), [findings](docs/ai/code-review-findings.md),
+  [workflows](docs/ai/code-review-workflows.md)) at `/ai/review`: code, security and architecture reviews of one
+  exact commit of a repository tracked by the account and linked to the project; server-side snapshots (redacted,
+  bounded) as the ground truth for every source reference; unverified references flagged, never shown as valid;
+  incremental reviews that never resolve findings; a person-only finding workflow with reasons and evidence; security
+  findings suspected until confirmed with evidence; corrective task, QA plan and defect proposals through the
+  Recommendation Center; Markdown/JSON reports; independent verification ledger; 21-stage lifecycle and twelve
+  workflow templates (guidance only). **Sources:** supplied diffs/files; the read-only GitHub source answers
+  `409 review_source_unavailable` in deployed environments (the AI functions have no GitHub App credentials).
+  **Nothing is posted to GitHub**; reviews never start automatically.
+- **AI release readiness** ([docs](docs/ai/release-readiness.md)): an advisory analysis next to the QA Manager's
+  deterministic gates, clamped so it is never more permissive than the gates; `formal_approval` is always `false`;
+  no approval, assessment or release-candidate change is recorded by AI.
+- **API:** 3 AI QA routes and 12 code review/readiness routes on the AI API (`amplify/ai/resources.ts`
+  `AI_ROUTES`, `docs/api/openapi.yaml`); QA analyses run through `POST /v1/ai/runs`. Two executors on the existing
+  `qa_plan` kind (`create_test_cases`, `create_plan_with_cases`); no new recommendation kind; engine contract
+  unchanged (`CONTRACT_VERSION` "1", additive change log).
+- **Evaluation:** `qa_features` (22 cases) and `review_features` (15 cases) datasets with prompt-injection canaries
+  for every feature, run against the Simulated provider in CI with network access blocked.
+- **Documentation:** [v0.7 owner QA](docs/qa/v0.7-owner-qa.md) QA-V07-01 … QA-V07-12 (26 cases, importable
+  `docs/qa/v0.7-owner-qa-plans.json`, all *Not run*, one paid real-provider case gated by the pilot);
+  [ADR-0038](docs/architecture/adr/0038-ai-qa-and-code-review-safety-model.md); v0.7 sections in the
+  [production defaults](docs/ai/production-defaults.md), [data privacy](docs/ai/privacy.md) and
+  [AI pilot](docs/ai/pilot.md) (steps 9–11).
+- **Tests:** backend feature, apply, review, release and evaluation tests; frontend tests for every AI QA and code
+  review page; Playwright `frontend/e2e/ai-qa-review.spec.ts` (AI QA Manager and Code Review against the local API with
+  the Simulated provider); `backend/tests/test_owner_qa_plans.py` imports the v0.6 and v0.7 owner QA plans through
+  the QA Manager's importer.
+
+### Changed
+- The readiness page's *Required owner QA* component links the v0.7 owner QA checklist
+  (`/docs/operations/owner-qa-v0.7`).
+
+### Not in this version
+- No image content for visual QA (the engine has no image channel); no GitHub source for reviews in deployed
+  environments; no automatic reviews; no posting to GitHub; no custom workflow templates or verification policies;
+  no stored report history; AI-created cases are not linked into the created plan automatically; coverage reports
+  are pasted, not ingested; no delete endpoint for reviews (they expire after 180 days).
+
 ## v0.6 (unreleased) — AI Project Manager, shared AI Engine and native OpenCode runtime
 
 > **Verification level.** Automated tests only. The **Simulated** provider is tested end to end (API, worker, features,

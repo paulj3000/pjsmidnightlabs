@@ -30,7 +30,9 @@ budgeted result; they never touch provider code, credentials or prices.
 | Data privacy: what is sent, retention, deletion, commercial-readiness gaps | [privacy.md](privacy.md) |
 | Controlled real-world AI pilot (first real provider use) | [pilot.md](pilot.md) |
 | Architecture decision: AI Engine architecture and safety model | [ADR-0037](../architecture/adr/0037-ai-engine-architecture-and-safety-model.md) |
+| Architecture decision: AI QA Manager and AI Code Review (v0.7) | [ADR-0038](../architecture/adr/0038-ai-qa-and-code-review-safety-model.md) |
 | Owner QA (QA-V06-01 … QA-V06-13, importable) | [../qa/v0.6-owner-qa.md](../qa/v0.6-owner-qa.md) |
+| Owner QA v0.7 (QA-V07-01 … QA-V07-12, importable) | [../qa/v0.7-owner-qa.md](../qa/v0.7-owner-qa.md) |
 
 ## Safe defaults
 

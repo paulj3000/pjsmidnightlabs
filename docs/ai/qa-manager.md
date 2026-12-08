@@ -22,8 +22,9 @@ contract is unchanged (`CONTRACT_VERSION` "1"); every addition is additive.
 Details: [qa-test-generation.md](qa-test-generation.md), [qa-visual.md](qa-visual.md), [qa-analysis.md](qa-analysis.md).
 
 Every feature is started with the generic `POST /v1/ai/runs` (`feature`, `input`, `project_id`) and read with
-`GET /v1/ai/runs/{runId}`. The project must belong to the caller's account and every record id in the input is looked
-up in that account only (`404 not_found` otherwise, before any provider is called).
+`GET /v1/ai/runs/{runId}`. The project must belong to the caller's account (`404` otherwise; no run is created) and
+every record id in the input is looked up in that account and project only (otherwise the run fails with `not_found`
+before any provider is called: no output, no tokens).
 
 ## Routes (AI API)
 

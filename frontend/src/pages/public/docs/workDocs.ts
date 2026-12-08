@@ -603,6 +603,25 @@ export const PLATFORM_DOCS: MarkdownHelpDoc[] = [
       'QA-V06-01 … QA-V06-13: providers, Command Center, analyses, coordination, approvals, budgets, isolation, OpenCode; importable.',
     load: () => import('../../../../../docs/qa/v0.6-owner-qa.md?raw'),
   },
+  {
+    path: 'architecture/adr-0038',
+    file: 'architecture/adr/0038-ai-qa-and-code-review-safety-model.md',
+    label: 'ADR-0038 AI QA and code review',
+    title:
+      'ADR-0038: AI QA Manager and AI Code Review — advisory results, exact snapshots, no external writes',
+    description:
+      'Why AI never records a test result or approves a release, how review sources are authorized and bound to a SHA.',
+    load: () => import('../../../../../docs/architecture/adr/0038-ai-qa-and-code-review-safety-model.md?raw'),
+  },
+  {
+    path: 'operations/owner-qa-v0.7',
+    file: 'qa/v0.7-owner-qa.md',
+    label: 'Owner QA (v0.7)',
+    title: 'Owner QA checklist — v0.7 AI QA Manager and AI Code Review',
+    description:
+      'QA-V07-01 … QA-V07-12: test generation, manual assistant, analyses, code/security/architecture reviews, release readiness, lifecycle, evaluation; importable.',
+    load: () => import('../../../../../docs/qa/v0.7-owner-qa.md?raw'),
+  },
 ];
 
 /** v0.6 AI guides (docs/ai/*.md): the shared AI Engine, its features, defaults, privacy and the real-provider pilot. */
@@ -802,16 +821,16 @@ export const AI_DOCS: MarkdownHelpDoc[] = [
     path: 'ai/production-defaults',
     file: 'ai/production-defaults.md',
     label: 'AI production defaults',
-    title: 'v0.6 production defaults',
+    title: 'Production defaults (v0.6 and v0.7)',
     description:
-      'Every v0.6 default, where it is enforced and which test checks it (and which have no test).',
+      'Every v0.6 and v0.7 default, where it is enforced and which test checks it (and which have no test).',
     load: () => import('../../../../../docs/ai/production-defaults.md?raw'),
   },
   {
     path: 'ai/privacy',
     file: 'ai/privacy.md',
     label: 'AI data privacy',
-    title: 'AI data privacy (v0.6)',
+    title: 'AI data privacy (v0.6 and v0.7)',
     description:
       'What is sent to providers, redaction, retention, deletion, tenant isolation and commercial-readiness gaps.',
     load: () => import('../../../../../docs/ai/privacy.md?raw'),
@@ -820,7 +839,7 @@ export const AI_DOCS: MarkdownHelpDoc[] = [
     path: 'ai/pilot',
     file: 'ai/pilot.md',
     label: 'AI pilot',
-    title: 'Controlled real-world AI pilot (v0.6)',
+    title: 'Controlled real-world AI pilot (v0.6 and v0.7)',
     description:
       'One project, one provider, one economical model, explicit budget, Advisory mode: steps, stop conditions, rollback.',
     load: () => import('../../../../../docs/ai/pilot.md?raw'),
